@@ -100,21 +100,31 @@ inline void drawBatch(const Batch &b, const Vertex *v = nullptr) {
     glVertexPointer(3, GL_FLOAT, sizeof(Vertex), &v->pos);
     glNormalPointer(GL_FLOAT, sizeof(Vertex), &v->norm);
     glTexCoordPointer(2, GL_FLOAT, sizeof(Vertex), &v->u);
-    if (b.masked) {
-        glPushAttrib(GL_COLOR_BUFFER_BIT);
-        glEnable(GL_ALPHA_TEST);
-        glAlphaFunc(GL_GREATER, .1f);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    }
     auto *shader = FaceProgram::environment ? FaceProgram::environment : b.shader.get();
     if (shader)
         shader->begin(b.detail, b.eye, b.metal);
-    glDrawArrays(GL_TRIANGLES, 0, b.vertices.size());
+    if (b.masked) {
+        glPushAttrib(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_ALPHA_TEST);
+        glDisable(GL_BLEND);
+        // Draw solid coverage first. Edge pixels blend without preventing
+        // later strands or props from drawing through their transparent area.
+        constexpr float solid = .98f;
+        glAlphaFunc(GL_GEQUAL, solid);
+        glDrawArrays(GL_TRIANGLES, 0, b.vertices.size());
+
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        glDepthFunc(GL_LESS);
+        glAlphaFunc(GL_LESS, solid);
+        glDrawArrays(GL_TRIANGLES, 0, b.vertices.size());
+        glPopAttrib();
+    } else {
+        glDrawArrays(GL_TRIANGLES, 0, b.vertices.size());
+    }
     if (shader)
         shader->UseProgram(0);
-    if (b.masked)
-        glPopAttrib();
 }
 struct Transform {
     Vec pos, angles;
