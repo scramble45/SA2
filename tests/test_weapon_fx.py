@@ -43,7 +43,25 @@ class WeaponFXTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             out = Path(d)
             wf.build(out=out)
-            self.assertEqual(len(list(out.glob('*.rgba'))), 9)
+            self.assertEqual(len(list(out.glob('*.rgba'))), 16)
+            with (out/'g400.txt').open() as stream:
+                self.assertEqual(stream.readline().split(), ['G400', '8'])
+                for _ in range(8):
+                    count = int(stream.readline())
+                    self.assertEqual(count, 20)
+                    data = np.asarray([stream.readline().split() for _ in range(count)], float)
+                    self.assertEqual(data.shape, (20, 107))
+                    self.assertTrue(np.isfinite(data).all())
+                    self.assertEqual(set(data[:, 2]), set(wf.BLAST_TEXTURES.values()))
+                    fire, = data[data[:, 2] == 2888]
+                    self.assertEqual(fire[3], 8)
+                    self.assertAlmostEqual(fire[4], .3)
+                    for row in data[data[:, 3] == 8]:
+                        indices = row[16:].reshape(13, 7)[:, 6]
+                        self.assertTrue(np.all(np.diff(indices) > 0))
+                        self.assertTrue(np.all((indices >= 0) & (indices <= 31)))
+                    self.assertAlmostEqual(max(data[:, 0]), 2.7)
+                self.assertFalse(stream.read())
             with (out/'bursts.txt').open() as stream:
                 self.assertEqual(stream.readline().split(), ['WF01', '8'])
                 for point in wf.sockets(fx.SOURCE):

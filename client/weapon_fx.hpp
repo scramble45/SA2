@@ -9,7 +9,7 @@ class WeaponFX {
     using Key = std::array<float, 7>;
     struct Layer {
         int sheet, grid;
-        float life, turn, spin;
+        float life, turn, spin, delay = 0;
         Vec offset, velocity, acceleration;
         std::array<Key, 13> keys;
         Key at(float age) const {
@@ -29,13 +29,40 @@ class WeaponFX {
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
     std::array<std::array<std::vector<Layer>, 8>, 8> systems;
+    struct Blast {
+        Vec pos;
+        float start;
+        unsigned variant;
+    };
+    std::array<std::vector<Layer>, 8> blasts;
+    std::vector<Blast> active;
     Vec sockets[6];
     // Original LOD0 offsets for installations with the earlier WF01 table.
     Vec akSockets[3] = {{52.277901f, 0, 3.5f},
                         {10.502032f, 1.055205f, 5.999999f},
                         {10.043382f, -6.508479f, 12.749999f}};
     Program program;
-    GLint tint, alpha, kind;
+    GLint tint, alpha, kind, frameBlend;
+    void readLayers(std::istream &in, std::vector<Layer> &layers, bool blast) {
+        for (Layer &p : layers) {
+            if (blast && (!(in >> p.delay) || !(p.delay >= 0 && p.delay < 3)))
+                throw std::runtime_error("Invalid explosion delay");
+            int emitter;
+            if (!(in >> emitter >> p.sheet >> p.grid >> p.life >> p.turn >> p.spin >> p.offset >>
+                  p.velocity >> p.acceleration) ||
+                !(p.life > 0 && p.life <= (blast ? 6 : 1)) ||
+                (p.grid != 1 && p.grid != 4 && !(blast && p.grid == 8)) || p.sheet < 1 ||
+                p.sheet > 22548)
+                throw std::runtime_error("Invalid weapon particle");
+            for (auto &key : p.keys)
+                for (float &x : key)
+                    if (!(in >> x) || !(std::abs(x) <= 1.e4f))
+                        throw std::runtime_error("Invalid weapon effect curve");
+            auto [it, added] = sheets.try_emplace(p.sheet, "weapon-fx/" + std::to_string(p.sheet));
+            if (added)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        }
+    }
     void load(std::istream &in) {
         std::string magic;
         int count;
@@ -52,22 +79,7 @@ class WeaponFX {
                     throw std::runtime_error("Invalid firing burst");
                 auto &layers = systems[type][k];
                 layers.resize(n);
-                for (Layer &p : layers) {
-                    int emitter;
-                    if (!(in >> emitter >> p.sheet >> p.grid >> p.life >> p.turn >> p.spin >>
-                          p.offset >> p.velocity >> p.acceleration) ||
-                        !(p.life > 0 && p.life <= 1) || (p.grid != 1 && p.grid != 4) || p.sheet < 1 ||
-                        p.sheet > 22548)
-                        throw std::runtime_error("Invalid weapon particle");
-                    for (auto &key : p.keys)
-                        for (float &x : key)
-                            if (!(in >> x) || !(std::abs(x) <= 1.e4f))
-                                throw std::runtime_error("Invalid weapon effect curve");
-                    auto [it, added] =
-                        sheets.try_emplace(p.sheet, "weapon-fx/" + std::to_string(p.sheet));
-                    if (added)
-                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                }
+                readLayers(in, layers, false);
             }
         if (in >> magic) {
             if (magic != "AK47")
@@ -76,14 +88,28 @@ class WeaponFX {
                 if (!(in >> v) || !(v.len() < 100))
                     throw std::runtime_error("Invalid AK47 socket");
         }
+        std::ifstream grenade("assets/weapon-fx/g400.txt");
+        if (grenade) {
+            if (!(grenade >> magic >> count) || magic != "G400" || count != 8)
+                throw std::runtime_error("Invalid explosion table");
+            for (auto &layers : blasts) {
+                if (!(grenade >> count) || count < 1 || count > 128)
+                    throw std::runtime_error("Invalid explosion count");
+                layers.resize(count);
+                readLayers(grenade, layers, true);
+            }
+        }
         program.link(R"glsl(
 #version 120
 uniform sampler2D image;
 uniform vec3 tint;
 uniform float alpha;
 uniform int kind;
+uniform vec3 frameBlend;
 void main() {
     vec4 sampleColor = texture2D(image, gl_TexCoord[0].xy);
+    if (frameBlend.z > 0.0)
+        sampleColor = mix(sampleColor, texture2D(image, gl_TexCoord[0].xy + frameBlend.xy), frameBlend.z);
     vec3 color = pow(max(tint, vec3(0)), vec3(1.0 / 2.2));
     if (kind == 1) {
         float opacity = clamp(alpha * sampleColor.r, 0.0, 1.0);
@@ -107,6 +133,7 @@ void main() {
         auto loc = [&](const char *key) { return program.GetUniformLocation(program.program, key); };
         program.UseProgram(program.program);
         program.Uniform1i(loc("image"), 0);
+        frameBlend = loc("frameBlend");
         tint = loc("tint");
         alpha = loc("alpha");
         kind = loc("kind");
@@ -126,7 +153,87 @@ void main() {
         return history;
     }
 
+    void billboard(const Layer &layer, Vec center, float age, float scale, int mode) {
+        if (center.z >= 0)
+            return;
+        auto k = layer.at(age);
+        if (k[5] <= 0)
+            return;
+        const auto &image = sheets.at(layer.sheet);
+        glBindTexture(GL_TEXTURE_2D, image.tex);
+        program.Uniform3f(tint, k[2], k[3], k[4]);
+        program.Uniform1f(alpha, k[5]);
+        program.Uniform1i(kind, mode);
+        float angle = layer.turn + layer.spin * age;
+        float c = std::cos(angle), s = std::sin(angle);
+        int rows = layer.grid == 8 ? 4 : layer.grid;
+        int cell = std::clamp(int(k[6]), 0, layer.grid * rows - 1);
+        int next = std::min(cell + 1, layer.grid * rows - 1);
+        program.Uniform3f(frameBlend, float(next % layer.grid - cell % layer.grid) / layer.grid,
+                          float(next / layer.grid - cell / layer.grid) / rows,
+                          layer.grid == 8 ? k[6] - cell : 0.f);
+        glBegin(GL_QUADS);
+        auto corner = [&](float u, float v) {
+            float a = (u - .5f) * k[0] * scale, b = (.5f - v) * k[1] * scale;
+            glTexCoord2f((cell % layer.grid + .005f + .99f * u) / layer.grid,
+                         (cell / layer.grid + .005f + .99f * v) / rows);
+            glVertex3f(center.x + c * a - s * b, center.y + s * a + c * b, center.z);
+        };
+        corner(0, 0);
+        corner(0, 1);
+        corner(1, 1);
+        corner(1, 0);
+        glEnd();
+    }
+
   public:
+    void explode(Vec pos, float now, unsigned seed) {
+        if (blasts[0].empty())
+            return;
+        if (active.size() >= 32)
+            active.erase(active.begin());
+        active.push_back({pos, now, seed % 8});
+    }
+    void drawExplosions(float now) {
+        active.erase(
+            std::remove_if(active.begin(), active.end(),
+                           [now](const Blast &b) { return now < b.start || now - b.start >= 7; }),
+            active.end());
+        if (active.empty())
+            return;
+        GLfloat m[16];
+        glGetFloatv(GL_MODELVIEW_MATRIX, m);
+        glPushAttrib(GL_ENABLE_BIT | GL_TEXTURE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT |
+                     GL_COLOR_BUFFER_BIT);
+        glDisable(GL_LIGHTING);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        glPushMatrix();
+        glLoadIdentity();
+        program.UseProgram(program.program);
+        for (const auto &blast : active)
+            for (const auto &layer : blasts[blast.variant]) {
+                float age = now - blast.start - layer.delay;
+                if (age < 0 || age >= layer.life || (prefs.effect >= 2 && layer.delay > .6f))
+                    continue;
+                Vec q = layer.offset + layer.velocity * age + layer.acceleration * (.5f * age * age);
+                // Cascade's local +X points along the impact normal. Use floor-up
+                // until contact normals are available in the server event.
+                Vec v = blast.pos + Vec{-q.z, q.y, q.x};
+                Vec center{m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12],
+                           m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13],
+                           m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14]};
+                int sheet = layer.sheet;
+                int mode = sheet == 2888 || sheet == 2908                    ? 2
+                           : sheet == 2792 || sheet == 2789 || sheet == 2861 ? 1
+                                                                             : 0;
+                billboard(layer, center, age, 1, mode);
+            }
+        program.UseProgram(0);
+        glPopMatrix();
+        glPopAttrib();
+    }
     void forget(int id) { recent.erase(id); }
     // Record at snapshot receipt, even if several snapshots drain before a draw.
     // Keep the newest flash immediate. Use server time to separate older shots
@@ -226,31 +333,7 @@ void main() {
                     Vec local = socket(shot.slot, shell, shot.ak47) + layer.offset +
                                 layer.velocity * age + layer.acceleration * (.5f * age * age);
                     Vec center = origin + x * local.x + y * local.y + z * local.z;
-                    if (center.z >= 0)
-                        continue;
-                    auto k = layer.at(age);
-                    if (k[5] <= 0)
-                        continue;
-                    const auto &image = sheets.at(layer.sheet);
-                    glBindTexture(GL_TEXTURE_2D, image.tex);
-                    program.Uniform3f(tint, k[2], k[3], k[4]);
-                    program.Uniform1f(alpha, k[5]);
-                    program.Uniform1i(kind, shell ? 2 : smoke ? 1 : 0);
-                    float angle = layer.turn + layer.spin * age;
-                    float c = std::cos(angle), s = std::sin(angle);
-                    int cell = std::clamp(int(k[6]), 0, layer.grid * layer.grid - 1);
-                    glBegin(GL_QUADS);
-                    auto corner = [&](float u, float v) {
-                        float a = (u - .5f) * k[0] * scale, b = (.5f - v) * k[1] * scale;
-                        glTexCoord2f((cell % layer.grid + .005f + .99f * u) / layer.grid,
-                                     (cell / layer.grid + .005f + .99f * v) / layer.grid);
-                        glVertex3f(center.x + c * a - s * b, center.y + s * a + c * b, center.z);
-                    };
-                    corner(0, 0);
-                    corner(0, 1);
-                    corner(1, 1);
-                    corner(1, 0);
-                    glEnd();
+                    billboard(layer, center, age, scale, shell ? 2 : smoke ? 1 : 0);
                 }
             }
         }

@@ -20,6 +20,7 @@ struct Game {
         killWeapon = 0;
     bool walking = false, grenadeSelected = false, grenadeEnabled = false, grenadePressed = false;
     GrenadeState grenades;
+    BlastShake blastShake;
     void choose(int slot) {
         grenadeSelected = grenadePressed = false;
         if (selected == slot)
@@ -251,6 +252,9 @@ struct Game {
                 sound.call("G400-grenade_drop_stone", gain, pan);
         } else if (e.kind == 2) {
             sound.call("G400-explosion", gain, pan);
+            unsigned seed = unsigned(e.owner) + unsigned(e.tick);
+            view.weaponFX.explode(e.pos, clock, seed);
+            blastShake.begin(e.pos, self, clock, seed);
         } else if (pawns.count(e.victim) && pawns.count(e.owner)) {
             auto &victim = pawns.at(e.victim);
             Vec center = victim.pos + Vec{0, 0, victim.height() * .5f};
@@ -656,6 +660,8 @@ struct Game {
         self.pitch = pitch;
         float age = clock - shot;
         Pawn camera = predicted.sample(self, fraction);
+        if (self.hp)
+            camera.pos = camera.pos + blastShake.sample(clock, yaw, pitch);
         if (!self.hp) {
             auto dir = look(self.yaw, -.43f);
             auto target = self.pos + Vec{0, 0, 40};
@@ -681,6 +687,7 @@ struct Game {
         for (const auto &g : grenades.flights)
             view.projectile(g.sample(elapsed), g.age * dt + elapsed, g.vel.len());
         view.blood.scene(view.level.receiver, camera, clock);
+        view.weaponFX.drawExplosions(clock);
         post.apply(&view.env);
         Pawn gunner = self;
         gunner.pos = camera.pos;

@@ -180,6 +180,21 @@ int main() {
         }
         assert(view.weaponFX.installed());
         auto &fx = view.weaponFX;
+        std::vector<unsigned char> beforeBlast(960 * 540 * 3), blastPixels(beforeBlast.size());
+        view.scene(camera, referenceAspect, 0);
+        glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, beforeBlast.data());
+        fx.explode({-1000, 200, 1177}, 0, 1);
+        for (float age : {.075f, .19f, .45f, 1.2f, 3.f, 7.f}) {
+            view.scene(camera, referenceAspect, 0);
+            fx.drawExplosions(age);
+            glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, blastPixels.data());
+            if (age < .3f)
+                assert(beforeBlast != blastPixels);
+            if (age >= 7)
+                assert(beforeBlast == blastPixels);
+            assert(glGetError() == GL_NO_ERROR);
+            saveScreen("g400-blast-" + std::to_string(int(age * 1000)));
+        }
         assert((fx.socket(M4A1, false, true) - Vec{52.277901f, 0, 3.5f}).len() < .0001f);
         assert((fx.socket(M4A1, true, true) - Vec{10.502032f, 1.055205f, 6}).len() < .0001f);
         assert(fx.socket(USP45, false, true).x == fx.socket(USP45, false).x);

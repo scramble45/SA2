@@ -17,6 +17,17 @@ int main() {
         }
     }
     {
+        Pawn viewer;
+        BlastShake shake;
+        shake.begin({700, 0, 64}, viewer, 0, 10);
+        Vec full = shake.sample(.1f, 0, 0);
+        assert(full.len() > 0 && full.len() <= 4.8f * std::sqrt(3.f));
+        assert((shake.sample(.1f, 0, 0) - full).len() == 0);
+        shake.begin({750, 0, 64}, viewer, 0, 10);
+        assert((shake.sample(.1f, 0, 0) - full * .5f).len() < .001f);
+        assert(shake.sample(.28f, 0, 0).len() == 0);
+        shake.begin({800, 0, 64}, viewer, 0, 10);
+        assert(shake.sample(.1f, 0, 0).len() == 0);
         GrenadeState state;
         std::istringstream update("87 2 1 0 4 10 2 1 -1 0 1 1 1 50 10 90 1800 0 0");
         assert(state.read(update, 1.5f));

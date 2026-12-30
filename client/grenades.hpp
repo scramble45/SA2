@@ -1,8 +1,33 @@
 #pragma once
 #include "shared.hpp"
 #include <map>
+#include <random>
 
 namespace sa {
+// SA2PlayerController.WorldShake and GetWorldShake. Evaluate on the simulation
+// clock so uncapped rendering cannot increase the vibration frequency.
+struct BlastShake {
+    float start = -1, amplitude = 0;
+    unsigned seed = 0;
+    void begin(Vec origin, const Pawn &p, float now, unsigned serial) {
+        float distance = (origin - p.pos - Vec{0, 0, p.height() * .5f}).len();
+        if (distance > 800 || !p.hp)
+            return;
+        amplitude = 4.8f * std::min(1.f, (800 - distance) / 100);
+        start = now;
+        seed = serial;
+    }
+    Vec sample(float now, float yaw, float pitch) const {
+        float elapsed = now - start;
+        if (elapsed < 0 || elapsed >= .28f || amplitude <= 0)
+            return {};
+        std::minstd_rand rng(seed * 2654435761u + unsigned(elapsed / dt) * 2246822519u);
+        std::uniform_real_distribution<float> axis(-amplitude, amplitude);
+        Vec f = look(yaw, pitch), r = look(yaw + pi * .5f);
+        float x = axis(rng), y = axis(rng), z = axis(rng);
+        return f * x + r * y + look(yaw, pitch + pi * .5f) * z;
+    }
+};
 struct GrenadeState {
     struct Hand {
         bool available = false;

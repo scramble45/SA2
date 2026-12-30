@@ -48,7 +48,7 @@ def ak_sockets(content):
         yield props['RelativeLocation']
 
 
-def bursts(pkg, index):
+def bursts(pkg, index, explosion=False):
     props = lambda i: pkg.properties(i)[0]
     for emitter, in fx._array(props(index)['Emitters'], 'i'):
         lod = props(fx._array(props(emitter)['LODLevels'], 'i')[0][0])
@@ -56,11 +56,19 @@ def bursts(pkg, index):
         material = req.get('Material')
         if not lod.get('bEnabled', True) or lod.get('TypeDataModule') or material == -258:
             continue  # mesh and refractive effects require separate renderers
-        sheet = TEXTURES[material]
+        sheet = (BLAST_TEXTURES if explosion else TEXTURES)[material]
         spawn = lod['SpawnModule']
-        burst, = loadout_audio.tagged(pkg, spawn, 'BurstList', array=True)
-        if burst['Time'] != 0 or burst['Count'] not in (1, 2):
-            raise ValueError('Unsupported firing burst')
+        if explosion:
+            rate = fx.distribution(pkg, spawn, props(spawn)['Rate']).get('Constant', 0)
+            times = [(i + 1) / rate for i in range(round(rate * req.get('EmitterDuration', 1)))]
+            if 'BurstList' in props(spawn):
+                for item in loadout_audio.tagged(pkg, spawn, 'BurstList', array=True):
+                    times.extend([item['Time']] * item['Count'])
+            burst = dict(Count=1, CountLow=1, times=times)
+        else:
+            burst, = loadout_audio.tagged(pkg, spawn, 'BurstList', array=True)
+            if burst['Time'] != 0 or burst['Count'] not in (1, 2):
+                raise ValueError('Unsupported firing burst')
         fields = {}
         for module, in fx._array(lod['Modules'], 'i'):
             d = props(module)
@@ -80,7 +88,9 @@ def sample(layer, rng):
     get = lambda key, default=0.: fx.draw(fields.get(key, {'Constant': default}), rng, {})
     vec = lambda key: np.broadcast_to(get(key), (len(fx.SAMPLES), 3))[0]
     grid = req.get('SubImages_Horizontal', 1)
-    if grid != req.get('SubImages_Vertical', 1):
+    explosion = 'times' in burst
+    rows = req.get('SubImages_Vertical', 1)
+    if grid != rows and not (explosion and (grid, rows) == (8, 4)):
         raise ValueError('Unexpected sheet layout')
     number = rng.integers(max(1, burst['CountLow']), burst['Count'] + 1)
     for _ in range(number):
@@ -88,6 +98,12 @@ def sample(layer, rng):
         base = [emitter, sheet, grid, get('Lifetime').flat[0], get('StartRotation').flat[0] * 2*np.pi,
                 get('StartRotationRate').flat[0] * 2*np.pi, *vec('StartLocation'), *velocity,
                 *vec('Acceleration')]
+        if explosion:
+            angle = rng.uniform(0, 2*np.pi)
+            radius = np.sqrt(rng.random()) * get('StartRadius').flat[0]
+            base[6] += rng.uniform(-.5, .5) * get('StartHeight').flat[0]
+            base[7] += np.cos(angle) * radius
+            base[8] += np.sin(angle) * radius
         keys = np.ones((len(fx.SAMPLES), 7))
         size = get('StartSize') * get('SizeScale', 1.) * get('LifeMultiplier', 1.)
         keys[:, :2] = np.abs(size[..., :2])
@@ -98,11 +114,32 @@ def sample(layer, rng):
         if 'Random' in req.get('InterpolationMethod', ''):
             keys[:, 6] = rng.integers(grid * grid)
         else:
-            keys[:, 6:7] = np.clip(get('SubImageIndex'), 0, grid*grid-1)
+            keys[:, 6:7] = np.clip(get('SubImageIndex'), 0, grid*rows-1)
         data = np.r_[base, keys.ravel()]
-        if len(data) != 106 or not np.isfinite(data).all() or not 0 < base[3] <= 1:
+        if len(data) != 106 or not np.isfinite(data).all() or not 0 < base[3] <= (6 if explosion else 1):
             raise ValueError(f'Invalid layer {emitter}')
         yield ' '.join(f'{x:.8g}' for x in data)
+
+
+BLAST_TEXTURES = {-311: 2908, 13877: 2792, -262: 2823, -267: 2829, -300: 2888,
+                  -260: 2789, -291: 2878, -281: 2861}
+
+
+def explosion(wp, env, out):
+    for i in sorted(set(BLAST_TEXTURES.values()) - set(TEXTURES.values())):
+        fx.save(out, str(i), fx.texture(env, env.exports[i].name))
+    layers = list(bursts(wp, 21517, explosion=True))
+    rng = np.random.default_rng(21517)
+    with (out/'g400.txt').open('w', encoding='ascii', newline='\n') as table:
+        print('G400', VARIANTS, file=table)
+        for variant in range(VARIANTS):
+            particles = []
+            for layer in layers:
+                for time in layer[-1]['times']:
+                    delay = time + layer[2].get('EmitterDelay', 0.)
+                    row, = sample(layer, rng)
+                    particles.append(f'{delay:.8g} {row}')
+            print(len(particles), *particles, sep='\n', file=table)
 
 
 def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
@@ -112,6 +149,7 @@ def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
     for i in sorted(TEXTURES.values()):
         source = wp if i >= 22000 else env
         fx.save(out, str(i), fx.texture(source, source.exports[i].name))
+    explosion(wp, env, out)
     rng = np.random.default_rng(870109)
     with (out/'bursts.txt').open('w', encoding='ascii', newline='\n') as table:
         print('WF01', VARIANTS, file=table)
