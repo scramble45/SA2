@@ -265,7 +265,13 @@ int main(int argc, char **argv) try {
     {
         Game g(host, port, room, name);
         SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
-        bool playing = true, paused = false, full = false, press = false;
+        bool playing = true, paused = false, full = false, press = false, waitRelease = false;
+        auto menu = [&](bool open) {
+            paused = open;
+            press = false;
+            waitRelease = true;
+            SDL_SetRelativeMouseMode(open || demo ? SDL_FALSE : SDL_TRUE);
+        };
         Uint64 start = SDL_GetPerformanceCounter();
         float last = 0, accum = 0;
         while (playing) {
@@ -278,28 +284,23 @@ int main(int argc, char **argv) try {
                 if (ev.type == SDL_QUIT)
                     playing = false;
                 if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
-                    if (ev.key.keysym.sym == SDLK_ESCAPE || (ev.key.keysym.sym == SDLK_q && paused))
+                    if (ev.key.keysym.sym == SDLK_q && paused)
                         playing = false;
                     if (ev.key.keysym.sym == SDLK_F11) {
                         full = !full;
                         SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                     }
-                    if (ev.key.keysym.sym == SDLK_p) {
-                        paused = !paused;
-                        SDL_SetRelativeMouseMode(paused ? SDL_FALSE : SDL_TRUE);
-                    }
+                    if (ev.key.keysym.sym == SDLK_ESCAPE || ev.key.keysym.sym == SDLK_p)
+                        menu(!paused);
                 }
                 if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST &&
                     !demo) {
-                    paused = true;
-                    press = false;
-                    SDL_SetRelativeMouseMode(SDL_FALSE);
+                    menu(true);
                 }
                 if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
                     if (paused) {
-                        paused = false;
-                        SDL_SetRelativeMouseMode(SDL_TRUE);
-                    } else
+                        menu(false);
+                    } else if (!waitRelease)
                         press = true;
                 }
                 if (ev.type == SDL_MOUSEMOTION && !paused && !demo) {
@@ -314,6 +315,8 @@ int main(int argc, char **argv) try {
                 throw std::runtime_error("Server connection closed or timed out");
             const auto *k = SDL_GetKeyboardState(nullptr);
             auto mouse = SDL_GetMouseState(nullptr, nullptr);
+            if (!(mouse & SDL_BUTTON_LMASK))
+                waitRelease = false;
             bool aim = !paused && (mouse & SDL_BUTTON_RMASK);
             float age = g.started < 0 ? 0 : g.clock - g.started;
             if (g.started >= 0 && g.inBattle)
@@ -326,7 +329,7 @@ int main(int argc, char **argv) try {
                            k[SDL_SCANCODE_A] * Left + k[SDL_SCANCODE_D] * Right +
                            k[SDL_SCANCODE_SPACE] * Jump + k[SDL_SCANCODE_LCTRL] * Duck +
                            k[SDL_SCANCODE_LSHIFT] * Walk + k[SDL_SCANCODE_R] * Reload +
-                           int(press || bool(mouse & SDL_BUTTON_LMASK)) * Fire;
+                           int(press || (!waitRelease && (mouse & SDL_BUTTON_LMASK))) * Fire;
                     press = false;
                 }
                 if (demo)

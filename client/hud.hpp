@@ -201,7 +201,8 @@ struct Hud {
         if (paused) {
             rect(0, 0, width, 720, dark, .73);
             text(cx, 254, 30, "WAREHOUSE", white, .5);
-            text(cx, 317, 18, "CLICK TO RESUME     /     Q TO LEAVE", yellow, .5);
+            text(cx, 317, 18, "ESC OR CLICK TO RESUME     /     Q TO LEAVE", yellow, .5);
+            text(cx, 286, 14, "MATCH STILL IN PROGRESS", grey, .5);
             text(cx, 362, 15, "SPACE  JUMP      CTRL  CROUCH      SHIFT  WALK      RMB  FOCUS", white,
                  .5);
             text(cx, 396, 15, "F11  FULLSCREEN      TAB  SCORE      R  RELOAD", white, .5);
