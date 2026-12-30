@@ -48,6 +48,41 @@ int main() {
     auto context = SDL_GL_CreateContext(win);
     assert(context);
     {
+        // Two equally weighted samples with opposite incoming light. Averaging
+        // their directions first would erase the difference between X and Y.
+        LightVolume probes("assets/missing/");
+        auto &band = probes.bands[0];
+        band.reach = 10;
+        for (float side : {-1.f, 1.f})
+            band.points.push_back({{side, 0, 0}, {}, {{1, 0, 0}, {side, 0, 0}},
+                                   {{0, 0, .5f}, {0, 0, 1}}, .01f, 0});
+        auto sample = probes.at({}, {0, 1, 0});
+        FaceProgram shader;
+        shader.setVolume(sample, {Vec{0, 1, 0}, Vec{-1, 0, 0}, Vec{0, 0, 1}});
+        unsigned char white[] = {255, 255, 255, 255};
+        GLuint tex = texture(1, 1, GL_RGBA, white);
+        shader.begin(0, false);
+        auto check = [](Vec n, float r, float b) {
+            glBegin(GL_TRIANGLES);
+            glNormal3f(n.x, n.y, n.z);
+            glVertex3f(-1, -1, -.5f);
+            glVertex3f(1, -1, -.5f);
+            glVertex3f(0, 1, -.5f);
+            glEnd();
+            unsigned char rgb[4]{};
+            glReadPixels(480, 270, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgb);
+            auto expected = [](float x) { return 255 * std::pow(x, 1.f / 2.2f); };
+            assert(std::abs(rgb[0] - expected(r)) < 2 && rgb[1] == 0);
+            assert(std::abs(rgb[2] - expected(b)) < 2);
+        };
+        check({0, 1, 0}, .5625f, .046875f);
+        check({0, -1, 0}, .5625f, .046875f);
+        check({1, 0, 0}, .09375f, .046875f);
+        check({0, 0, 1}, .09375f, .53125f);
+        shader.UseProgram(0);
+        glDeleteTextures(1, &tex);
+    }
+    {
         {
             BlastMesh splash;
             assert(splash.systems.size() == 2 && splash.meshes.size() == 3);
@@ -555,6 +590,7 @@ int main() {
                 assert(sample.sampled);
                 {
                     View::ActorLighting scope(view, point);
+                    assert(FaceProgram::environment == (prefs.lighting < 2 ? &view.volumeProgram : nullptr));
                     for (int i : {1, 2}) {
                         auto slot = GL_LIGHT5 + i;
                         assert(glIsEnabled(slot));
@@ -566,6 +602,7 @@ int main() {
                     }
                 }
                 assert(!glIsEnabled(GL_LIGHT6) && !glIsEnabled(GL_LIGHT7));
+                assert(!FaceProgram::environment);
                 glPopMatrix();
             }
             // Insert the light after the scene pass to isolate actor pixels.

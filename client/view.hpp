@@ -107,11 +107,12 @@ inline void drawBatch(const Batch &b, const Vertex *v = nullptr) {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
-    if (b.shader)
-        b.shader->begin(b.detail, b.eye);
+    auto *shader = FaceProgram::environment ? FaceProgram::environment : b.shader.get();
+    if (shader)
+        shader->begin(b.detail, b.eye);
     glDrawArrays(GL_TRIANGLES, 0, b.vertices.size());
-    if (b.shader)
-        b.shader->UseProgram(0);
+    if (shader)
+        shader->UseProgram(0);
     if (b.masked)
         glPopAttrib();
 }
@@ -847,13 +848,19 @@ struct View {
                 glPopAttrib();
         }
     };
+    FaceProgram volumeProgram;
     struct ActorLighting {
+        FaceProgram *previous = FaceProgram::environment;
         ActorLighting(View &view, Vec pos, const Pawn *firstPerson = nullptr) {
             glPushAttrib(GL_LIGHTING_BIT);
+            FaceProgram::environment = nullptr;
             view.actorLight(pos, firstPerson);
         }
         ActorLighting(const ActorLighting &) = delete;
-        ~ActorLighting() { glPopAttrib(); }
+        ~ActorLighting() {
+            FaceProgram::environment = previous;
+            glPopAttrib();
+        }
     };
     void actorLight(Vec pos, const Pawn *firstPerson) {
         Vec sun = env.sun.len() > .1f ? env.sun : Vec{-.446f, .568f, .692f};
@@ -863,16 +870,29 @@ struct View {
             auto a = sample.ambient;
             GLfloat fill[] = {a.x, a.y, a.z, 1};
             glLightModelfv(GL_LIGHT_MODEL_AMBIENT, fill);
+            auto localAxis = [&](Vec axis) {
+                if (!firstPerson)
+                    return axis;
+                Vec f = look(firstPerson->yaw, firstPerson->pitch);
+                Vec r = look(firstPerson->yaw + pi * .5f);
+                return Vec{axis.dot(f), axis.dot(r) * (prefs.hand ? -1.f : 1.f), axis.dot(cross(f, r))};
+            };
+            if (prefs.lighting < 2) {
+                // Capture the camera basis before applying model, pose or socket transforms.
+                GLfloat m[16];
+                glGetFloatv(GL_MODELVIEW_MATRIX, m);
+                auto eyeAxis = [&](Vec world) {
+                    auto [x, y, z] = localAxis(world);
+                    return Vec{m[0]*x + m[4]*y + m[8]*z, m[1]*x + m[5]*y + m[9]*z,
+                               m[2]*x + m[6]*y + m[10]*z};
+                };
+                volumeProgram.setVolume(sample, {eyeAxis({1,0,0}), eyeAxis({0,1,0}), eyeAxis({0,0,1})});
+                FaceProgram::environment = &volumeProgram;
+            }
             constexpr GLenum slots[] = {GL_LIGHT0, GL_LIGHT6, GL_LIGHT7};
             for (int i = 0; i < 3; ++i) {
                 auto [d, axis] = sample.lights[i];
-                if (firstPerson) {
-                    Vec f = look(firstPerson->yaw, firstPerson->pitch);
-                    Vec r = look(firstPerson->yaw + pi * .5f);
-                    axis = {axis.dot(f), axis.dot(r), axis.dot(cross(f, r))};
-                    if (prefs.hand)
-                        axis.y = -axis.y;
-                }
+                axis = localAxis(axis);
                 GLfloat color[] = {d.x, d.y, d.z, 1}, dir[] = {axis.x, axis.y, axis.z, 0};
                 glEnable(slots[i]);
                 glLightfv(slots[i], GL_DIFFUSE, color);

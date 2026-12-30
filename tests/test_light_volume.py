@@ -10,6 +10,17 @@ from light_volume import DEFAULT_MAP, Package, SAMPLE, extract, samples
 
 @unittest.skipUnless(DEFAULT_MAP.is_dir(), 'Requires extracted SA2 client')
 class LightVolumes(unittest.TestCase):
+    def test_pawn_environment(self):
+        from scripts import DEFAULT_PACKAGE
+        game = Package(DEFAULT_PACKAGE)
+        engine = Package(DEFAULT_PACKAGE.with_name('Engine.u'))
+        self.assertEqual(game.properties(4716)[0]['LightEnvironment'], 12438)
+        props = game.properties(12438)[0]
+        self.assertTrue(props['bSynthesizeSHLight'])
+        self.assertTrue(props['bIsCharacterLightEnvironment'])
+        self.assertFalse(props['bUseBooleanEnvironmentShadowing'])
+        self.assertTrue(engine.properties(5499)[0]['bSynthesizeDirectionalLight'])
+
     def test_warehouse(self):
         data, sun = extract(DEFAULT_MAP)
         self.assertEqual(SAMPLE.itemsize, 33)

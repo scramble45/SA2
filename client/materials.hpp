@@ -1,20 +1,33 @@
 #pragma once
+#include "light_volume.hpp"
 #include "ragdoll.hpp"
 #include "sprite.hpp"
 
 namespace sa {
 // The original diffuse UV set also addresses the normal and specular maps.
 struct FaceProgram : Program {
+    // Scoped to a sampled mesh draw on the render thread.
+    inline static thread_local FaceProgram *environment = nullptr;
+    GLint eyeLoc, detailLoc, muzzleLoc, sunLoc, coeffLoc, axesLoc;
+    PFNGLUNIFORM3FVPROC Uniform3fv = glProc<PFNGLUNIFORM3FVPROC>("glUniform3fv");
     FaceProgram() {
         link(R"glsl(
 #version 120
 uniform sampler2D baseMap, detailMap;
-uniform bool eye;
+uniform bool eye, detailed, muzzle, volume;
+uniform vec3 sh[9], axes[3], sun;
+vec3 indirect(vec3 n) {
+    vec3 w = vec3(dot(n,axes[0]), dot(n,axes[1]), dot(n,axes[2]));
+    return sh[0] + sh[1]*w.x + sh[2]*w.y + sh[3]*w.z
+         + sh[4]*w.x*w.x + sh[5]*w.y*w.y + sh[6]*w.x*w.y
+         + sh[7]*w.y*w.z + sh[8]*w.z*w.x;
+}
 varying vec3 point, normal;
 varying vec2 uv;
 void main() {
-    vec4 material = texture2D(detailMap, uv);
-    vec3 base = texture2D(baseMap, uv).rgb;
+    vec4 material = detailed ? texture2D(detailMap, uv) : vec4(0.);
+    vec4 texel = texture2D(baseMap, uv);
+    vec3 base = texel.rgb;
     vec3 n = normalize(normal);
     // Rebuild the tangent frame from the current deformed surface. Preserve
     // handedness on mirrored UV islands.
@@ -23,7 +36,7 @@ void main() {
     vec3 t = cross(dp2, n) * st1.x + cross(n, dp1) * st2.x;
     vec3 b = cross(dp2, n) * st1.y + cross(n, dp1) * st2.y;
     float len2 = max(dot(t,t), dot(b,b));
-    if (len2 > 1e-20) {
+    if (detailed && len2 > 1e-20) {
         vec2 xy = material.rg * 2.0 - 1.0;
         n = normalize(n + (t * xy.x + b * xy.y) * inversesqrt(len2) * (eye ? 0.28 : 0.65));
     }
@@ -49,7 +62,18 @@ void main() {
             flash += (pow(energy + vec3(1.), vec3(2.2)) - vec3(1.)) * facingLight;
         }
     }
-    if (flash.r > 0.) {
+    if (volume) {
+        vec3 linear = max(indirect(n), vec3(0.));
+        linear += sun * max(0., dot(n, normalize(gl_LightSource[0].position.xyz)));
+        light = pow(linear + flash, vec3(1./2.2));
+        if (muzzle) {
+            vec3 ray = gl_LightSource[1].position.xyz - point;
+            float d2 = dot(ray, ray);
+            float cosine = max(dot(n, ray), 0.) * inversesqrt(max(d2, .00001));
+            light += gl_LightSource[1].diffuse.rgb * cosine /
+                     (1. + gl_LightSource[1].quadraticAttenuation * d2);
+        }
+    } else if (flash.r > 0.) {
         // Combine in linear space, then match the fixed-function diffuse
         // ceiling on the adjacent neck, arms and hair.
         vec3 combined = pow(pow(light, vec3(2.2)) + flash, vec3(1./2.2));
@@ -61,7 +85,7 @@ void main() {
     } else {
         result += highlight * material.a * 0.17;
     }
-    gl_FragColor = vec4(result, 1.0);
+    gl_FragColor = vec4(result, texel.a);
 }
 )glsl",
              R"glsl(
@@ -78,11 +102,30 @@ void main() {
         UseProgram(program);
         Uniform1i(GetUniformLocation(program, "baseMap"), 0);
         Uniform1i(GetUniformLocation(program, "detailMap"), 1);
+        eyeLoc = GetUniformLocation(program, "eye");
+        detailLoc = GetUniformLocation(program, "detailed");
+        muzzleLoc = GetUniformLocation(program, "muzzle");
+        sunLoc = GetUniformLocation(program, "sun");
+        coeffLoc = GetUniformLocation(program, "sh[0]");
+        axesLoc = GetUniformLocation(program, "axes[0]");
+        UseProgram(0);
+    }
+    void setVolume(const LightVolume::Lighting &sample, const std::array<Vec, 3> &axes) {
+        static_assert(sizeof(Vec) == 3 * sizeof(float));
+        UseProgram(program);
+        Uniform1i(GetUniformLocation(program, "volume"), 1);
+        Uniform3fv(coeffLoc, 9, &sample.indirect.c[0].x);
+        Uniform3fv(axesLoc, 3, &axes[0].x);
+        Uniform3fv(sunLoc, 1, &sample.sunlight.x);
         UseProgram(0);
     }
     void begin(GLuint texture, bool eyes) {
         UseProgram(program);
-        Uniform1i(GetUniformLocation(program, "eye"), eyes);
+        Uniform1i(eyeLoc, eyes);
+        Uniform1i(detailLoc, texture != 0);
+        Uniform1i(muzzleLoc, glIsEnabled(GL_LIGHT1));
+        if (!texture)
+            return;
         ActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, texture);
         ActiveTexture(GL_TEXTURE0);

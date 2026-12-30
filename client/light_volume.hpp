@@ -8,7 +8,28 @@ struct LightVolume {
     struct Lobe {
         Vec color, direction;
     };
+    // Three bands of clamped cosine, expanded as a quadratic on unit normals.
+    // Project before interpolation so opposite probe directions do not cancel.
+    struct Irradiance {
+        std::array<Vec, 9> c{};
+        void add(const Lobe &l, float weight) {
+            auto [x, y, z] = l.direction;
+            Vec flux = l.color * weight;
+            Vec q = flux * .46875f;
+            c[0] = c[0] + flux * .09375f + q * (z * z);
+            c[1] = c[1] + flux * (.5f * x);
+            c[2] = c[2] + flux * (.5f * y);
+            c[3] = c[3] + flux * (.5f * z);
+            c[4] = c[4] + q * (x * x - z * z);
+            c[5] = c[5] + q * (y * y - z * z);
+            c[6] = c[6] + q * (2 * x * y);
+            c[7] = c[7] + q * (2 * y * z);
+            c[8] = c[8] + q * (2 * z * x);
+        }
+    };
     struct Lighting {
+        Irradiance indirect;
+        Vec sunlight;
         Vec ambient;
         std::array<Lobe, 3> lights;
         float visibility = 1;
@@ -90,6 +111,8 @@ struct LightVolume {
                 weight += w;
                 visible += w * it->visibility;
                 ambient = ambient + it->ambient * w;
+                result.indirect.add(it->bounce, w);
+                result.indirect.add(it->sky, w);
                 auto accumulate = [w](Lobe &dst, const Lobe &src) {
                     dst.color = dst.color + src.color * w;
                     dst.direction = dst.direction + src.direction * (w * luminance(src.color));
@@ -110,6 +133,10 @@ struct LightVolume {
             l.direction = length > 0 ? l.direction * (1 / length) : sun;
         }
         ambient = ambient * (1 / weight);
+        result.sunlight = result.lights[0].color;
+        for (auto &coeff : result.indirect.c)
+            coeff = coeff * (1 / weight);
+        result.indirect.c[0] = result.indirect.c[0] + ambient;
         Vec indirect = result.lights[1].color + result.lights[2].color;
         // The compatibility renderer multiplies diffuse textures in display space.
         // A cosine lobe contributes a quarter of peak illumination on a sphere.
