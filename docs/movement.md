@@ -1,0 +1,51 @@
+# Ground movement, jumps and falls
+
+The server and client prediction run `World::move` in `server/shared.hpp` every 1/60 s. A pawn's position is the bottom center of its collision bounds. Distances are in Unreal units. All movement state used for prediction already travels in an SA2R4 snapshot. The server separately tracks the floor height for damage in `Fighter::lastFloorZ`.
+
+## Source data
+
+The [script inspection tool](scripts.md) can display the following excerpts directly from the supplied build.
+
+```sh
+python3 tools/scripts.py --class SA2PlayerController --lines 931:958
+python3 tools/scripts.py --class SA2Pawn --lines 3461:3528
+python3 tools/scripts.py --class SA2Pawn --lines 5184:5206
+python3 tools/scripts.py --class SA2Pawn --lines 4106:4144
+python3 tools/scripts.py --class SA2TeamGame --lines 309:330
+python3 tools/scripts.py work/SuddenAttack2/SA2Game/Script/Engine.u --class Pawn --lines 153:168
+```
+
+* `SA2Game.u` export 4716, `Default__SA2Pawn`, gives ground speed 330, acceleration 3000, crouch ratio 0.43, step height 28, JumpZ 566, SuperJumpZ 10 and AirControl 0. The collision radius is 24, the standing height is 128 and the crouched height is 108.
+* The client uses the 116 ms request window in `SA2PlayerController` lines 937–952. It latches a key, mouse or wheel press across render frames and consumes it once on the floor or ladder. Pausing, opening chat or dying clears the request.
+* `SA2PlayerController.CheckJumpOrDuck` processes jump before the crouch request and only changes crouch outside falling physics. A standing player pressing crouch and jump together takes a normal jump. A previously crouched player keeps the crouched bounds through the jump. Standing again requires head clearance.
+* `SA2Pawn.DoJump` computes crouched takeoff speed as `sqrt(JumpZ² - 2 × SuperJumpZ × GravityZ)`. This adds 10 units of height. The vertical integrator uses the average of the tick's starting and ending speeds. At the estimated gravity of −1500, unobstructed jumps peak about 107 and 117 units above takeoff respectively.
+* `Engine.u` export 8309 gives the default physics volume terminal speed of 4000. `SA2Game.u` export 12959 gives 1500 for the water volume. The pawn's MaxFallSpeed of 2000 is a landing threshold. `SA2Pawn.TakeFallingDamage` uses it in sound selection at lines 5230–5236.
+
+## Collision
+
+The walking sweep uses axis-aligned collision bounds, consistent with Epic's description of PHYS_Walking and nonzero-extent tests. [UE3 Collision Technical Guide](https://docs.unrealengine.com/udk/Three/CollisionTechnicalGuide.html)
+
+Each horizontal sweep finds the first blocking box and moves to contact, removing the velocity into the wall while retaining tangent motion. A grounded pawn may clear overlapping stair pieces by raising its bounds up to 28 units and checking headroom over the entire step. Shallow descents maintain ground contact. Steeper drops enter falling physics. The vertical pass chooses the closest ceiling or highest supporting floor.
+
+Gravity and the walking speed of 180 remain estimates because the supplied build lacks the original configuration. Horizontal acceleration still uses the previous approximation. The controller calls native `SA2Pawn.GetSA1MoveAccel`, whose implementation is absent from the scripts. Existing ladder paths and speeds remain in use. Separate horizontal and vertical passes, collision boxes and the absence of moving platforms, player stacking and swimming limit parity with the original engine.
+
+## Falling damage
+
+`SA2Pawn.TakeFallingDamage` measures from the last grounded position to the landing, excluding the jump's upward travel. At a drop of 310 or more, the server converts `5 + 195 × (distance - 310) / 490` to integer damage. A fall of 548 leaves a full-health player at 1 HP. At 549, it kills. `Engine.Pawn.ChangeHealth` lines 2331–2342 preserve health during spawn protection.
+
+The source excludes ladders and touching water. Climbing updates the departure height at each rung. `Umap/StormVill/Final_StormVill_LD.umap` export 434 and its brush component 211 give the only SA2WaterVolume found in the 13 arenas. Its eight world-space corners bound (−3027, 195, 56) to (−2808, 983, 136). The shared loader applies that measured box only to StormVill, preserving existing map files. Water-like surface materials alone have no effect on damage.
+
+`Archetypes/AT_Original/DamageTypes/SA2DamageType.upk` export 7 marks SA2DmgType_Fell as world damage and disables armor absorption and blood decals. `SA2Pawn.TakeDamage` clears the last attacker for falls. `SA2Game.ScoreKill` lines 428–445 and `SA2TeamGame.ScoreKill` lines 309–330 award no points for these deaths. The server uses the regular death counter and respawn timer, with no weapon hit or kill event. Clients see health and death in their usual snapshots. A distinct fall entry in the kill feed and damage-specific movement penalties remain unavailable.
+
+## Verification
+
+Run these from the project root with the existing map data.
+
+```sh
+for test in movement routes map_routes ladders simulation loadout lobby; do
+    g++ -std=c++17 -O2 -Wall -Wextra -Iserver "tests/$test.cpp" -o "/tmp/sa2-$test" &&
+        "/tmp/sa2-$test" || exit 1
+done
+```
+
+The movement test checks jump height, stance changes, wall sliding, step clearance, landing damage, armor, spawn protection, bot deaths, attacker credit, ladder and water exclusions, respawn, and replay from serialized snapshots. The route checks passed all 128 Warehouse and 1,530 additional-map traversals, with a maximum of 2,046 ticks on the additional maps. The ladder test passed all nine paths.

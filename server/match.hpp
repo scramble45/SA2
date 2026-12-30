@@ -75,6 +75,7 @@ struct Fighter : Pawn {
     std::array<int, 3> magazines{}, spares{};
     bool trigger = false, transferred = false;
     int contacts = 0;
+    float lastFloorZ = 0;
     std::vector<Vec> route;
 };
 struct Match {
@@ -108,6 +109,7 @@ struct Match {
             }
         }
         p.pos = s.pos;
+        p.lastFloorZ = p.pos.z;
         p.yaw = s.yaw;
         p.pitch = 0;
         p.vel = {};
@@ -257,6 +259,32 @@ struct Match {
         p.shield = 0;
         hit(p, look(p.yaw, p.pitch));
     }
+    static void hurt(Fighter &p, int damage) {
+        if (!p.hp || p.shield > 0)
+            return;
+        p.hp = std::max(0, p.hp - damage);
+        if (!p.hp) {
+            p.dead = autoRespawnDelay;
+            p.deaths++;
+        }
+    }
+    void move(Fighter &p) const {
+        if (p.ground)
+            p.lastFloorZ = p.pos.z;
+        Movement motion = world.move(p, p.action);
+        if (motion == Movement::Climbing) {
+            // A jump off a ladder starts its drop at the last occupied rung.
+            p.lastFloorZ = p.pos.z;
+        } else if (motion == Movement::Grounded) {
+            // SA2Pawn.TakeFallingDamage compares the last floor to the landing,
+            // excluding the height gained from jumping. SA2DmgType_Fell #7
+            // bypasses armor. No shooter, hit event, team credit or kill award.
+            float drop = p.lastFloorZ - p.pos.z;
+            if (drop >= 310 && !world.inWater(p))
+                hurt(p, int(5 + 195 * (drop - 310) / 490));
+            p.lastFloorZ = p.pos.z;
+        }
+    }
     bool hit(Fighter &p, Vec dir) {
         Vec o = p.eye();
         float best = world.trace(o, dir, loadout[p.weapon].reach);
@@ -290,14 +318,12 @@ struct Match {
             t.armor -= absorbed;
             damage -= absorbed;
         }
-        t.hp = std::max(0, t.hp - damage);
+        hurt(t, damage);
         p.hits++;
         events +=
             HitEvent{p.id, t.id, p.weapon, weight > 1 || !t.hp, o + dir * best, dir, weight > 1, !t.hp}
                 .line();
         if (!t.hp) {
-            t.dead = autoRespawnDelay;
-            t.deaths++;
             p.kills++;
             scores[p.team]++;
             events += "K " + p.name + " " + t.name + " " + (weight > 1 ? "1" : "0") + " " +
@@ -405,7 +431,9 @@ struct Match {
             }
             if (p.bot)
                 think(p);
-            world.move(p, p.action);
+            move(p);
+            if (!p.hp)
+                continue;
             if (p.pos.z < world.minHeight || p.pos.z > world.maxHeight) {
                 spawn(p);
                 continue;

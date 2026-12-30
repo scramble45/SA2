@@ -828,6 +828,7 @@ int main(int argc, char **argv) try {
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;
                 AttackButtons attacks;
+                JumpButton jump;
                 MatchMenu popup;
                 bool quickTap = false;
                 lobby.switchTo(Lobby::Room);
@@ -841,6 +842,7 @@ int main(int argc, char **argv) try {
                     quickTap = false;
                     paused = open;
                     attacks = {};
+                    jump = {};
                     SDL_SetRelativeMouseMode(open || demo ? SDL_FALSE : SDL_TRUE);
                     if (open) {
                         int w, h;
@@ -882,6 +884,7 @@ int main(int argc, char **argv) try {
                                 g.stream.output += "CQ_Chat " + g.typed + "\n";
                             g.chat(!g.typing);
                             attacks = {};
+                            jump = {};
                             continue;
                         }
                         if (g.typing) {
@@ -915,6 +918,8 @@ int main(int argc, char **argv) try {
                             g.self.dead <= autoRespawnDelay - g.quickDelay)
                             quickTap = true;
                         attacks.press(bound(Shoot), bound(Special));
+                        if (bound(Leap) && g.self.hp)
+                            jump.press(g.clock);
                         if (bound(Primary))
                             g.choose(M4A1);
                         if (bound(Pistol))
@@ -963,6 +968,8 @@ int main(int argc, char **argv) try {
                                                      : g.stream.error);
                     auto &ctrl = prefs.input();
                     attacks.release(ctrl.down(Shoot), ctrl.down(Special));
+                    if (!g.self.hp)
+                        jump = {};
                     if (!paused && !g.typing) {
                         g.yaw = std::remainder(g.yaw + delta * 2.3f *
                                                            (ctrl.down(LookRight) - ctrl.down(LookLeft)),
@@ -980,7 +987,8 @@ int main(int argc, char **argv) try {
                         if (!paused && !g.typing) {
                             keys = ctrl.down(MoveForward) * Forward + ctrl.down(MoveBack) * Back +
                                    ctrl.down(MoveLeft) * Left + ctrl.down(MoveRight) * Right +
-                                   ctrl.down(Leap) * Jump + ctrl.down(Crouch) * Duck +
+                                   jump.consume(g.clock, g.world.canJump(g.self)) +
+                                   ctrl.down(Crouch) * Duck +
                                    (ctrl.down(Slow) || g.walking) * Walk + ctrl.down(Refill) * Reload +
                                    attacks.consume(g.selected, ctrl.down(Shoot), ctrl.down(Special));
                         }

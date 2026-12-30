@@ -84,6 +84,12 @@ struct Input {
     int seq = 0, keys = 0;
     float yaw = 0, pitch = 0;
 };
+// SA2Game.u Default__SA2Pawn. Coordinates are UE units at the pawn's feet.
+constexpr float pawnRadius = 24, standingHeight = 128, crouchHeight = 108, stepHeight = 28;
+constexpr float groundSpeed = 330, crouchedPct = .43f, accelRate = 3000, jumpZ = 566, superJumpZ = 10;
+// Game config values unavailable in the supplied build. Keep the existing estimates.
+constexpr float gravityZ = -1500, walkSpeed = 180;
+enum class Movement { Grounded, Falling, Climbing, Inactive };
 struct Pawn {
     int character = 0, weapon = M4A1;
     float draw = 0;
@@ -94,7 +100,11 @@ struct Pawn {
     Vec pos, vel;
     float yaw = 0, pitch = 0, reload = 0, dead = 0, cool = 0, shield = 0;
     bool duck = false, ground = true;
-    float height() const { return duck ? 108 : 128; }
+    float height() const { return duck ? crouchHeight : standingHeight; }
+    float jumpSpeed() const {
+        // SA2Pawn.DoJump: SuperJumpZ is extra height, not extra speed.
+        return duck ? std::sqrt(jumpZ * jumpZ - 2 * superJumpZ * gravityZ) : jumpZ;
+    }
     Vec eye() const { return pos + Vec{0, 0, height() - 20}; }
 };
 inline std::ostream &operator<<(std::ostream &o, const Pawn &p) {
@@ -114,7 +124,8 @@ inline std::istream &operator>>(std::istream &i, Pawn &p) {
 struct Box {
     Vec lo, hi;
     bool over(Vec p) const {
-        return p.x + 24 > lo.x && p.x - 24 < hi.x && p.y + 24 > lo.y && p.y - 24 < hi.y;
+        return p.x > lo.x - pawnRadius && p.x < hi.x + pawnRadius && p.y > lo.y - pawnRadius &&
+               p.y < hi.y + pawnRadius;
     }
     // Slab intersection. The direction is normalized and the result is in Unreal units.
     float ray(Vec o, Vec d, float limit) const {
@@ -140,9 +151,20 @@ struct World {
     float minHeight = 1e7f, maxHeight = -1e7f;
     struct Ladder {
         Vec foot, top;
+        bool attached(const Pawn &p) const {
+            if (p.ground || p.pos.z < foot.z - 3 || p.pos.z > top.z + 12 || std::abs(p.vel.z) > 211 ||
+                std::hypot(p.vel.x, p.vel.y) >= .1f)
+                return false;
+            Vec axis = top - foot;
+            axis.z = 0;
+            Vec inward = axis.unit(), from = p.pos - foot;
+            return std::abs(from.dot(inward)) < .02f &&
+                   std::abs(from.dot({-inward.y, inward.x, 0})) < .02f;
+        }
     };
     std::vector<Ladder> ladders;
     std::vector<Box> boxes;
+    std::vector<Box> water;
     std::vector<Spawn> starts[2];
     explicit World(const std::string &path) {
         std::ifstream in(path);
@@ -155,6 +177,7 @@ struct World {
             } else if (kind == "ladder") {
                 Ladder l;
                 if (!(in >> l.foot >> l.top) || l.top.z <= l.foot.z ||
+                    std::hypot(l.top.x - l.foot.x, l.top.y - l.foot.y) < .01f ||
                     std::hypot(l.top.x - l.foot.x, l.top.y - l.foot.y) > 25)
                     throw std::runtime_error("Bad ladder");
                 ladders.push_back(l);
@@ -171,6 +194,14 @@ struct World {
         }
         if (boxes.empty() || starts[0].empty() || starts[1].empty())
             throw std::runtime_error("Missing or invalid map: " + path);
+        // Only SA2WaterVolume in the 13 arenas. Final_StormVill_LD #434,
+        // BrushComponent #211. The original map tables omit nonblocking volumes.
+        std::string source = "/" + path;
+        std::replace(source.begin(), source.end(), '\\', '/');
+        const std::string storm = "/StormVill/warehouse.txt";
+        if (source.size() >= storm.size() &&
+            source.compare(source.size() - storm.size(), storm.size(), storm) == 0)
+            water.push_back({{-3027, 195, 56}, {-2808, 983, 136}});
     }
     float trace(Vec from, Vec direction, float range = 7600) const {
         for (auto &b : boxes)
@@ -183,7 +214,17 @@ struct World {
                 return false;
         return true;
     }
-    bool climb(Pawn &p, Vec wish, bool jump) const {
+    bool inWater(const Pawn &p) const {
+        for (const auto &b : water)
+            if (b.over(p.pos) && p.pos.z < b.hi.z && p.pos.z + p.height() > b.lo.z)
+                return true;
+        return false;
+    }
+    bool canJump(const Pawn &p) const {
+        return p.hp && (p.ground || std::any_of(ladders.begin(), ladders.end(),
+                                                [&](const Ladder &l) { return l.attached(p); }));
+    }
+    bool climb(Pawn &p, Vec wish, bool jump, bool duck) const {
         for (const auto &ladder : ladders) {
             Vec from = p.pos - ladder.foot;
             if (std::abs(from.x) > 60 || std::abs(from.y) > 60 || from.z < -3 ||
@@ -194,14 +235,15 @@ struct World {
             Vec inward = axis.unit();
             float depth = from.dot(inward), side = from.dot({-inward.y, inward.x, 0});
             float drive = wish.dot(inward);
-            bool attached = !p.ground && std::abs(depth) < .02f && std::abs(side) < .02f &&
-                            std::abs(p.vel.z) <= 211 && std::hypot(p.vel.x, p.vel.y) < .1f;
+            bool attached = ladder.attached(p);
             bool enter = p.ground && std::abs(side) < 28 &&
                          ((from.z < 20 && drive > .65f && depth >= -12 && depth <= 6) ||
                           (std::abs(p.pos.z - ladder.top.z) < 18 && drive < -.65f && depth >= 0 &&
                            depth <= axis.len() + 4));
             if (!attached && !enter)
                 continue;
+            if (attached && !jump)
+                p.duck = duck || (p.duck && !clear(p.pos, standingHeight));
             if (jump || (attached && wish.len() > .1f && std::abs(drive) < .4f)) {
                 if (attached)
                     p.vel = wish * 160 - inward * 200 + Vec{0, 0, jump ? 300.f : 0.f};
@@ -222,65 +264,134 @@ struct World {
         }
         return false;
     }
-    void move(Pawn &p, Input input) const {
+    struct Wall {
+        float time = 1, edge = 0, top = -1e9f;
+        bool alongX = false;
+    };
+    // PHYS_Walking tests the axis-aligned bounds of the collision component.
+    // Sweeping both axes together keeps the first contact independent of axis order.
+    Wall sweep(Vec start, Vec delta, float height) const {
+        Wall hit;
+        const Vec end = start + delta;
+        const float xmin = std::min(start.x, end.x), xmax = std::max(start.x, end.x);
+        const float ymin = std::min(start.y, end.y), ymax = std::max(start.y, end.y);
+        for (const auto &b : boxes) {
+            if (xmax <= b.lo.x - pawnRadius || xmin >= b.hi.x + pawnRadius ||
+                ymax <= b.lo.y - pawnRadius || ymin >= b.hi.y + pawnRadius ||
+                start.z + height <= b.lo.z + .001f || start.z >= b.hi.z - .001f)
+                continue;
+            const float x = delta.x > 0 ? b.lo.x - pawnRadius : b.hi.x + pawnRadius;
+            const float y = delta.y > 0 ? b.lo.y - pawnRadius : b.hi.y + pawnRadius;
+            float tx = delta.x ? (x - start.x) / delta.x : -1;
+            float ty = delta.y ? (y - start.y) / delta.y : -1;
+            float t = std::max(tx, ty);
+            if (t >= 1)
+                continue;
+            if (t < 0) {
+                // SA2R4 snapshots round to four decimal places. A player
+                // flush with a wall may replay from just inside its plane.
+                if (std::abs(tx >= ty ? x - start.x : y - start.y) > .0001f)
+                    continue;
+                t = 0;
+            }
+            // A diagonal can graze the broad-phase rectangle after leaving
+            // the opposite slab. Touching a corner alone doesn't block it.
+            Vec at = start + delta * t;
+            if ((delta.x > 0 && at.x >= b.hi.x + pawnRadius) ||
+                (delta.x < 0 && at.x <= b.lo.x - pawnRadius) ||
+                (delta.y > 0 && at.y >= b.hi.y + pawnRadius) ||
+                (delta.y < 0 && at.y <= b.lo.y - pawnRadius))
+                continue;
+            // Several overlapping stair and floor pieces can occupy one tread.
+            // The pawn must clear all of them before advancing to the next one.
+            hit.top = std::max(hit.top, b.hi.z);
+            if (t < hit.time)
+                hit = {t, tx >= ty ? x : y, hit.top, tx >= ty};
+        }
+        return hit;
+    }
+    void slide(Pawn &p) const {
+        Vec delta = {p.vel.x * dt, p.vel.y * dt, 0};
+        // One contact per horizontal axis. Keep the unspent tangent motion.
+        for (int pass = 0; pass < 2 && (delta.x || delta.y); ++pass) {
+            Wall hit = sweep(p.pos, delta, p.height());
+            if (hit.time == 1) {
+                p.pos = p.pos + delta;
+                return;
+            }
+            if (p.ground && hit.top - p.pos.z <= stepHeight + .01f) {
+                Vec raised = {p.pos.x, p.pos.y, hit.top};
+                if (clear(raised, p.height()) && sweep(raised, delta, p.height()).time == 1) {
+                    p.pos = raised + delta;
+                    return;
+                }
+            }
+            p.pos = p.pos + delta * hit.time;
+            delta = delta * (1 - hit.time);
+            if (hit.alongX) {
+                p.pos.x = hit.edge;
+                delta.x = p.vel.x = 0;
+            } else {
+                p.pos.y = hit.edge;
+                delta.y = p.vel.y = 0;
+            }
+        }
+    }
+    void vertical(Pawn &p) const {
+        // TerminalVelocity comes from Engine.PhysicsVolume. MaxFallSpeed on
+        // Pawn is a landing threshold, not a cap on the velocity of a fall.
+        const float terminal = inWater(p) ? 1500.f : 4000.f;
+        float initial = std::max(-terminal, p.vel.z);
+        p.vel.z = std::max(-terminal, initial + gravityZ * dt);
+        float next = p.pos.z + (initial + p.vel.z) * (.5f * dt);
+        float floor = -1e9f, ceiling = 1e9f;
+        for (const auto &b : boxes)
+            if (b.over(p.pos)) {
+                if (p.pos.z >= b.hi.z - .001f)
+                    floor = std::max(floor, b.hi.z);
+                if (p.pos.z + p.height() <= b.lo.z + .001f)
+                    ceiling = std::min(ceiling, b.lo.z - p.height());
+            }
+        // Walk down shallow stairs without repeatedly entering free fall.
+        p.ground = initial <= 0 && (next <= floor || (p.ground && p.pos.z - floor <= stepHeight));
+        if (p.ground) {
+            p.vel.z = 0;
+            next = floor;
+        } else if (next >= ceiling) {
+            p.vel.z = 0;
+            next = ceiling;
+        }
+        p.pos.z = next;
+    }
+    Movement move(Pawn &p, Input input) const {
         p.yaw = input.yaw;
         p.pitch = input.pitch;
         if (!p.hp)
-            return;
+            return Movement::Inactive;
         int k = input.keys;
-        p.duck = (k & Duck) || (p.duck && !clear(p.pos, 128));
+        // SA2PlayerController.CheckJumpOrDuck processes jump before duck.
+        // Keep the takeoff stance while falling, including head clearance.
+        if (p.ground && !(k & Jump))
+            p.duck = (k & Duck) || (p.duck && !clear(p.pos, standingHeight));
         Vec forward = look(p.yaw), right = {-forward.y, forward.x, 0};
         Vec wish = (forward * float(!!(k & Forward) - !!(k & Back)) +
                     right * float(!!(k & Right) - !!(k & Left)))
                        .unit();
-        if (climb(p, wish, k & Jump))
-            return;
+        if (climb(p, wish, k & Jump, k & Duck))
+            return Movement::Climbing;
         if (p.ground) {
-            Vec dv = wish * (p.duck ? 142.f : (k & Walk) ? 180.f : 330.f) - p.vel;
-            Vec change = dv.unit() * std::min(3000 * dt, dv.len());
+            float speed = p.duck ? groundSpeed * crouchedPct : (k & Walk) ? walkSpeed : groundSpeed;
+            Vec dv = wish * speed - p.vel;
+            Vec change = dv.unit() * std::min(accelRate * dt, dv.len());
             p.vel = p.vel + change;
             if (k & Jump) {
-                p.vel.z = 566;
+                p.vel.z = p.jumpSpeed();
                 p.ground = false;
             }
         }
-        auto slide = [&](float dx, float dy) {
-            if (!dx && !dy)
-                return;
-            Vec trial = p.pos + Vec{dx, dy, 0};
-            float floor = trial.z;
-            for (auto &b : boxes)
-                if (b.over(trial) && trial.z + p.height() > b.lo.z + .001f && trial.z < b.hi.z - .001f)
-                    floor = std::max(floor, b.hi.z);
-            if (floor > trial.z) {
-                if (!p.ground || floor - trial.z > 28.01f)
-                    return;
-                trial.z = floor;
-                if (!clear(trial, p.height()))
-                    return;
-            }
-            p.pos = trial;
-        };
-        slide(p.vel.x * dt, 0);
-        slide(0, p.vel.y * dt);
-        p.vel.z = std::max(-2000.f, p.vel.z - 1500 * dt);
-        float next = p.pos.z + p.vel.z * dt;
-        p.ground = false;
-        for (auto &b : boxes)
-            if (b.over(p.pos)) {
-                if (p.vel.z <= 0 && p.pos.z >= b.hi.z - .001f && next <= b.hi.z) {
-                    next = b.hi.z;
-                    p.ground = true;
-                }
-                if (p.vel.z > 0 && p.pos.z + p.height() <= b.lo.z + .001f &&
-                    next + p.height() >= b.lo.z) {
-                    next = b.lo.z - p.height();
-                    p.vel.z = 0;
-                }
-            }
-        if (p.ground)
-            p.vel.z = 0;
-        p.pos.z = next;
+        slide(p);
+        vertical(p);
+        return p.ground ? Movement::Grounded : Movement::Falling;
     }
 };
 inline bool messageText(const std::string &text) {

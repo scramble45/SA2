@@ -1,0 +1,242 @@
+#include "match.hpp"
+#include <cassert>
+
+using namespace sa;
+
+static bool near(float a, float b, float eps = .001f) {
+    return std::abs(a - b) < eps;
+}
+static const Box ground{{-5000, -5000, -500}, {5000, 5000, 0}};
+
+static void jumping(World &w) {
+    w.boxes = {ground};
+    Pawn runner;
+    for (int i = 1; i <= 10; ++i) {
+        w.move(runner, {0, Forward | Right});
+        assert(near(runner.vel.len(), std::min(50.f * i, 330.f)));
+        assert(near(runner.vel.x, runner.vel.y));
+    }
+    for (int i = 0; i < 8; ++i)
+        w.move(runner, {0, Walk | Forward});
+    assert(near(runner.vel.x, 180));
+    w.move(runner, {0, Duck | Forward});
+    assert(near(runner.vel.x, 141.9f) && runner.height() == 108);
+
+    auto arc = [&](bool crouched) {
+        Pawn p;
+        w.move(p, {0, crouched ? Duck : 0});
+        // Press both from standing, or release crouch on takeoff. The stance
+        // at the start of this tick controls the entire jump.
+        w.move(p, {0, Jump | Forward | (crouched ? 0 : Duck)});
+        float expected = crouched ? std::sqrt(566.f * 566 + 30000.f) : 566;
+        assert(!p.ground && p.duck == crouched && near(p.vel.z, expected - 25));
+        assert(near(p.pos.z, expected / 60 - 1500.f / 7200));
+        float apex = 0;
+        for (int i = 0; i < 60 && !p.ground; ++i) {
+            apex = std::max(apex, p.pos.z);
+            w.move(p, {0, Back | (crouched ? 0 : Duck)});
+            assert(p.duck == crouched && near(p.vel.x, 50));
+        }
+        assert(p.ground && p.pos.z == 0 && p.vel.z == 0);
+        w.move(p, {0, crouched ? 0 : Duck});
+        assert(p.duck != crouched);
+        return apex;
+    };
+    float normal = arc(false);
+    assert(near(normal, 566.f * 566 / 3000, .06f));
+    assert(near(arc(true) - normal, 10, .06f));
+
+    // Closest ceiling and highest floor win regardless of source box order.
+    w.boxes = {ground, {{-90, -90, 135}, {90, 90, 171}}, {{-90, -90, 132}, {90, 90, 192}}};
+    for (int i = 0; i < 2; ++i) {
+        Pawn p;
+        w.move(p, {0, Jump});
+        assert(near(p.pos.z, 4) && p.vel.z == 0 && !p.ground);
+        std::reverse(w.boxes.begin(), w.boxes.end());
+    }
+    w.boxes = {ground, {{-90, -90, -50}, {90, 90, 3}}};
+    Pawn p;
+    p.ground = false;
+    p.pos.z = 500;
+    p.vel.z = -3990;
+    w.move(p, {});
+    assert(p.vel.z == -4000);
+    for (int i = 0; i < 12 && !p.ground; ++i)
+        w.move(p, {});
+    assert(p.ground && p.pos.z == 3);
+}
+
+static void obstacles(World &w) {
+    // A standing box hits x=28 when its center reaches x=4. Scrubbing
+    // against a wall must not store velocity for a burst past its end.
+    const Box wall{{28, -100, 0}, {35, 100, 500}};
+    w.boxes = {ground, wall};
+    Pawn p;
+    p.vel.x = 330;
+    w.move(p, {0, Forward});
+    assert(near(p.pos.x, 4) && p.vel.x == 0);
+    w.move(p, {0, Back});
+    assert(p.vel.x == -50 && near(p.pos.x, 4 - 50 * dt));
+    w.boxes.back().lo.x = 24.0001f;
+    p.pos.x = .0001f; // Four-decimal snapshot of the exact wall contact.
+    p.vel.x = 0;
+    w.move(p, {0, Forward});
+    assert(near(p.pos.x, .0001f) && p.vel.x == 0 && w.clear(p.pos, p.height()));
+    w.boxes.back() = wall;
+    p = {};
+    p.pos = {3, 0, 30};
+    p.ground = false;
+    p.vel = {240, 180, 0};
+    w.move(p, {});
+    assert(near(p.pos.x, 4) && near(p.pos.y, 3) && p.vel.x == 0 && p.vel.y == 180);
+    w.boxes.push_back({{-100, 29, 0}, {100, 70, 500}});
+    w.move(p, {});
+    assert(near(p.pos.x, 4) && near(p.pos.y, 5) && p.vel.y == 0 && w.clear(p.pos, p.height()));
+
+    // Two overlapping stair slices must be cleared in one step.
+    w.boxes = {ground, {{28, -50, 0}, {120, 50, 15}}, {{28, -50, 0}, {120, 50, 28}}};
+    p = {};
+    p.vel.x = 330;
+    w.move(p, {0, Forward});
+    assert(p.ground && p.pos.z == 28 && near(p.pos.x, 5.5f));
+    p.vel.x = -330;
+    w.move(p, {0, Back});
+    assert(p.ground && p.pos.z == 0);
+    w.boxes.back().hi.z = 29;
+    p.vel.x = 330;
+    w.move(p, {0, Forward});
+    assert(near(p.pos.x, 4) && p.pos.z == 0 && p.vel.x == 0);
+    p.pos = {5, 0, 29};
+    p.vel.x = -330;
+    w.move(p, {0, Back});
+    assert(!p.ground && p.pos.z > 28);
+
+    w.boxes.back().hi.z = 28;
+    w.boxes.push_back({{-100, -100, 138}, {100, 100, 155}});
+    p = {};
+    p.vel.x = 330;
+    w.move(p, {0, Forward});
+    assert(p.pos.z == 0 && near(p.pos.x, 4));
+    w.move(p, {0, Duck | Forward});
+    w.move(p, {});
+    assert(p.duck && p.pos.z == 28 && w.clear(p.pos, p.height()));
+}
+
+// Falling damage is server-only. Every motion prediction here starts from
+// an ordinary four-decimal SA2R4 snapshot without a last-floor field.
+static void falling(World &w, const Navigation &nav) {
+    w.boxes = {ground};
+    w.minHeight = -1000;
+    Match m(w, nav, 1, 0);
+    assert(m.join(1, "Faller") && m.join(2, "Other"));
+    Fighter &p = m.players.at(1);
+    Fighter &other = m.players.at(2);
+    other.pos = {700, 0, 0};
+    auto drop = [&](float z, int keys = 0, bool shield = false) {
+        m.spawn(p);
+        p.shield = shield ? 4 : 0;
+        p.pos = {0, 0, z};
+        p.action.keys = keys;
+        for (int i = 0; i < 130; ++i) {
+            std::stringstream snapshot;
+            snapshot << std::fixed << std::setprecision(4) << static_cast<const Pawn &>(p);
+            Pawn predicted;
+            assert(snapshot >> predicted);
+            assert((snapshot >> std::ws).eof());
+            w.move(predicted, p.action);
+            m.tick();
+            assert((p.pos - predicted.pos).len() < .001f && (p.vel - predicted.vel).len() < .001f);
+            assert(p.ground == predicted.ground && p.duck == predicted.duck);
+            p.action.keys = 0;
+            if (p.ground)
+                break;
+        }
+        assert(p.ground && near(p.pos.z, 0) && p.armor == 100);
+        assert(!m.intermission && !m.scores[0] && !m.scores[1]);
+        assert(!other.kills && !other.hits && !p.kills && m.events.empty());
+    };
+    drop(309.9f);
+    assert(p.hp == 100);
+    drop(300, Jump); // Peak exceeds 400, last grounded position is only 300 up.
+    assert(p.hp == 100);
+    drop(310);
+    assert(p.hp == 95);
+    m.tick();
+    assert(p.hp == 95);
+    drop(400);
+    assert(p.hp == 60);
+    drop(800, 0, true);
+    assert(p.hp == 100);
+    drop(548);
+    assert(p.hp == 1);
+    drop(549);
+    assert(!p.hp && p.deaths == 1 && p.dead == autoRespawnDelay);
+    p.action.keys = Respawn;
+    for (int i = 0; i < 120; ++i)
+        m.tick();
+    assert(p.hp == 100 && p.shield > 0 && p.deaths == 1 && p.lastFloorZ == p.pos.z);
+
+    // A prior nonlethal hit does not make its shooter the killer on a fall.
+    // Bots use the same landing path, including the normal respawn timer.
+    p.bot = true;
+    p.shield = 0;
+    p.pos = {0, 0, 700};
+    other.pos = {-100, 0, 700};
+    assert(m.hit(other, look(0, -.25f)) && p.hp > 0 && p.hp < 100);
+    m.events.clear();
+    other.active = false;
+    for (int i = 0; i < 90 && p.hp; ++i)
+        m.tick();
+    assert(p.hp == 0 && p.deaths == 2 && other.hits == 1 && !other.kills);
+    assert(m.events.empty() && !m.intermission && !m.scores[other.team]);
+}
+
+static void exclusions(const Navigation &nav) {
+    World garden("build/assets/maps/MGarden/warehouse.txt");
+    Match dry(garden, nav, 1, 0);
+    assert(dry.join(1, "Climber"));
+    auto &climber = dry.players.at(1);
+    const auto &ladder = garden.ladders.at(0);
+    climber.pos = ladder.top;
+    climber.shield = 0;
+    climber.action = {0, Back, std::atan2(ladder.top.y - ladder.foot.y, ladder.top.x - ladder.foot.x)};
+    assert(ladder.top.z - ladder.foot.z > 310 && garden.water.empty());
+    for (int i = 0; i < 180 && (i == 0 || !climber.ground); ++i)
+        dry.tick();
+    assert((climber.pos - ladder.foot).len() < .01f && climber.hp == 100);
+
+    World storm("build/assets/maps/StormVill/warehouse.txt");
+    Match m(storm, nav, 1, 0);
+    assert(m.join(1, "Climber"));
+    Fighter &p = m.players.at(1);
+    const auto &l = storm.ladders.at(0);
+    p.pos = l.top;
+    p.shield = 0;
+    p.action = {0, Back, std::atan2(l.top.y - l.foot.y, l.top.x - l.foot.x)};
+    for (int i = 0; i < 180 && (i == 0 || !p.ground); ++i)
+        m.tick();
+    assert((p.pos - l.foot).len() < .01f && p.hp == 100 && p.lastFloorZ == p.pos.z);
+    assert(storm.inWater(p));
+    storm.boxes = {{{-5000, -5000, 0}, {5000, 5000, 120}}};
+    p.pos = {-2900, 300, 820};
+    p.action = {};
+    for (int i = 0; i < 90 && (i == 0 || !p.ground); ++i)
+        m.tick();
+    assert(storm.inWater(p) && p.pos.z == 120 && p.hp == 100);
+    // Keep the same landing geometry just outside the actual water volume.
+    p.pos = {-2700, 300, 820};
+    for (int i = 0; i < 90 && (i == 0 || !p.ground); ++i)
+        m.tick();
+    assert(!storm.inWater(p) && !p.hp && p.deaths == 1);
+}
+
+int main() {
+    World world("build/assets/warehouse.txt");
+    Navigation nav("build/assets/navigation.txt");
+    assert(world.water.empty());
+    jumping(world);
+    obstacles(world);
+    falling(world, nav);
+    exclusions(nav);
+    std::cout << "Jump, crouch, swept walls, stairs, fall damage and prediction passed\n";
+}

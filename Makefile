@@ -67,6 +67,8 @@ check: native fly.toml
 	build/map-routes > build/map-coverage.json
 	$(CXX) $(FLAGS) tests/ladders.cpp -o build/ladders
 	build/ladders
+	$(CXX) $(FLAGS) tests/movement.cpp -o build/test-movement
+	build/test-movement
 	$(CXX) $(FLAGS) tests/lobby.cpp -o build/test-lobby
 	build/test-lobby
 	$(CXX) $(FLAGS) tests/loadout.cpp -o build/test-loadout

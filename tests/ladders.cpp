@@ -33,7 +33,9 @@ int main() {
                 step(Back);
             assert(p.ground && (p.pos - l.foot).len() < .01f);
             step(Forward);
+            assert(world.canJump(p));
             step(Jump);
+            assert(!world.canJump(p));
             assert(!p.ground && p.vel.dot(look(yaw)) < 0);
         }
     }

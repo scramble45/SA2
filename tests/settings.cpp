@@ -4,6 +4,24 @@ using namespace sa;
 int main() {
     SDL_setenv("SA2_SETTINGS", "build/test-settings.ini", 1);
     AttackButtons input;
+    JumpButton jump;
+    assert(!jump.consume(0, true));
+    jump.press(0);
+    assert(!jump.consume(.001f, false));
+    assert(jump.consume(.1f, true) == Jump && !jump.consume(.11f, true));
+    jump.press(1);
+    jump.press(1.1f);
+    assert(!jump.consume(1.117f, true));
+    jump.press(2);
+    jump = {};
+    assert(!jump.consume(2.01f, true));
+    for (int rate : {62, 84, 120, 144, 240, 1000}) {
+        jump.press(3);
+        int count = 0;
+        for (int i = 0; i < rate; ++i)
+            count += jump.consume(3 + float(i) / rate, i * 10 >= rate) == Jump;
+        assert(count == 1);
+    }
     input.press(true, true);
     assert(input.consume(Gurkha, true, true) == 0);
     input.release(false, false);

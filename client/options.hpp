@@ -123,6 +123,21 @@ struct Controls {
                             : SDL_GetScancodeName(SDL_Scancode(k));
     }
 };
+// SA2PlayerInput.Jump and SA2PlayerController.CheckJumpOrDuck retain a
+// press briefly before landing. A held key cannot request another jump.
+struct JumpButton {
+    float until = -1;
+    void press(float now) {
+        if (now > until)
+            until = now + .116f;
+    }
+    int consume(float now, bool ready) {
+        if (now > until || !ready)
+            return 0;
+        until = -1;
+        return Jump;
+    }
+};
 // Remember taps across frames shorter than a simulation tick. Returning from a
 // modal screen must never turn the click that dismissed it into an attack.
 struct AttackButtons {
