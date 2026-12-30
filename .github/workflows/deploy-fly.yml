@@ -8,6 +8,10 @@ on:
       - 'fly.example.toml'
       - 'Dockerfile'
       - '.dockerignore'
+      - 'tools/package_server.py'
+      - 'tests/hosting.py'
+      - 'tests/live_master.py'
+      - 'tests/check_release.sh'
       - '.github/workflows/deploy-fly.yml'
 
 permissions:
@@ -19,26 +23,28 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.FLY_AUTO_DEPLOY == 'true')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
     env:
-      FLY_APP: ${{ vars.FLY_APP }}
+      FLY_APP: ${{ vars.FLY_APP || secrets.FLY_APP }}
+      RELEASE_TAG: git-${{ github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Compile the static Linux server
         run: |
-          [[ "$FLY_APP" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo 'Set FLY_APP in production'; exit 1; }
+          [[ "$FLY_APP" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo '::error::Set FLY_APP to the bare Fly app name in production'; exit 1; }
+          echo "::add-mask::$FLY_APP"
           make build/server-static
       - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
       - name: Load simulation tables from the private Fly registry
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
-          test -n "$FLY_API_TOKEN" || { echo 'Set FLY_API_TOKEN in production'; exit 1; }
+          test -n "$FLY_API_TOKEN" || { echo '::error::Set the FLY_API_TOKEN secret in production'; exit 1; }
           flyctl auth docker
           trap 'docker logout registry.fly.io' EXIT
           image="registry.fly.io/$FLY_APP:sa2-tables-v1"
@@ -56,6 +62,11 @@ jobs:
           tar -xzf dist/SA2-server-fly.tar.gz -C "$RUNNER_TEMP/sa2"
           cd "$RUNNER_TEMP/sa2"
           flyctl config validate --strict --app "$FLY_APP"
-          flyctl deploy --remote-only --ha=false --app "$FLY_APP"
-          flyctl status --app "$FLY_APP"
-          flyctl checks list --app "$FLY_APP"
+          flyctl deploy --remote-only --ha=false --app "$FLY_APP" --image-label "$RELEASE_TAG"
+      - name: Verify the deployed commit, Fly checks and a live TLS match
+        timeout-minutes: 4
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          bash tests/check_release.sh "$RELEASE_TAG"
+          echo "Verified $GITHUB_SHA on one healthy Machine. Two players joined, fired and left over TLS." >> "$GITHUB_STEP_SUMMARY"

@@ -58,8 +58,10 @@ fly tokens create deploy --app YOUR_APP --expiry 720h
 ```
 
 3. In the GitHub repository under **Settings → Environments**, create **production**. Restrict deployments to **main**. Set the environment variable `FLY_APP` to the app name alone and the environment secret `FLY_API_TOKEN` to the app-scoped token. The app name contains no domain or port.
-4. Choose **Actions → Deploy SA2 server → Run workflow** on **main**. This may be the first live deployment. It runs the master and multiplayer tests on the packaged executable before deployment. A new release restarts the in-memory host and ends open matches.
-5. For automatic deploys on pushes affecting hosting or server code, set the **repository** Actions variable `FLY_AUTO_DEPLOY` to `true`. Omit it for manual releases. Renew the token before it expires. App creation and paid IP allocation stay outside the workflow.
+4. Push a server or deployment change to **main**, or choose **Actions → Deploy SA2 server → Run workflow** on **main**. Both paths deploy automatically after testing the packaged executable. A release restarts the in-memory host and ends open matches. Client-only and documentation-only pushes skip deployment. Renew the token before it expires. App creation and paid IP allocation stay outside the workflow.
+5. Check the run summary for the verified commit. The workflow tags the image with `git-` followed by the full commit SHA. It requires one started Machine on that tag with passing health checks, then connects two test players over TLS and verifies discovery, firing and room cleanup. A failed post-deploy check marks the job failed and leaves the release in place for inspection.
+
+To repeat the release check on Linux with flyctl, jq and Python installed, run `FLY_APP=YOUR_APP bash tests/check_release.sh "git-$(git rev-parse HEAD)"` from the deployed revision. For the original seed deployment use `sa2-tables-v1` as the tag.
 
 The seed uses the same Dockerfile and directory structure as a normal deployment. The workflow never executes the seed image. It copies out its tables and builds a fresh image using the tested server. Fly has no guaranteed retention period for unused registry tags. Keep your local server package as a backup.
 
