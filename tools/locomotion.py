@@ -146,15 +146,15 @@ def write_motion(output, rig, settings):
         stream.write(aim.tobytes())
 
 
-def action_names(content, grenade=False, sniper=False):
+def action_names(content, grenade=False, sniper=False, smg=False):
     """Resolve each weapon's original attachment archetype and stance overrides."""
     source = content / secondary.ARCH
     props = models.Package(source / 'WeaponAttachmentProperties/WeaponAttachmentProperties.upk')
     actions = {}
-    weapons = ('TRG21',) if sniper else ('G400',) if grenade else ('M4A1', 'USP45', 'Gurkha')
+    weapons = ('MP5',) if smg else ('TRG21',) if sniper else ('G400',) if grenade else ('M4A1', 'USP45', 'Gurkha')
     stages = ('EACTION_SELECT', 'EACTION_IDLE', 'EACTION_PINOUT_TAKE',
               'EACTION_PINOUT_TAKEN', 'EACTION_FIRING')
-    if sniper:
+    if sniper or smg:
         stages = ('EACTION_SELECT', 'EACTION_RELOADING', 'EACTION_IDLE', 'EACTION_FIRING')
     for slot, weapon in enumerate(weapons):
         pkg = models.Package(source / 'Weapons' / f'SA2Weapon_{weapon}.upk')
@@ -164,7 +164,7 @@ def action_names(content, grenade=False, sniper=False):
             parent = props.exports[entry].archetype
             values = props.properties(entry)[0]
             mode = values.get('Mode') or props.properties(parent)[0]['Mode']
-            if mode not in (stages if grenade or sniper else ('EACTION_SELECT', 'EACTION_RELOADING')):
+            if mode not in (stages if grenade or sniper or smg else ('EACTION_SELECT', 'EACTION_RELOADING')):
                 continue
             node = entry if 'StateInfos' in values else parent
             for row in loadout_audio.tagged(props, node, 'StateInfos', array=True):
@@ -173,13 +173,15 @@ def action_names(content, grenade=False, sniper=False):
                 key = (6 if mode == 'EACTION_RELOADING' else 0) + slot*2 + crouch
                 if grenade:
                     key = stages.index(mode)*2 + crouch
+                if smg:
+                    key = stages.index(mode)*2 + crouch
                 if sniper:
                     key = (0, 2, 4, 8)[stages.index(mode)] + crouch + 2*row['State'].endswith('Zoomed')
-                looping = mode in ('EACTION_IDLE', 'EACTION_PINOUT_TAKEN')
+                looping = mode in ('EACTION_IDLE', 'EACTION_PINOUT_TAKEN') or (smg and mode == 'EACTION_FIRING')
                 if key in actions or info['bLooping'] != looping or info['Rate'] <= 0:
                     raise ValueError(f'Unexpected {attachment} action {mode}')
                 actions[key] = info['AnimName'], info['BlendTime'], info['Rate']
-    if set(actions) != set(range(12 if sniper else 10)):
+    if set(actions) != set(range(8 if smg else 12 if sniper else 10)):
         raise ValueError('Missing attachment action')
     return actions
 
@@ -196,7 +198,7 @@ def action_deltas(pkg, index, bones, inverse, reference=None):
             or not np.allclose(dt + bt[0], tt, rtol=0, atol=1e-5)):
         raise ValueError(f'Invalid additive target for {values["SequenceName"]}')
     if reference is not None:
-        # The locomotion bank starts from AR ready. Include the SR ready
+        # The locomotion bank starts from AR ready. Include the weapon ready
         # correction so the additive target is exact when stationary.
         rr, rt = secondary.local_tracks(pkg, reference, bones)
         dr, dt = tr @ rr[0].transpose(0, 2, 1), tt - rt[0]
@@ -224,8 +226,8 @@ def write_actions(output, pkg, rig, actions):
     bones, _, _, parts, _ = rig
     inverse = next(iter(parts.values()))[2]
     wanted = {name for name, _, _ in actions.values()}
-    sniper = output.suffix == '.sniper'
-    if sniper:
+    rebase = output.suffix in ('.sniper', '.smg')
+    if rebase:
         wanted.update(('W_Ready_AR', 'W_Sit_Ready_AR'))
     clips = {}
     for i, entry in pkg.exports.items():
@@ -240,7 +242,7 @@ def write_actions(output, pkg, rig, actions):
         stream.write(pack('<4sII', b'ACT1', len(bones), len(actions)))
         for slot, (name, blend, rate) in sorted(actions.items()):
             index = clips[name]
-            base = clips['W_Sit_Ready_AR' if slot % 2 else 'W_Ready_AR'] if sniper else None
+            base = clips['W_Sit_Ready_AR' if slot % 2 else 'W_Ready_AR'] if rebase else None
             rows = action_deltas(pkg, index, bones, inverse, base)
             seconds = pkg.properties(index)[0]['SequenceLength']
             stream.write(pack('<IIff', slot, len(rows), seconds/rate, blend))
@@ -252,6 +254,7 @@ def build(archive_path, content, target, families=None):
     tree = models.Package(content / TREE)
     actions = action_names(content)
     sniper = action_names(content, sniper=True)
+    smg = action_names(content, smg=True)
     grenade = action_names(content, grenade=True)
     with models.source(archive_path) as archive, TemporaryDirectory(dir=target) as temp:
         for gender in ('Male', 'Female'):
@@ -275,7 +278,8 @@ def build(archive_path, content, target, families=None):
                 write_actions(output.with_suffix('.actions'), pkg, rig, actions)
                 write_actions(output.with_suffix(".grenade"), pkg, rig, grenade)
                 write_actions(output.with_suffix(".sniper"), pkg, rig, sniper)
-                print(key, len(clips), 'movement and stance clips,', len(actions)+len(grenade)+len(sniper), 'actions', flush=True)
+                write_actions(output.with_suffix(".smg"), pkg, rig, smg)
+                print(key, len(clips), 'movement and stance clips,', len(actions)+len(grenade)+len(sniper)+len(smg), 'actions', flush=True)
         for file in Path(temp).rglob('*'):
             if file.is_file():
                 destination = target / file.relative_to(temp)

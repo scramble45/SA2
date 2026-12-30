@@ -115,7 +115,7 @@ def inventory(root=ROOT):
         sprite("inventory/portrait-" + player)
         for suffix in ("pose", "dyn"):
             add(f"preview/{prefix}soldier.{suffix}")
-        for suffix in ("pose", "motion", "actions", "grenade", "sniper", "nodes"):
+        for suffix in ("pose", "motion", "actions", "grenade", "sniper", "smg", "nodes"):
             add(f"movement/{prefix}soldier.{suffix}")
         if prefix.endswith("/"):
             sprite("health-" + player)
