@@ -152,7 +152,8 @@ def action_names(content, grenade=False, sniper=False, smg=False):
     source = content / secondary.ARCH
     props = models.Package(source / 'WeaponAttachmentProperties/WeaponAttachmentProperties.upk')
     actions = {}
-    weapons = ('MP5',) if smg else ('TRG21',) if sniper else ('G400',) if grenade else ('M4A1', 'USP45', 'Gurkha')
+    weapons = ('MP5',) if smg else ('TRG21',) if sniper else ('G400',) if grenade else (
+        'M4A1', 'USP45', 'Gurkha', 'AK47', 'Magnum')
     stages = ('EACTION_SELECT', 'EACTION_IDLE', 'EACTION_PINOUT_TAKE',
               'EACTION_PINOUT_TAKEN', 'EACTION_FIRING')
     if sniper or smg:
@@ -167,14 +168,17 @@ def action_names(content, grenade=False, sniper=False, smg=False):
             mode = values.get('Mode') or props.properties(parent)[0]['Mode']
             if mode not in (stages if grenade or sniper or smg else ('EACTION_SELECT', 'EACTION_RELOADING')):
                 continue
+            if weapon in ('AK47', 'Magnum') and mode != 'EACTION_RELOADING':
+                continue
             node = entry if 'StateInfos' in values else parent
             for row in loadout_audio.tagged(props, node, 'StateInfos', array=True):
                 info = secondary.substruct(props, node, row['Info'])
                 crouch = ('EAStateStand', 'EAStateCrouched').index(row['State'].removesuffix('Zoomed'))
                 key = (6 if mode == 'EACTION_RELOADING' else 0) + slot*2 + crouch
-                if grenade:
-                    key = stages.index(mode)*2 + crouch
-                if smg:
+                if weapon in ('AK47', 'Magnum'):
+                    # Preserve the original ten entries for older movement banks.
+                    key = (10 if weapon == 'AK47' else 12) + crouch
+                if grenade or smg:
                     key = stages.index(mode)*2 + crouch
                 if sniper:
                     key = (0, 2, 4, 8)[stages.index(mode)] + crouch + 2*row['State'].endswith('Zoomed')
@@ -182,7 +186,7 @@ def action_names(content, grenade=False, sniper=False, smg=False):
                 if key in actions or info['bLooping'] != looping or info['Rate'] <= 0:
                     raise ValueError(f'Unexpected {attachment} action {mode}')
                 actions[key] = info['AnimName'], info['BlendTime'], info['Rate']
-    if set(actions) != set(range(8 if smg else 12 if sniper else 10)):
+    if set(actions) != set(range(8 if smg else 12 if sniper else 10 if grenade else 14)):
         raise ValueError('Missing attachment action')
     return actions
 

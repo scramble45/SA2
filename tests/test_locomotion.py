@@ -145,8 +145,9 @@ class Locomotion(unittest.TestCase):
             female = '/f_' in prefix
             with self.subTest(model=name), (ROOT / (name + '.actions')).open('rb') as f:
                 magic, count, total = unpack('<4sII', f.read(12))
-                self.assertEqual((magic, count, total), (b'ACT1', 117 if female else 81, 10))
+                self.assertEqual((magic, count, total), (b'ACT1', 117 if female else 81, 14))
                 counts = [31, 39 if female else 31, 31, 31, 26, 26, 101, 101, 66, 66]
+                counts.extend([92 if female else 91] * 2 + [66, 66])
                 for index, expected in enumerate(counts):
                     key, frames, seconds, blend = unpack('<IIff', f.read(16))
                     self.assertEqual((key, frames), (index, expected))
