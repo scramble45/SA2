@@ -103,6 +103,8 @@ def inventory(root=ROOT):
     for sheet in (2786, 2823, 2840, 2841, 2860, 2890, 2899, 2900, 2901, 22547, 22548):
         sprite(f"weapon-fx/{sheet}")
     sprite("TRG21/scope")
+    add("C4/planted.bin")
+    add("C4/digits.rgb")
     add("MP5/held.bin")
     add("preview/ak47.bin")
     for part in ("weapon.bin", "motion.txt", "hands.frames", "joints.frames", "joints.bin"):

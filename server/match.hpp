@@ -743,7 +743,7 @@ struct Match {
         auto a = b.actions.find(id);
         Vec point = b.planted ? b.planted->point : Vec{};
         std::ostringstream out;
-        out << "B1 " << ticks << ' ' << roundNumber() << ' ' << b.remaining << ' ' << b.fuse
+        out << std::setprecision(9) << "B1 " << ticks << ' ' << roundNumber() << ' ' << b.remaining << ' ' << b.fuse
             << ' ' << (b.planted ? b.planted->site : BombSites::None) << ' ' << point << ' '
             << b.planter << ' ' << b.defuser << ' ' << int(b.result) << ' ' << roundPause << ' '
             << (a == b.actions.end() ? 0 : a->second.ticks) << '\n';

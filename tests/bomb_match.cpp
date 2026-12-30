@@ -37,10 +37,13 @@ int main() {
         red.action.keys = 0;
     };
     plant();
+    assert(room.notifications.find("SN_BombPose ") != std::string::npos);
+    room.notifications.clear();
     room.hurt(red, 100);
     room.creditKill(blue, red);
     red.action.keys = Respawn;
     step(600);
+    assert(room.notifications.find("SN_BombPose ") == std::string::npos);
     assert(!red.hp && !room.scores[1] && !room.roundPause);
     blue.pos = {2600, 1100, 29};
     blue.action = {1, Duck | Match::objectiveUse, 0, -1.52f};

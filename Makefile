@@ -48,6 +48,7 @@ data:
 	python3 tools/ak47.py
 	python3 tools/trg21.py
 	python3 tools/g400.py
+	python3 tools/planted_model.py
 	python3 tools/hand_signals.py
 	python3 tools/secondary.py
 	python3 tools/fire_poses.py

@@ -146,6 +146,8 @@ struct Game {
     int captain = 0;
     bool inBattle = false, bomb = false;
     ObjectiveState objective;
+    ObjectivePose pose;
+    float fuseTime = 0;
     ObjectiveAudio objectiveAudio;
     std::string bombTeam() const { return self.team ? "Bomb-Blue-" : "Bomb-Red-"; }
     void objectiveSounds() {
@@ -427,6 +429,8 @@ struct Game {
                 }
             return true;
         }
+        if (kind == "SN_BombPose")
+            return bomb && pose.read(in);
         if (kind == "SN_DefuseStart" || kind == "SN_DefuseStop") {
             int actor;
             if (!bomb || !(in >> actor) || actor <= 0)
@@ -444,6 +448,9 @@ struct Game {
                 killFeed = {};
                 pending.clear();
             }
+            if (next.site == 2 || next.round != objective.round)
+                pose = {};
+            fuseTime = clock;
             objective = next;
             return true;
         }
@@ -494,6 +501,7 @@ struct Game {
         if (kind == "SN_EndBattle") {
             inBattle = false;
             objective = {};
+            pose = {};
             pending.clear();
             newRound = true;
             killFeed = {};
@@ -992,7 +1000,7 @@ struct Game {
         if (o.site == 2) {
             marker({2612, 1127, 145}, "A");
             marker({-1482, 3215, 206}, "B");
-        } else
+        } else if (!pose.valid || view.plantedModel.empty() || (o.point - eye).len() >= 160)
             marker(o.point + Vec{0, 0, 18}, o.site ? "B" : "A");
         bool canUse = self.team ? o.site != 2 : o.site == 2;
         if (!canUse)
@@ -1070,6 +1078,8 @@ struct Game {
                             sound.foot(f.pos, foot, gain, pan);
                     });
             }
+        if (bomb && pose.valid && objective.site != 2 && !objective.result)
+            view.planted(objective.point, pose.axis, pose.side, pose.normal, objective.display(clock - fuseTime));
         for (const auto &g : grenades.flights)
             view.projectile(g.sample(elapsed), g.age * dt + elapsed, g.vel.len());
         view.blastDecals.draw(view.level.receiver, clock);

@@ -3,7 +3,26 @@
 #include <deque>
 
 namespace sa {
+struct ObjectivePose {
+    Vec axis, side, normal;
+    bool valid = false;
+    bool read(std::istream &in) {
+        valid = false;
+        std::string extra;
+        if (!(in >> axis >> side >> normal) || in >> extra)
+            return false;
+        Vec up{axis.y * side.z - axis.z * side.y, axis.z * side.x - axis.x * side.z,
+               axis.x * side.y - axis.y * side.x};
+        valid = std::abs(axis.len() - 1) < .001f && std::abs(side.len() - 1) < .001f &&
+                std::abs(axis.dot(side)) < .001f && (normal - up).len() < .001f;
+        return valid;
+    }
+};
+
 struct ObjectiveState {
+    int display(float age) const {
+        return std::max(0, int((fuse / 60.0 - std::clamp(age, 0.f, .05f)) * 10000));
+    }
     int tick = 0, round = 1, remaining = 8400, fuse = 0, site = 2;
     Vec point;
     int planter = -1, defuser = -1, result = 0, pause = 0, progress = 0;

@@ -4,6 +4,19 @@
 using namespace sa;
 int main() {
     {
+        ObjectivePose pose;
+        std::istringstream flat("1 0 0 0 1 0 0 0 1"), mirrored("1 0 0 0 1 0 0 0 -1"),
+            skew("1 0 0 1 0 0 0 0 1");
+        assert(pose.read(flat) && pose.valid);
+        assert(!pose.read(mirrored) && !pose.valid);
+        assert(!pose.read(skew));
+        ObjectiveState bomb;
+        bomb.fuse = 2400;
+        assert(bomb.display(0) == 400000 && bomb.display(.01f) == 399900);
+        bomb.fuse = 1;
+        assert(bomb.display(.05f) == 0);
+    }
+    {
         ObjectiveAudio cues;
         assert(cues.briefing(1, 0, 5) == "Briefing");
         assert(cues.briefing(3, 1, 5) == "Briefing_2");

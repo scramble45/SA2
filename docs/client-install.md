@@ -93,3 +93,5 @@ Red can plant at A or B. Crouch, stop moving, aim at the floor and hold **Use** 
 The preview uses a text HUD and site markers. The original C4 model, character animations, halftime switching and spectator controls are still missing. Rooms start without bots and close to new players once play begins. For now both teams use standard kits.
 
 With v0.1.57, merge the Bomb Audio update into the game folder containing `build` on either platform. Check for `build/assets/audio/bomb.txt` and 39 `call-Bomb-*.wav` files. The updated full Windows archive already contains these. Older game data still loads with the new objective sounds disabled.
+
+For the planted C4 in 3rd Supply Base, include `build/assets/C4/planted.bin` and `build/assets/C4/digits.rgb`. Run `python3 tools/planted_model.py` from the project root with the original packages available to regenerate them. The display uses the original background and digits with reconstructed layout and lighting.

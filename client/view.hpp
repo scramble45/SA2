@@ -759,6 +759,7 @@ struct View {
         freeModel(gun);
         freeModel(pistol);
         freeModel(revolver);
+        freeModel(plantedModel);
         freeModel(mp5Held);
         freeModel(knife);
     }
@@ -1043,6 +1044,51 @@ struct View {
         if (!grenade)
             grenade = std::make_unique<RiggedWeapon>("G400", 374, 9, 6834);
         return *grenade;
+    }
+    Model plantedModel;
+    std::vector<unsigned char> digits;
+    bool checkedModel = false;
+    int lastDisplay = -1;
+    void planted(Vec pos, Vec x, Vec y, Vec z, int timer) {
+        if (!checkedModel) {
+            checkedModel = true;
+            std::ifstream sheet("assets/C4/digits.rgb", std::ios::binary);
+            digits.resize(32 * 256 * 3);
+            if (sheet.read(reinterpret_cast<char *>(digits.data()), digits.size()) &&
+                std::ifstream("assets/C4/planted.bin").good()) {
+                plantedModel = load("C4/planted");
+                if (plantedModel.size() != 4)
+                    throw std::runtime_error("Unexpected C4 material slots");
+                glBindTexture(GL_TEXTURE_2D, plantedModel.back().tex);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            }
+        }
+        if (plantedModel.empty())
+            return;
+        ActorLighting lighting(*this, pos, nullptr, false);
+        ActorFlashes flashes(level.baked, pos);
+        glPushMatrix();
+        float matrix[] = {x.x,x.y,x.z,0, y.x,y.y,y.z,0, z.x,z.y,z.z,0, pos.x,pos.y,pos.z,1};
+        glMultMatrixf(matrix);
+        for (int i = 0; i < 3; ++i)
+            drawBatch(plantedModel[i]);
+        glDisable(GL_LIGHTING);
+        glPushAttrib(GL_CURRENT_BIT);
+        glColor3f(1, 1, 1);
+        // SA2WeapC4_Proj updates six decimal places on material slot 3.
+        if (timer != lastDisplay) {
+            lastDisplay = timer;
+            glBindTexture(GL_TEXTURE_2D, plantedModel.back().tex);
+            for (int offset : {224, 192, 128, 96, 32, 0}) {
+                int row = ((timer % 10) * 256 + 5) / 10;
+                glTexSubImage2D(GL_TEXTURE_2D, 0, offset, 66, 32, 26, GL_RGB, GL_UNSIGNED_BYTE,
+                                digits.data() + row * 32 * 3);
+                timer /= 10;
+            }
+        }
+        drawBatch(plantedModel.back());
+        glPopAttrib();
+        glPopMatrix();
     }
     void projectile(Vec pos, float age, float speed) {
         if (!hasG400 || (age >= .025f && age < .1f))

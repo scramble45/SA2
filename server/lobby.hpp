@@ -149,8 +149,15 @@ struct Room : Match {
             return;
         }
         int before = intermission;
+        bool wasPlanted = objective.planted.has_value();
         tick();
         if (sites) {
+            if (!wasPlanted && objective.planted) {
+                const auto &p = *objective.planted;
+                std::ostringstream out;
+                out << std::setprecision(9) << "SN_BombPose " << p.axis << ' ' << p.side << ' ' << p.normal << '\n';
+                notifications += out.str();
+            }
             std::set<int> active;
             if (objective.planted && !objective.result)
                 for (auto &[id, action] : objective.actions) {
