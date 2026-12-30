@@ -11,6 +11,7 @@ import ak47
 import hand_signals
 import models
 import pistols
+import secondary
 import sidearms
 
 ROOT = models.ROOT / 'build/assets/pistols'
@@ -18,6 +19,31 @@ ROOT = models.ROOT / 'build/assets/pistols'
 
 @unittest.skipUnless(ROOT.is_dir(), 'Run python3 tools/pistols.py first')
 class PistolRig(unittest.TestCase):
+    def test_remote_grips(self):
+        # Compare the runtime socket transform against the original hand bone
+        # applied directly to points on the barrel and the grip.
+        points = np.array([[0, 0, 0], [25, 0, 6.5], [2, 1, 5]])
+        with ak47.source() as archive:
+            for gender in ('Male', 'Female'):
+                pkg = secondary.third_person(models.SOURCE, gender)
+                clips = {pkg.properties(i)[0]['SequenceName']: i for i, e in pkg.exports.items()
+                         if e.kind == 'AnimSequence'}
+                for family in sidearms.FAMILIES:
+                    if not family.startswith(gender[0].lower()):
+                        continue
+                    rig = sidearms.body_model(archive, models.SOURCE, family, gender, pkg)
+                    bones, helper, socket = rig[:3]
+                    file = sidearms.family_path(family, 'soldier').with_suffix('.socket')
+                    bank = np.fromfile(ROOT.parent / 'firing/USP45' / file, '<f4').reshape(2, 11, 3, 4)
+                    for track, name in zip(bank, ('W_Fire_PT', 'W_Sit_Fire_PT')):
+                        _, r, t = models.raw_tracks(pkg, clips[name], name, bones)
+                        local = points @ socket[:, :3].T + socket[:, 3]
+                        expected = local @ r[:, helper].transpose(0, 2, 1) + t[:, helper, None, :]
+                        origin = expected[0, 0]
+                        actual = (expected[0] - origin) @ track[:, :, :3].transpose(0, 2, 1)
+                        actual += origin + track[:, None, :, 3]
+                        np.testing.assert_allclose(actual, expected, atol=.0001)
+
     def test_effects_and_held_mesh(self):
         for weapon in pistols.WEAPONS:
             folder = ROOT / weapon

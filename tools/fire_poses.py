@@ -23,7 +23,7 @@ def poses(pkg, rig, rigid, index):
                              [rigid @ weapon_r.T + weapon_t]), weapon_r, weapon_t
 
 
-def export(pkg, rig, rigid, category, target, count, clips):
+def export(pkg, rig, rigid, category, target, count, clips, *, write_socket):
     target.parent.mkdir(parents=True, exist_ok=True)
     sockets = []
     with target.with_suffix('.tmp').open('wb') as stream:
@@ -32,8 +32,9 @@ def export(pkg, rig, rigid, category, target, count, clips):
             # Apply its motion relative to its own first key so feet stay planted.
             name = f'W_{stance}Fire_{category}'
             frames, rotations, positions = zip(*poses(pkg, rig, rigid, clips[name]))
-            if category == 'AR':
-                # Rotate in character space about WeaponPoint, independent of rifle topology.
+            if write_socket:
+                # Rotate in character space about WeaponPoint, independent of mesh topology.
+                # One PT track serves all five sidearms, including the Magnum.
                 turn = np.stack(rotations) @ np.linalg.inv(rotations[0])
                 shift = np.stack(positions) - positions[0]
                 socket = np.concatenate((turn, shift[:, :, None]), axis=2).astype('<f4')
@@ -79,7 +80,7 @@ def build(archive_path, content, assets):
                     ('Magnum', 'PT', magnum, 11),
                 ):
                     export(pkg, rig, rigid, category, assets / 'firing' / weapon / filename,
-                           count, clips)
+                           count, clips, write_socket=weapon != 'Magnum')
                 print(key, 'standing and crouching fire', flush=True)
 
 

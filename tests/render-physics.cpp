@@ -567,6 +567,19 @@ int main() {
                     view.actor(remote, .035f, .035f);
                     auto &fire = view.body(remote.character).fire[gun];
                     assert(fire.weight == 1 && !fire.data.empty());
+                    assert(fire.hasSocket && fire.sockets.size() == (gun == M4A1 ? 10 : 22));
+                    if (gun == USP45) {
+                        const auto &base = view.body(remote.character).movement.current.back();
+                        auto kicked = Locomotion::recoil(base, fire.motion);
+                        Vec muzzle{25, 0, 6.5f};
+                        auto axis = PoseBank::transform(kicked, muzzle, 0);
+                        assert(std::abs(axis.len() - muzzle.len()) < .001f);
+                        assert((axis - PoseBank::transform(base, muzzle, 0)).len() > .01f);
+                        remote.magnum = true;
+                        view.actor(remote, .035f, .035f);
+                        assert(view.body(remote.character).revolverFire.motion == fire.motion);
+                        remote.magnum = false;
+                    }
                     hud.begin(referenceAspect);
                     if (!crouch && gun == M4A1) {
                         for (int index = 1; index <= KillAwards::ComeBack; ++index) {

@@ -411,7 +411,7 @@ struct FirePose {
     };
     bool checked = false;
     std::vector<Delta> data;
-    std::array<PoseBank::Matrix, 10> sockets{};
+    std::vector<PoseBank::Matrix> sockets;
     bool hasSocket = false;
     PoseBank::Matrix motion{};
 
@@ -433,12 +433,15 @@ struct FirePose {
                 data.resize(size);
                 readBytes(in, data.data(), size * sizeof(Delta));
             }
-            if (p.weapon == M4A1) {
-                std::ifstream file("assets/firing/M4A1/" + base + "soldier.socket",
+            {
+                const char *bank = p.weapon == M4A1 ? "M4A1/" : "USP45/";
+                std::ifstream file(std::string("assets/firing/") + bank + base + "soldier.socket",
                                    std::ios::binary | std::ios::ate);
-                if (file && size_t(file.tellg()) == sizeof sockets) {
+                size_t bytes = 2 * keys * sizeof(PoseBank::Matrix);
+                if (file && size_t(file.tellg()) == bytes) {
+                    sockets.resize(2 * keys);
                     file.seekg(0);
-                    readBytes(file, sockets.data(), sizeof sockets);
+                    readBytes(file, sockets.data(), bytes);
                     hasSocket = true;
                     for (const auto &key : sockets)
                         for (float value : key)
