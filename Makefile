@@ -2,7 +2,7 @@ CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/catalog.hpp server/shared.hpp server/net.hpp
-CLIENT = client/main.cpp client/master.hpp client/menu.hpp client/match_menu.hpp client/preview.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
+CLIENT = client/main.cpp client/connection.hpp client/master.hpp client/menu.hpp client/match_menu.hpp client/preview.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
@@ -13,11 +13,11 @@ build:
 build/master.cfg: | build
 	cp -n master.example.cfg $@
 build/sa2-client: $(CLIENT) $(SHARED) | build
-	$(CXX) $(FLAGS) $< -o $@ $$(sdl2-config --cflags --libs) -lGL
+	$(CXX) $(FLAGS) $< -o $@ $$(sdl2-config --cflags --libs) -lGL -lcurl
 build/sa2-server: $(SERVER) $(SHARED) | build
 	$(CXX) $(FLAGS) $< -o $@
-build/sa2-client.exe: $(CLIENT) $(SHARED) | build
-	$(WIN)-g++ $(FLAGS) $< -o $@ $$( $(WIN)-sdl2-config --cflags --libs ) -lopengl32 -lws2_32 -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
+build/sa2-client.exe: $(CLIENT) $(SHARED) tools/windows_tls.sh | build
+	WIN_CXX=$(WIN)-g++ bash tools/windows_tls.sh $(FLAGS) $< -o $@ $$( $(WIN)-sdl2-config --cflags --libs ) -lopengl32 -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
 build/sa2-server.exe: $(SERVER) $(SHARED) | build
 	$(WIN)-g++ $(FLAGS) -static $< -o $@ -lws2_32
 build/SDL2.dll: | build
@@ -106,7 +106,7 @@ check-hosting: package-server
 	python3 tests/hosting.py
 
 build/test-visuals: tests/render-physics.cpp $(CLIENT) $(SHARED) | build
-	$(CXX) $(FLAGS) -Iclient $< -o $@ $$(sdl2-config --cflags --libs) -lGL
+	$(CXX) $(FLAGS) -Iclient $< -o $@ $$(sdl2-config --cflags --libs) -lGL -lcurl
 .PHONY: check-render
 check-render: build/test-visuals
 	mkdir -p build/captures

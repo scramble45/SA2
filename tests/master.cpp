@@ -9,8 +9,8 @@ int main() {
     cfg.read(file);
     assert(cfg.ip == "192.0.2.10" && cfg.port == "7443" && cfg.tls == "game.fly.dev" &&
            cfg.name == "Friend" && cfg.room == "Trial");
-    for (auto bad :
-         {"port=0", "port=65536", "ip=abc.fly.dev", "ip=a\nip=b", "tls_name=x", "room=two words"}) {
+    for (auto bad : {"port=0", "port=65536", "ip=abc.fly.dev", "ip=abc.FLY.dev.", "ip=a\nip=b",
+                     "tls_name=x", "room=two words"}) {
         std::istringstream line(bad);
         try {
             Master{}.read(line);
@@ -18,6 +18,10 @@ int main() {
         } catch (const std::runtime_error &) {
         }
     }
+    Master hosted;
+    hosted.ip = hosted.tls = "match.example.org";
+    hosted.validate();
+    assert(hosted.port == "7443");
     std::ifstream example("master.example.cfg");
     assert(example);
     Master defaults;

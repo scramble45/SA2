@@ -2,7 +2,9 @@
 #include "master.hpp"
 #include "match_menu.hpp"
 #include "net.hpp"
+#include <chrono>
 #include <deque>
+#include <thread>
 using namespace sa;
 struct Game {
     World world;
@@ -36,7 +38,7 @@ struct Game {
     float lastKill = -20;
     bool newRound = true;
 
-    net::Stream stream;
+    Connection stream;
     std::map<int, Pawn> pawns;
     std::map<int, Vec> shown;
     std::deque<Input> pending;
@@ -58,10 +60,10 @@ struct Game {
     }
     int captain = 0;
     bool inBattle = false;
-    Game(Hud &ui, Sound &audio, const std::string &host, const std::string &port,
-         const std::string &room, const std::string &name, int character, int listedID)
+    Game(Hud &ui, Sound &audio, const Master &master, const std::string &room, const std::string &name,
+         int character, int listedID)
         : world("assets/" + ui.level.directory() + "warehouse.txt"), view(ui.level), hud(ui),
-          sound(audio), stream(net::dial(host, port)) {
+          sound(audio), stream(master) {
         stream.output = "SA2R4 " + name + "\n";
         if (listedID)
             stream.output +=
@@ -74,15 +76,13 @@ struct Game {
         if (typing)
             chat(false);
         stream.output += "CQ_LeaveRoom\n";
-        // Drain in-flight snapshots through the leave acknowledgement. Closing a socket
-        // with unread data can reset the loopback connection to the TLS relay.
+        // Drain in-flight snapshots through the leave acknowledgement.
         const Uint32 leaving = SDL_GetTicks();
         while (SDL_GetTicks() - leaving < 250 && stream.flush() &&
                stream.receive(
                    8192,
                    [](const std::string &line) { return line.compare(0, 13, "SA_LeaveRoom ") != 0; }))
             SDL_Delay(1);
-        net::close(stream.fd);
     }
     bool message(const std::string &line) {
         std::istringstream in(line);
@@ -492,35 +492,72 @@ void capture(const std::string &path, int w, int h) {
     for (int i = h - 1; i >= 0; i--)
         out.write(rgb.data() + i * w * 3, w * 3);
 }
+// Test the real directory protocol without requiring graphics or private assets.
+static void checkServer(const Master &server) {
+    Connection stream(server);
+    stream.output = "SA2R4 " + server.name + "\nCQ_ListRooms\n";
+    bool welcomed = false, listed = false;
+    auto reply = [&](const std::string &line) {
+        if (!welcomed)
+            return welcomed = line.rfind("W ", 0) == 0;
+        int count;
+        std::istringstream in(line);
+        std::string tag;
+        return listed = (in >> tag >> count) && tag == "SA_ListRooms" && count >= -1 && count <= 16;
+    };
+    auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    while (std::chrono::steady_clock::now() < limit && stream.flush() && stream.receive(2048, reply)) {
+        if (listed)
+            return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    throw std::runtime_error(stream.error.empty() ? "No valid SA2R4 directory response" : stream.error);
+}
+
 int main(int argc, char **argv) try {
     net::init();
+    Network network;
     const bool smoke = argc == 2 && std::string(argv[1]) == "--smoke-test";
-    std::string host = "127.0.0.1", port = "7450", room = "local", name = "Player", screen;
+    Master server;
+    auto &room = server.room;
+    auto &name = server.name;
+    std::string screen;
     if (!std::filesystem::is_directory("assets")) {
         if (char *base = SDL_GetBasePath()) {
-            std::filesystem::current_path(base);
+            std::filesystem::current_path(std::filesystem::u8path(base));
             SDL_free(base);
         }
     }
-    bool manualEndpoint = smoke;
-    for (int i = 1; i < argc; i++)
-        if (std::string(argv[i]) == "--host")
-            manualEndpoint = true;
-    if (!manualEndpoint) {
-        std::ifstream file("master.cfg");
-        if (file) {
-            Master cfg;
-            cfg.read(file);
-            if (!cfg.tls.empty())
-                return launchSecure(argc, argv);
-            if (!cfg.ip.empty())
-                host = cfg.ip;
-            port = cfg.port;
-            name = cfg.name;
-            room = cfg.room;
+    bool check = false, explicitHost = false;
+    for (int i = 1; i < argc; ++i) {
+        std::string flag = argv[i];
+        if (flag == "--host" || flag == "--connect" || flag == "--fly") {
+            if (explicitHost)
+                throw std::runtime_error("Choose one server address");
+            explicitHost = true;
         }
+        if (flag == "--check-server")
+            check = true;
     }
-    if (!smoke)
+    if (!smoke && !explicitHost) {
+        std::ifstream file("master.cfg");
+        if (file)
+            server.read(file);
+        else if (std::filesystem::exists("master.cfg.txt"))
+            throw std::runtime_error("Rename master.cfg.txt to master.cfg beside the game executable.");
+    }
+    if (!smoke && !check && !std::filesystem::is_regular_file("assets/menu/lobby.rgba"))
+        throw std::runtime_error("Game data missing. Extract SA_Gamefiles.7z and the client into "
+                                 "the same folder. The assets folder belongs beside the executable.");
+    if (!smoke && !explicitHost && server.ip.empty()) {
+        if (!std::filesystem::exists("sa2-server.exe") && !std::filesystem::exists("sa2-server"))
+            throw std::runtime_error("Enter your server address in build/master.cfg beside the game "
+                                     "executable. Copy master.example.cfg there to get started.");
+        server.ip = "127.0.0.1";
+    }
+    if (const char *code = std::getenv("SA2_ROOM"))
+        room = code;
+    if (!smoke && !check)
         prefs.read();
     int width = prefs.width, height = prefs.height;
     bool maximum = false, manual = false;
@@ -529,6 +566,8 @@ int main(int argc, char **argv) try {
     bool demo = false, quick = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
+        if (opt == "--check-server")
+            continue;
         if (opt == "--max-graphics") {
             maximum = true;
             continue;
@@ -559,10 +598,15 @@ int main(int argc, char **argv) try {
                     character = k;
             if (character < 0)
                 throw std::runtime_error("Unknown character " + val);
-        } else if (opt == "--host")
-            host = val;
+        } else if (opt == "--fly") {
+            if (val.empty() || val.size() > 62 || val.front() == '-' || val.back() == '-' ||
+                val.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos)
+                throw std::runtime_error("Use the Fly app name without .fly.dev");
+            server.ip = server.tls = val + ".fly.dev";
+        } else if (opt == "--host" || opt == "--connect")
+            server.ip = val;
         else if (opt == "--port")
-            port = val;
+            server.port = val;
         else if (opt == "--room")
             room = val;
         else if (opt == "--name")
@@ -580,8 +624,15 @@ int main(int argc, char **argv) try {
         else
             throw std::runtime_error("Unknown option " + opt);
     }
-    if (!label(room, 40) || !label(name, 16))
-        throw std::runtime_error("Use letters, digits, _ or - for name (16) and room (40)");
+    if (explicitHost && server.ip.empty())
+        throw std::runtime_error("Missing server address");
+    server.validate();
+    if (check) {
+        checkServer(server);
+        std::cout << "SA2R4 directory OK" << std::endl;
+        std::ofstream("sa2-client.log", std::ios::app) << "SA2R4 directory OK\n";
+        return 0;
+    }
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER))
         throw std::runtime_error(SDL_GetError());
     if (manual) {
@@ -647,7 +698,7 @@ int main(int argc, char **argv) try {
         Sound audio;
         audio.adjust(prefs);
         Hud labels;
-        Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, host, port);
+        Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, server);
         std::string error;
         const bool automated = demo || seconds > 0;
         bool quit = false;
@@ -664,7 +715,7 @@ int main(int argc, char **argv) try {
                 Hud ui(level);
                 ui.loadingScreen(float(width) / height);
                 SDL_GL_SwapWindow(win);
-                Game g(ui, audio, host, port, room, name, character, lobby.listedID);
+                Game g(ui, audio, server, room, name, character, lobby.listedID);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;
                 AttackButtons attacks;
@@ -796,7 +847,9 @@ int main(int argc, char **argv) try {
                     }
                     if (!g.stream.receive(8192, [&](auto line) { return g.message(line); }) ||
                         g.clock - g.updated > 15)
-                        throw std::runtime_error("Server connection closed or timed out");
+                        throw std::runtime_error(g.stream.error.empty()
+                                                     ? "Server connection closed or timed out"
+                                                     : g.stream.error);
                     auto &ctrl = prefs.input();
                     attacks.release(ctrl.down(Shoot), ctrl.down(Special));
                     if (!paused && !g.typing) {
@@ -834,7 +887,8 @@ int main(int argc, char **argv) try {
                         g.input(keys);
                     }
                     if (!g.stream.flush())
-                        throw std::runtime_error("Lost connection");
+                        throw std::runtime_error(g.stream.error.empty() ? "Lost connection"
+                                                                        : g.stream.error);
                     SDL_GL_GetDrawableSize(win, &width, &height);
                     canvas.begin(win);
                     g.render(canvas.aspect(), delta, !paused && !g.typing && ctrl.down(Score), paused);
@@ -867,5 +921,16 @@ int main(int argc, char **argv) try {
     return 0;
 } catch (const std::exception &e) {
     std::cerr << "SA2: " << e.what() << std::endl;
+    std::ofstream("sa2-client.log", std::ios::app) << "SA2: " << e.what() << '\n';
+#ifdef _WIN32
+    bool interactive = true;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--smoke-test" || arg == "--demo" || arg == "--seconds" || arg == "--check-server")
+            interactive = false;
+    }
+    if (interactive)
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SA2 client", e.what(), nullptr);
+#endif
     return 1;
 }

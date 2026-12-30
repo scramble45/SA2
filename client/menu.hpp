@@ -1,6 +1,6 @@
 #pragma once
+#include "connection.hpp"
 #include "hud.hpp"
-#include "net.hpp"
 #include "preview.hpp"
 #include "sound.hpp"
 #include <optional>
@@ -12,8 +12,9 @@ struct Lobby {
     int &mapID, &character;
     float &sensitivity;
     std::string &player, &room;
-    std::string host, port, error;
-    std::optional<net::Stream> lookup;
+    const Master &master;
+    std::string error;
+    std::optional<Connection> lookup;
     Uint32 lookupStart = 0;
     std::vector<Pawn> roster;
     struct Listing {
@@ -36,7 +37,7 @@ struct Lobby {
         switchTo(Directory);
         refreshed = SDL_GetTicks();
         try {
-            lookup.emplace(net::dial(host, port));
+            lookup.emplace(master);
             lookupStart = refreshed;
             lookup->output = "SA2R4 " + player + "\nCQ_ListRooms\n";
         } catch (const std::exception &e) {
@@ -96,11 +97,7 @@ struct Lobby {
             switchTo(Room);
     }
     int scores[2] = {}, target = 0;
-    void closeLookup() {
-        if (lookup)
-            net::close(lookup->fd);
-        lookup.reset();
-    }
+    void closeLookup() { lookup.reset(); }
     void search() {
         if (!label(player, 16) || !label(room, 40)) {
             error = "Enter a player name and room code";
@@ -110,7 +107,7 @@ struct Lobby {
         closeLookup();
         roster.clear();
         try {
-            lookup.emplace(net::dial(host, port));
+            lookup.emplace(master);
             lookupStart = SDL_GetTicks();
             lookup->output = "SA2R4 " + player + "\nCQ_RoomList " + room + "\n";
         } catch (const std::exception &e) {
@@ -172,7 +169,7 @@ struct Lobby {
         };
         if (!lookup->flush() || !lookup->receive(2048, handle) ||
             SDL_GetTicks() - lookupStart > 15000) {
-            error = "Could not reach the server";
+            error = lookup->error.empty() ? "Could not reach the server" : lookup->error;
             roster.clear();
             done = true;
         }
@@ -221,15 +218,14 @@ struct Lobby {
     std::map<std::string, Sprite> art;
     static constexpr int gold = 0xffcf43, paper = 0xf3f5f7, muted = 0xa3b7ca, black = 0x151a23;
     Lobby(SDL_Window *win, Hud &u, Sound &snd, int &level, int &who, float &sens, std::string &nick,
-          std::string &code, std::string server, std::string service)
+          std::string &code, const Master &server)
         : window(win), ui(u), sound(snd), mapID(level), character(who), sensitivity(sens), player(nick),
-          room(code), host(server), port(service) {
+          room(code), master(server) {
         if (character < 0)
             character = 0;
         team = families[character].team;
         equipped[team] = character;
     }
-    ~Lobby() { closeLookup(); }
     Sprite &image(const std::string &name) {
         return art.try_emplace(name, "menu/" + name).first->second;
     }
