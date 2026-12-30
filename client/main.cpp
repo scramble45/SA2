@@ -12,10 +12,11 @@ struct Game {
     std::map<int, float> footsteps;
     std::map<int, int> feet;
     int streak = 0, selected = 0, previous = 1, killWeapon = 0;
-    float wheel = -1;
+    bool focused = false, walking = false;
     void choose(int slot) {
         if (selected == slot)
             return;
+        focused = false;
         previous = selected;
         selected = slot;
     }
@@ -140,6 +141,22 @@ struct Game {
             stream.output += "CQ_RoomCurrent\n";
         if (kind.rfind("SN_", 0) == 0 || kind.rfind("SA_", 0) == 0)
             return true;
+        if (kind == "H") {
+            int from, to, slot, critical;
+            if (!(in >> from >> to >> slot >> critical) || slot < 0 || slot > 2)
+                return false;
+            if (prefs.hitStyle && (id == from || id == to)) {
+                if (critical)
+                    sound.play(sound.oldHit("kill"));
+                else if (slot == Gurkha)
+                    sound.play(sound.oldHit("knife-hit"));
+                else if (id == from)
+                    sound.play(sound.oldHit("hit"));
+                else
+                    sound.play(slot == USP45 ? sound.variant("hurt") : sound.oldHit("hurt"));
+            }
+            return true;
+        }
         if (kind == "K") {
             std::string killer, victim;
             int head, victimID;
@@ -154,7 +171,19 @@ struct Game {
             if (self.name == killer) {
                 streak = clock - lastKill < 5 ? streak + 1 : 1;
                 lastKill = clock;
-                if (head)
+                if (prefs.killStyle && (head || killWeapon == Gurkha || streak >= 2)) {
+                    std::string voice = self.character >= 6 ? "sa1-female-" : "sa1-";
+                    if (head)
+                        voice += "Headshot";
+                    else if (killWeapon == Gurkha)
+                        voice += "Knifeshot";
+                    else {
+                        voice += std::to_string(std::min(streak, 8)) + "Kill";
+                        if ((streak == 6 || streak == 7) && sound.rng() % 2)
+                            voice += "-alt";
+                    }
+                    sound.play(voice);
+                } else if (head)
                     sound.play("Headshot");
                 else if (streak >= 2)
                     sound.play(std::to_string(std::min(streak, 5)) + "Kill");
@@ -229,12 +258,13 @@ struct Game {
                 if (p.id == id) {
                     if (p.hp < old.hp) {
                         hurt = clock;
-                        sound.play(sound.variant("hurt"), .52f);
+                        if (!prefs.hitStyle)
+                            sound.play(sound.variant("hurt"), .52f);
                         sound.play(sound.variant(p.character >= 6 ? "femalePain" : "pain"), .4f);
                     }
                     if (p.hits > old.hits) {
                         hit = clock;
-                        if (p.weapon == Gurkha)
+                        if (p.weapon == Gurkha && !prefs.hitStyle)
                             sound.play("knife-hit" + std::to_string(1 + sound.rng() % 4));
                     }
                 }
@@ -260,6 +290,7 @@ struct Game {
                 newRound = false;
             }
             sound.play("equip", .6f);
+            focused = walking = false;
             selected = M4A1;
             previous = USP45;
             shot = -10;
@@ -341,8 +372,38 @@ struct Game {
         gunner.draw = std::max(0.f, self.draw - (clock - updated));
         view.weapon(gunner, ratio, clock, age, aim);
         hud.begin(ratio);
+        bool enemy = false;
+        Vec forward = look(yaw, pitch), right = look(yaw + pi * .5f), up = cross(forward, right);
+        float f = hud.width * .5f / std::tan((aim ? 61 : prefs.fov ? 90 : 85) * pi / 360);
+        for (auto &[n, p] : pawns) {
+            if (n == id || !p.hp || !self.hp)
+                continue;
+            Vec eye = self.eye();
+            if (p.team != self.team) {
+                if (!prefs.autoColor || enemy)
+                    continue;
+                Box target{p.pos - Vec{18, 18, 0}, p.pos + Vec{18, 18, p.height()}};
+                float dist = target.ray(eye, forward, 7600);
+                if (dist < 7600 && world.trace(eye, forward, dist) >= dist)
+                    enemy = true;
+            } else if (prefs.labels && !paused && !tab && !end) {
+                Vec d = p.pos + Vec{0, 0, p.height() + 12} - eye;
+                float z = d.dot(forward);
+                if (z <= 5 || world.trace(eye, d.unit(), d.len()) < d.len() - 2)
+                    continue;
+                float x = hud.width * .5f + f * d.dot(right) / z, y = 540 - f * d.dot(up) / z;
+                if (prefs.labels == 2)
+                    hud.teammate.draw(x - 10, y - 24);
+                else
+                    hud.text(x, y - 28, 24,
+                             p.name + (prefs.labels == 3 ? "   " + std::to_string(p.kills) + " / " +
+                                                               std::to_string(p.deaths)
+                                                         : ""),
+                             hud.blue, .5);
+            }
+        }
         hud.draw(self, pawns, tick, a, b, goal, end, tab, .65f - (clock - hurt) * 2,
-                 .2f - (clock - hit), clock - killTime < 4 ? kill : "", paused, killWeapon);
+                 .2f - (clock - hit), clock - killTime < 4 ? kill : "", paused, killWeapon, enemy, age);
         if (!paused && !tab) {
             float y = 790;
             for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
@@ -473,6 +534,7 @@ int main(int argc, char **argv) try {
     {
         Canvas canvas;
         Sound audio;
+        audio.adjust(prefs);
         Hud labels;
         Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, host, port);
         std::string error;
@@ -493,7 +555,9 @@ int main(int argc, char **argv) try {
                 Game g(ui, audio, host, port, room, name, character);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false, press = false, waitRelease = true;
+                lobby.switchTo(Lobby::Room);
                 auto menu = [&](bool open) {
+                    g.focused = false;
                     if (g.typing)
                         g.chat(false);
                     paused = open;
@@ -514,8 +578,14 @@ int main(int argc, char **argv) try {
                             playing = false;
                             quit = true;
                         }
-                        if (!paused && ev.type == SDL_KEYDOWN && !ev.key.repeat &&
-                            ev.key.keysym.sym == SDLK_RETURN) {
+                        if (paused && lobby.page == Lobby::Settings) {
+                            lobby.optionsEvent(ev);
+                            continue;
+                        }
+                        auto &ctrl = prefs.input();
+                        int action = Controls::event(ev);
+                        auto bound = [&](Action a) { return action && action == ctrl.keys[a]; };
+                        if (!paused && (g.typing ? action == SDL_SCANCODE_RETURN : bound(Chat))) {
                             if (g.typing && messageText(g.typed))
                                 g.stream.output += "CQ_Chat " + g.typed + "\n";
                             g.chat(!g.typing);
@@ -534,52 +604,89 @@ int main(int argc, char **argv) try {
                             if (ev.type != SDL_WINDOWEVENT)
                                 continue;
                         }
-                        if (!paused && ev.type == SDL_MOUSEWHEEL && g.clock - g.wheel > .05f &&
-                            ev.wheel.y) {
-                            g.choose((g.selected + (ev.wheel.y > 0 ? 2 : 1)) % 3);
-                            g.wheel = g.clock;
-                        }
-                        if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
-                            auto key = ev.key.keysym.sym;
-                            if (!paused && key >= SDLK_1 && key <= SDLK_3)
-                                g.choose(key - SDLK_1);
-                            if (!paused && key == SDLK_q)
-                                g.choose(g.previous);
-                            if (ev.key.keysym.sym == SDLK_q && paused)
-                                playing = false;
-                            if (ev.key.keysym.sym == SDLK_F11) {
-                                lobby.toggle();
-                            }
-                            if (ev.key.keysym.sym == SDLK_ESCAPE || ev.key.keysym.sym == SDLK_p)
-                                menu(!paused);
-                        }
                         if (ev.type == SDL_WINDOWEVENT &&
-                            ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST && !demo) {
+                            ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST && !demo)
                             menu(true);
+                        if (action == SDL_SCANCODE_F11) {
+                            lobby.toggle();
+                            continue;
                         }
-                        if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
-                            if (paused) {
+                        if (action == SDL_SCANCODE_ESCAPE) {
+                            menu(!paused);
+                            continue;
+                        }
+                        if (paused) {
+                            if (action == SDL_SCANCODE_Q)
+                                playing = false;
+                            if (action == SDL_SCANCODE_O)
+                                lobby.switchTo(Lobby::Settings);
+                            if (action == mouseKey + 1)
                                 menu(false);
-                            } else if (!waitRelease)
-                                press = true;
+                            continue;
                         }
-                        if (ev.type == SDL_MOUSEMOTION && !paused && !demo) {
-                            float s =
-                                sensitivity *
-                                ((SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) ? .68f : 1);
-                            g.yaw = std::remainder(g.yaw + ev.motion.xrel * s, 2 * pi);
-                            g.pitch = std::clamp(g.pitch - ev.motion.yrel * s, -1.52f, 1.52f);
+                        if (bound(Shoot) && !waitRelease)
+                            press = true;
+                        if (bound(Zoom) && !ctrl.hold)
+                            g.focused = !g.focused;
+                        if (bound(Primary))
+                            g.choose(M4A1);
+                        if (bound(Pistol))
+                            g.choose(USP45);
+                        if (bound(Melee))
+                            g.choose(Gurkha);
+                        if (bound(Last))
+                            g.choose(g.previous);
+                        if (bound(Prev) || bound(Next))
+                            g.choose((g.selected + (bound(Prev) ? 2 : 1)) % 3);
+                        if (bound(Turn))
+                            g.yaw = std::remainder(g.yaw + pi, 2 * pi);
+                        if (bound(ToggleWalk))
+                            g.walking = !g.walking;
+                        if (bound(Accel))
+                            ctrl.acceleration ^= 1;
+                        if (bound(HitInfo))
+                            prefs.hitMarker ^= 1;
+                        if (bound(Boost))
+                            prefs.boost ^= 1;
+                        if (bound(BoostUp) || bound(BoostDown))
+                            prefs.amplification =
+                                std::clamp(prefs.amplification + (bound(BoostUp) ? 1 : -1), 1, 10);
+                        if (bound(SensUp) || bound(SensDown)) {
+                            ctrl.sensitivity =
+                                std::clamp(ctrl.sensitivity + (bound(SensUp) ? 1 : -1), 1, 100);
+                            sensitivity = ctrl.speed();
+                        }
+                        if (ev.type == SDL_MOUSEMOTION && !demo) {
+                            bool precision =
+                                (ctrl.hold ? ctrl.down(Zoom) : g.focused) && g.self.weapon != Gurkha;
+                            float speed = sensitivity * (precision ? .68f : 1);
+                            if (ctrl.acceleration)
+                                speed *=
+                                    1 +
+                                    std::min(1.f,
+                                             float(std::hypot(ev.motion.xrel, ev.motion.yrel)) * .017f);
+                            g.yaw = std::remainder(g.yaw + ev.motion.xrel * speed, 2 * pi);
+                            g.pitch =
+                                std::clamp(g.pitch + (ctrl.invert ? 1 : -1) * ev.motion.yrel * speed,
+                                           -1.52f, 1.52f);
                         }
                     }
                     if (!g.stream.receive(8192, [&](auto line) { return g.message(line); }) ||
                         g.clock - g.updated > 15)
                         throw std::runtime_error("Server connection closed or timed out");
-                    const auto *k = SDL_GetKeyboardState(nullptr);
-                    auto mouse = SDL_GetMouseState(nullptr, nullptr);
-                    if (!(mouse & SDL_BUTTON_LMASK))
+                    auto &ctrl = prefs.input();
+                    if (!ctrl.down(Shoot))
                         waitRelease = false;
-                    bool aim =
-                        !paused && !g.typing && g.self.weapon != Gurkha && (mouse & SDL_BUTTON_RMASK);
+                    bool aim = !paused && !g.typing && g.self.hp && g.self.weapon != Gurkha &&
+                               (ctrl.hold ? ctrl.down(Zoom) : g.focused);
+                    if (!paused && !g.typing) {
+                        g.yaw = std::remainder(g.yaw + delta * 2.3f *
+                                                           (ctrl.down(LookRight) - ctrl.down(LookLeft)),
+                                               2 * pi);
+                        g.pitch = std::clamp(g.pitch + delta * 2.3f *
+                                                           (ctrl.down(LookUp) - ctrl.down(LookDown)),
+                                             -1.52f, 1.52f);
+                    }
                     float age = g.started < 0 ? 0 : g.clock - g.started;
                     if (g.started >= 0 && g.inBattle)
                         accum += delta;
@@ -587,11 +694,11 @@ int main(int argc, char **argv) try {
                         accum -= dt;
                         int keys = 0;
                         if (!paused && !g.typing) {
-                            keys = k[SDL_SCANCODE_W] * Forward + k[SDL_SCANCODE_S] * Back +
-                                   k[SDL_SCANCODE_A] * Left + k[SDL_SCANCODE_D] * Right +
-                                   k[SDL_SCANCODE_SPACE] * Jump + k[SDL_SCANCODE_LCTRL] * Duck +
-                                   k[SDL_SCANCODE_LSHIFT] * Walk + k[SDL_SCANCODE_R] * Reload +
-                                   int(press || (!waitRelease && (mouse & SDL_BUTTON_LMASK))) * Fire;
+                            keys = ctrl.down(MoveForward) * Forward + ctrl.down(MoveBack) * Back +
+                                   ctrl.down(MoveLeft) * Left + ctrl.down(MoveRight) * Right +
+                                   ctrl.down(Leap) * Jump + ctrl.down(Crouch) * Duck +
+                                   (ctrl.down(Slow) || g.walking) * Walk + ctrl.down(Refill) * Reload +
+                                   (press || (!waitRelease && ctrl.down(Shoot))) * Fire;
                             press = false;
                         }
                         if (demo)
@@ -601,7 +708,7 @@ int main(int argc, char **argv) try {
                                                             : 0;
                         if (!paused && !g.typing) {
                             keys |= (g.selected + 1) << 9;
-                            if (mouse & SDL_BUTTON_RMASK)
+                            if (ctrl.down(Zoom))
                                 keys |= Alternate;
                         }
                         g.input(keys);
@@ -610,9 +717,14 @@ int main(int argc, char **argv) try {
                         throw std::runtime_error("Lost connection");
                     SDL_GL_GetDrawableSize(win, &width, &height);
                     canvas.begin(win);
-                    g.render(canvas.aspect(), delta, k[SDL_SCANCODE_TAB], aim, paused);
-                    g.post.apply(nullptr, prefs.brightness);
+                    bool inOptions = paused && lobby.page == Lobby::Settings;
+                    g.render(canvas.aspect(), delta, !g.typing && ctrl.down(Score), aim,
+                             paused && !inOptions);
+                    if (!inOptions)
+                        g.post.apply(nullptr, prefs.brightness);
                     canvas.finish();
+                    if (inOptions)
+                        lobby.overlay();
                     if (seconds > 0 && age >= seconds) {
                         if (!screen.empty())
                             capture(screen, width, height);

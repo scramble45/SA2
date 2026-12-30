@@ -115,7 +115,7 @@ struct Lobby {
     bool click = false, held = false, joining = false, quit = false;
     float x = 0, y = 0, rotation = 125, scale = 1;
     int left = 0, bottom = 0, viewW = 0, viewH = 0, team = 0, field = 0, lastModel = -1, inspect = -1;
-    float music = 0, effects = 0, mouse = 0;
+
     std::string hover, lastHover;
     std::map<std::string, Sprite> art;
     Model preview;
@@ -172,11 +172,8 @@ struct Lobby {
         page = p;
         error.clear();
         setField(0);
-        if (page == Settings) {
-            music = sound.musicVolume;
-            effects = sound.effectsVolume;
-            mouse = sensitivity;
-        }
+        if (page == Settings)
+            optionsStart();
     }
     void edit(int n, int a, int b, int w, const std::string &key, std::string &val) {
         labelAt(a, b + 3, 27, key, muted);
@@ -188,7 +185,7 @@ struct Lobby {
         if (press(key, a + 130, b, w - 130, 43))
             setField(n);
     }
-    void viewport() {
+    void viewport(bool clear = true) {
         int w, h, winW, winH, mx, my;
         SDL_GL_GetDrawableSize(window, &w, &h);
         SDL_GetWindowSize(window, &winW, &winH);
@@ -202,7 +199,8 @@ struct Lobby {
         y = (my * float(h) / std::max(1, winH) - bottom) / scale;
         glViewport(left, bottom, viewW, viewH);
         glClearColor(.018, .021, .025, 1);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (clear)
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         ui.begin(16.f / 9);
     }
     void hero(int center) {
@@ -381,6 +379,7 @@ struct Lobby {
         Uint32 last = SDL_GetTicks();
         bool moving = true;
         while (moving && !quit) {
+            auto frame = SDL_GetPerformanceCounter();
             SDL_Event e;
             while (SDL_PollEvent(&e)) {
                 if (e.type == SDL_QUIT)
@@ -406,54 +405,286 @@ struct Lobby {
             cam.pos.z += speed * (k[SDL_SCANCODE_SPACE] - k[SDL_SCANCODE_LCTRL]);
             viewport();
             view.scene(cam, 16.f / 9, 0, false);
+            previewPost.apply(&view.env);
             ui.begin(16.f / 9);
             labelAt(960, 33, 40, scene.title, paper, .5);
             labelAt(960, 995, 29,
                     "WASD   FLY       SPACE / CTRL   HEIGHT       R   RESET       ESC   BACK", paper,
                     .5);
             SDL_GL_SwapWindow(window);
-            SDL_Delay(6);
+            pace(frame);
         }
         SDL_SetRelativeMouseMode(SDL_FALSE);
     }
-    void settings() {
-        ui.rect(0, 0, 1920, 1080, 0, .46);
-        image("options").draw(599, 196);
-        labelAt(960, 203, 34, "OPTIONS", paper, .5);
-        labelAt(689, 264, 24, "GENERAL", gold, .5);
-        image("options-line-on").draw(619, 293);
-        auto slider = [&](int by, const std::string &title, float &v, float a, float b) {
-            labelAt(800, by, 29, title);
-            if (held && inside(801, by + 32, 448, 50))
-                v = a + (b - a) * std::clamp((x - 814) / 424, 0.f, 1.f);
-            float amount = (v - a) / (b - a);
-            labelAt(1240, by, 26, std::to_string(int(amount * 100 + .5)) + "%", gold, 1);
-            ui.rect(814, by + 54, 424, 5, 0x44505b);
-            ui.rect(814, by + 54, 424 * amount, 5, gold);
-            ui.rect(810 + 424 * amount, by + 46, 9, 20, paper);
-        };
-        slider(313, "MUSIC", music, 0, 1);
-        slider(432, "EFFECTS", effects, 0, 1);
-        slider(551, "MOUSE SENSITIVITY", mouse, .0003, .0083);
-        if (button(800, 683, 436, 51, "TOGGLE FULLSCREEN    /    F11"))
-            toggle();
-        if (button(627, 806, 134, 56, "RESET")) {
-            music = .42;
-            effects = .8;
-            mouse = .0023;
+    Options draft;
+    std::vector<Size> sizes;
+    Post previewPost;
+    int category = 3, binding = -1, bindPage = 0;
+    bool confirming = false;
+    Uint32 promptStart = 0;
+    void optionsStart() {
+        draft = prefs;
+        sizes = resolutions(window);
+        binding = -1;
+        confirming = false;
+    }
+    void discard() {
+        if (confirming)
+            displayMode(window, prefs);
+        confirming = false;
+        sound.adjust(prefs);
+        switchTo(Room);
+    }
+    void apply() {
+        if (!confirming && draft.differentDisplay(prefs)) {
+            if (!displayMode(window, draft)) {
+                displayMode(window, prefs);
+                error = "DISPLAY MODE UNAVAILABLE";
+                return;
+            }
+            promptStart = SDL_GetTicks();
+            confirming = true;
+            return;
         }
-        if (button(997, 806, 143, 56, "APPLY", true)) {
-            sound.volume(music, effects);
-            sensitivity = mouse;
-            switchTo(Room);
+        if (!draft.write()) {
+            error = "COULD NOT SAVE SETTINGS";
+            if (confirming)
+                displayMode(window, prefs);
+            confirming = false;
+            return;
         }
-        if (button(1150, 806, 143, 56, "CANCEL"))
-            switchTo(Room);
+        prefs = draft;
+        sound.adjust(prefs);
+        sensitivity = prefs.input().speed();
+        confirming = false;
+        switchTo(Room);
     }
     void toggle() {
-        SDL_SetWindowFullscreen(window, (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)
-                                            ? 0
-                                            : SDL_WINDOW_FULLSCREEN_DESKTOP);
+        Options next = prefs;
+        next.mode = prefs.mode == 1 ? 0 : 1;
+        if (displayMode(window, next))
+            prefs = next;
+        else
+            displayMode(window, prefs);
+    }
+    void pointer(const SDL_MouseButtonEvent &button) {
+        int w, h, winW, winH;
+        SDL_GetWindowSize(window, &winW, &winH);
+        SDL_GL_GetDrawableSize(window, &w, &h);
+        x = (button.x * float(w) / std::max(1, winW) - left) / scale;
+        y = (button.y * float(h) / std::max(1, winH) - bottom) / scale;
+        click = true;
+    }
+    void optionsEvent(const SDL_Event &e) {
+        int key = Controls::event(e);
+        if (!key)
+            return;
+        if (binding >= 0) {
+            if (key == SDL_SCANCODE_ESCAPE)
+                binding = -1;
+            else if (Controls::allowed(key)) {
+                if (key >= scrollUp && binding <= Leap && binding != Turn && binding != ToggleWalk)
+                    return;
+                draft.input().bind(binding, key == SDL_SCANCODE_BACKSPACE ? 0 : key);
+                binding = -1;
+            }
+            return;
+        }
+        if (key == SDL_SCANCODE_ESCAPE)
+            discard();
+        else if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER)
+            apply();
+        else if (key == mouseKey + 1)
+            pointer(e.button);
+        else if (!confirming && key == SDL_SCANCODE_TAB)
+            category = (category + 1) % 7;
+    }
+    void settings() {
+        ui.rect(0, 0, 1920, 1080, 0, .46);
+        if (confirming) {
+            auto elapsed = SDL_GetTicks() - promptStart;
+            if (elapsed >= 15000) {
+                discard();
+                return;
+            }
+            image("popup").draw(674, 362);
+            labelAt(960, 455, 36, "KEEP DISPLAY SETTINGS?", paper, .5);
+            labelAt(960, 514, 28, "REVERTING IN " + std::to_string(15 - elapsed / 1000) + " SECONDS",
+                    gold, .5);
+            if (button(732, 601, 208, 56, "KEEP", true))
+                apply();
+            if (button(981, 601, 208, 56, "REVERT"))
+                discard();
+            return;
+        }
+        image("options").draw(599, 196);
+        labelAt(960, 203, 34, "OPTIONS", paper, .5);
+        const char *sections[] = {"HANDLING", "CONTROL", "GAMEPLAY", "GRAPHICS",
+                                  "SOUND",    "KEYS",    "CROSSHAIR"};
+        for (int i = 0; i < 7; ++i) {
+            float top = 260 + i * 45;
+            bool hot = inside(619, top, 138, 40);
+            if (press(sections[i], 619, top, 138, 40))
+                category = i;
+            if (hot || category == i)
+                ui.rect(619, top, 138, 39, 0x29323b, .77);
+            labelAt(688, top + 5, 24, sections[i], i == category ? gold : hot ? paper : muted, .5f);
+            image(i == category ? "options-line-on" : "options-line").fit(619, top + 38, 138, 3);
+        }
+        int row = 0;
+        auto line = [&](std::string name) {
+            float y = 260 + row++ * 42;
+            if (inside(775, y, 515, 40))
+                ui.rect(775, y, 515, 40, 0x222932, .77);
+            labelAt(787, y + 6, 24, name);
+            ui.rect(779, y + 40, 511, 1, 0x36434e, .6);
+            return y;
+        };
+        auto choice = [&](std::string name, std::string value) {
+            float y = line(name);
+            int change = 0;
+            for (int dir : {-1, 1}) {
+                int px = dir < 0 ? 1032 : 1251;
+                bool hot = inside(px, y + 3, 36, 34);
+                ui.rect(px, y + 3, 36, 34, hot ? gold : 0x252d35);
+                labelAt(px + 18, y + 3, 27, dir < 0 ? "<" : ">", hot ? black : paper, .5);
+                if (press(name + std::to_string(dir), px, y + 3, 36, 34))
+                    change = dir;
+            }
+            if (press(name, 1068, y, 183, 40))
+                change = 1;
+            labelAt(1160, y + 6, value.size() > 13 ? 20 : 24, value, gold, .5);
+            return change;
+        };
+        auto cycle = [&](const char *name, int &v, std::initializer_list<const char *> values) {
+            int step = choice(name, values.begin()[v]);
+            int n = values.size();
+            v = (v + step + n) % n;
+            return step;
+        };
+        auto flag = [&](const char *name, int &v) { cycle(name, v, {"OFF", "ON"}); };
+        auto slider = [&](const char *name, int &v, int lo, int hi) {
+            float by = line(name);
+            if ((held || click) && inside(1022, by, 212, 40)) {
+                v = lo + int((hi - lo) * std::clamp((x - 1033) / 190, 0.f, 1.f) + .5f);
+                click = false;
+            }
+            float amount = float(v - lo) / (hi - lo);
+            ui.rect(1033, by + 18, 190, 4, 0x3c4855);
+            ui.rect(1033, by + 18, 190 * amount, 4, gold);
+            ui.rect(1030 + 190 * amount, by + 11, 6, 18, paper);
+            labelAt(1277, by + 6, 24, std::to_string(v), gold, 1);
+        };
+        auto &d = draft;
+        auto &control = d.input();
+        if (category == 3) {
+            int step = choice("RESOLUTION", std::to_string(d.width) + " x " + std::to_string(d.height));
+            if (step) {
+                int at = std::find(sizes.begin(), sizes.end(), Size{d.width, d.height}) - sizes.begin();
+                auto size = sizes[(at + step + sizes.size()) % sizes.size()];
+                d.width = size.first;
+                d.height = size.second;
+                error.clear();
+            }
+            cycle("SCREEN MODE", d.mode, {"BORDERLESS", "WINDOWED", "FULLSCREEN"});
+            slider("BRIGHTNESS", d.brightness, 0, 100);
+            auto levels = {"HIGH", "MEDIUM", "LOW", "LOWEST"};
+            if (cycle("QUALITY", d.quality, levels))
+                d.preset(d.quality);
+            cycle("MAX FPS", d.fps, {"120", "84", "62"});
+            cycle("DYNAMIC SHADOWS", d.shadow, {"ON", "OFF"});
+            cycle("AMBIENT OCCLUSION", d.ao, {"ON", "OFF"});
+            cycle("LIGHTING", d.lighting, levels);
+            cycle("LEVEL DETAIL", d.level, levels);
+            cycle("TEXTURE DETAIL", d.texture, levels);
+            cycle("EFFECT DETAIL", d.effect, levels);
+            cycle("CHARACTER DETAIL", d.character, {"HIGH", "MEDIUM", "LOW"});
+        } else if (category == 4) {
+            slider("MASTER", d.master, 0, 100);
+            flag("BACKGROUND MUSIC", d.bgm);
+            slider("MUSIC VOLUME", d.music, 0, 100);
+            flag("EFFECTS", d.sfx);
+            slider("EFFECTS VOLUME", d.effects, 0, 100);
+            for (auto [name, field] :
+                 std::initializer_list<std::pair<const char *, int *>>{{"WEAPON SOUNDS", &d.gunStyle},
+                                                                       {"HIT SOUNDS", &d.hitStyle},
+                                                                       {"FOOTSTEPS", &d.footStyle},
+                                                                       {"KILL VOICES", &d.killStyle}})
+                cycle(name, *field, {"SA2", "SA1"});
+            if (button(790, 693, 230, 48, "TEST WEAPON"))
+                sound.play(d.gunStyle ? "sa1-shot" : "shot1");
+            if (button(1030, 693, 248, 48, "TEST VOICE"))
+                sound.play(d.killStyle ? "sa1-Headshot" : "Headshot");
+        } else if (category == 0) {
+            cycle("FIELD OF VIEW", d.fov, {"SA1   85", "SA2   90"});
+            labelAt(788, 380, 26, "QUICK PRESETS", gold);
+            if (button(790, 433, 230, 48, "ORIGINAL     SA1"))
+                d.style(0);
+            if (button(1030, 433, 248, 48, "REALITY     SA2"))
+                d.style(1);
+            labelAt(790, 515, 23, "CHANGES RESOLUTION, FIELD OF VIEW AND SOUND STYLE", muted);
+            labelAt(790, 557, 23, "SA1     1280 x 960          /          SA2     1280 x 720", paper);
+        } else if (category == 1) {
+            cycle("CONTROL PROFILE", d.profile, {"1", "2"});
+            auto &c = d.input();
+            slider("MOUSE SENSITIVITY", c.sensitivity, 1, 100);
+            flag("INVERT Y", c.invert);
+            flag("ACCELERATION", c.acceleration);
+            cycle("PRECISION AIM", c.hold, {"CLICK", "HOLD"});
+            flag("HIT MARKER", d.hitMarker);
+            flag("FOOTSTEP BOOST", d.boost);
+            slider("AMPLIFICATION", d.amplification, 1, 10);
+            if (button(789, 673, 490, 47, "EDIT KEY BINDINGS"))
+                category = 5;
+        } else if (category == 2) {
+            cycle("TEAMMATES", d.labels, {"OFF", "NAME", "ICON", "NAME   K / D"});
+            flag("BLOOD", d.blood);
+            flag("HP AND AMMO", d.health);
+            cycle("WEAPON HAND", d.hand, {"RIGHT", "LEFT"});
+            flag("MUZZLE FLASH", d.flash);
+            flag("EJECT SHELLS", d.shell);
+            flag("RELOAD PROGRESS", d.reloadBar);
+            flag("DEATH EFFECT", d.death);
+            flag("2D PORTRAIT", d.portrait);
+            if (button(789, 693, 490, 47, "EDIT CROSSHAIR"))
+                category = 6;
+        } else if (category == 5) {
+            int plus = choice("BINDINGS   /   PROFILE " + std::to_string(d.profile + 1),
+                              std::to_string(bindPage + 1) + "  /  3");
+            bindPage = (bindPage + plus + 3) % 3;
+            for (int i = bindPage * 11; i < std::min(int(ActionCount), bindPage * 11 + 11); ++i) {
+                auto name = defaults[i].label;
+                float by = line(name);
+                ui.rect(1030, by + 3, 257, 34, inside(1030, by, 257, 40) ? 0x394753 : 0x222831);
+                labelAt(1158, by + 5, 23,
+                        binding == i ? "PRESS A KEY" : Controls::name(control.keys[i]), gold, .5);
+                if (press(name, 1030, by, 257, 40))
+                    binding = i;
+            }
+            if (binding >= 0)
+                labelAt(689, 645, 19, "BACKSPACE", gold, .5);
+            if (binding >= 0)
+                labelAt(689, 672, 19, "TO CLEAR", gold, .5);
+        } else {
+            cycle("TYPE", d.crosshair, {"A", "B", "C", "D"});
+            flag("ENEMY COLOR", d.autoColor);
+            flag("CUSTOM", d.custom);
+            cycle("COLOR", d.tint, {"GREEN", "WHITE", "CYAN", "YELLOW", "PINK"});
+            slider("GAP", d.gap, 0, 20);
+            slider("LENGTH", d.length, 1, 24);
+            ui.rect(788, 550, 491, 184, 0x242f39);
+            ui.cross(1033, 642, d, false);
+            labelAt(1033, 690, 22, "PREVIEW", muted, .5);
+        }
+        if (!error.empty())
+            labelAt(1031, 765, 20, error, gold, .5);
+        sound.adjust(d);
+        if (button(627, 806, 134, 56, "RESET"))
+            draft = Options{};
+        if (button(997, 806, 143, 56, "APPLY", true))
+            apply();
+        if (button(1150, 806, 143, 56, "CANCEL"))
+            discard();
     }
     void key(SDL_Keycode code) {
         if (code == SDLK_F11)
@@ -490,6 +721,18 @@ struct Lobby {
                 switchTo(Settings);
         }
     }
+    void overlay() {
+        bool clicked = click;
+        float px = x, py = y;
+        viewport(false);
+        if (clicked) {
+            x = px;
+            y = py;
+        }
+        settings();
+        previewPost.apply(nullptr, page == Settings ? draft.brightness : prefs.brightness);
+        click = false;
+    }
     bool run(std::string reason) {
         switchTo(Room);
         error = reason;
@@ -499,6 +742,7 @@ struct Lobby {
         sound.music("lobby");
         SDL_SetWindowTitle(window, "Sudden Attack 2   /   Lobby");
         while (!joining && !quit) {
+            auto frame = SDL_GetPerformanceCounter();
             SDL_PumpEvents();
             viewport();
             hover.clear();
@@ -507,16 +751,14 @@ struct Lobby {
             while (SDL_PollEvent(&e)) {
                 if (e.type == SDL_QUIT)
                     quit = true;
+                if (page == Settings) {
+                    optionsEvent(e);
+                    continue;
+                }
                 if (e.type == SDL_KEYDOWN && !e.key.repeat)
                     key(e.key.keysym.sym);
-                if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-                    int w, h, winW, winH;
-                    SDL_GetWindowSize(window, &winW, &winH);
-                    SDL_GL_GetDrawableSize(window, &w, &h);
-                    x = (e.button.x * float(w) / std::max(1, winW) - left) / scale;
-                    y = (e.button.y * float(h) / std::max(1, winH) - bottom) / scale;
-                    click = true;
-                }
+                if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT)
+                    pointer(e.button);
                 if (e.type == SDL_MOUSEMOTION && held && x < 790)
                     rotation += e.motion.xrel * .35f;
                 if (e.type == SDL_TEXTINPUT && field) {
@@ -551,8 +793,9 @@ struct Lobby {
             lastHover = hover;
             if (inspect >= 0)
                 explore();
+            previewPost.apply(nullptr, page == Settings ? draft.brightness : prefs.brightness);
             SDL_GL_SwapWindow(window);
-            SDL_Delay(12);
+            pace(frame);
         }
         setField(0);
         return !quit;

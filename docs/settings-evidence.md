@@ -79,3 +79,21 @@ All 20 male bodies and 23 female bodies refer to the physical material at male e
 * Lines 2672–2729 copy the current animated pose into rigid bodies and stop animations. A three-second timer checks motion, repeats while speed exceeds 3 and otherwise sets physics to None.
 * Lines 2731–2838 use the normalized hit momentum and an impulse at the hit location. Weapon defaults at export 29204 include impulse 25, airborne scale 600 and velocity scale 35. The M4A1 archetype at export 127 of `SA2Weapon_M4A1.upk` sets the airborne scale to 300. Wall contact during the first 0.1 seconds of a death clip uses an impulse and velocity without airborne scaling. These serialized parameters do not define a complete native physics solver.
 * The pawn default at export 4716 sets CorpseLifeSpan to five seconds. Lines 5600–5617 keep directed bomb-mode bodies until round cleanup. Lines 5568–5569 give a torn-off pawn hidden on a listen server a one-second lifetime.
+
+## How the replacement client uses the settings
+
+Open Options with O in the lobby or press Esc then O during a match. Apply saves to `build/sa2-settings.ini`, with an optional `SA2_SETTINGS` path override. A new display mode is provisional until confirmed. Escape or a 15-second timeout reverts it. The window starts at 1280×720, Medium, 62 FPS with no saved configuration. These defaults were chosen locally. `--max-graphics` selects High, native borderless and 120 FPS for that launch. It does not write preferences at startup.
+
+The display menu exposes the 12 fields in the table above. SDL display sizes extend the eight original choices. Fullscreen requires an available hardware mode. The borderless path scales the chosen render size to the desktop. Brightness previews a gamma curve from 1 to 3. The rendering paths approximate the unavailable engine buckets as follows.
+
+| Control | Replacement rendering path |
+| --- | --- |
+| Dynamic shadows | Depth-tested contact shadows under live players and simulated bodies. Shadows in baked lighting remain visible. |
+| Ambient occlusion | Eight directional depth samples in screen space before the view model and HUD. |
+| Lighting | Baked atlas mip level, map-specific light direction, fog, tone and lighting calculations. |
+| Level detail | Distance clipping for alpha-tested detail geometry. The structural mesh and server collision stay fixed. |
+| Texture detail | Diffuse texture mip level and anisotropic filtering where available. |
+| Effect detail | Depth of field, bloom, sharpening, light shaft intensity and muzzle flash detail. |
+| Character detail | Character and weapon texture mip levels and animation interpolation. The converted mesh remains LOD0. |
+
+The other pages support two saved profiles, 31 key or mouse assignments, click/hold, acceleration, inversion, sound previews, four independent [SA1 sound styles](legacy-audio.md), firing effects and HUD choices. The four crosshair choices use original SA2HUD_Crosshair image sequences starting at 7, 29, 50 and 71. The mapping of those sequences to buttons and the spread response are inferred. Enemy tint uses line of sight. The original [controls inventory](controls-evidence.md) also includes unavailable actions and service features. Community, clan and rank services, recording, complete teammate labels and every original command are still incomplete.

@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build/captures
 port=${TEST_PORT:-28611}
-export SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
+export SDL_VIDEODRIVER=x11 SA2_SETTINGS=captures/crossplay-test.ini SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
 ./build/server-static --assets build/assets --port "$port" > build/captures/cross-server.log &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT

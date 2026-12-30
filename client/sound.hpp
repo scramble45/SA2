@@ -1,5 +1,5 @@
 #pragma once
-#include "shared.hpp"
+#include "options.hpp"
 #include <SDL.h>
 #include <map>
 #include <random>
@@ -88,7 +88,7 @@ struct Sound {
             load(key);
     }
     Sound() {
-        for (auto name : {"clips", "surfaces", "loadout"})
+        for (auto name : {"clips", "surfaces", "loadout", "legacy"})
             readBank(name);
         if (!clips.count("lobby"))
             throw std::runtime_error("Rebuild audio with tools/sfx.py");
@@ -118,6 +118,12 @@ struct Sound {
         if (device)
             SDL_UnlockAudioDevice(device);
     }
+    void adjust(const Options &o) {
+        float music = o.master * o.music * o.bgm * .0001f, fx = o.master * o.effects * o.sfx * .0001f;
+        if (musicVolume != music || effectsVolume != fx)
+            volume(music, fx);
+    }
+    std::string oldHit(std::string sound) { return "sa1-" + sound + std::to_string(1 + rng() % 2); }
     void music(const std::string &name = "", bool loop = true) {
         if (!device)
             return;
@@ -198,6 +204,17 @@ struct Sound {
         return type;
     }
     void foot(Vec point, int step, float gain = 1, float pan = 0) {
+        if (prefs.boost)
+            gain *= 1 + prefs.amplification * .14f;
+        if (prefs.footStyle) {
+            std::string type = surface(point);
+            if (type == "StagWater")
+                type = "Water";
+            if (!clips.count("sa1-step" + type + "0"))
+                type = "Stone";
+            play("sa1-step" + type + std::to_string(step % 2), gain * .52f, pan);
+            return;
+        }
         auto n = std::to_string((step % 2) + 2 * (rng() % 2));
         play("step" + surface(point) + n, gain * .42f, pan);
         play("cloth" + n, gain * .19f, pan);
@@ -205,13 +222,23 @@ struct Sound {
     }
     void shot(const Pawn &listener, const Pawn &p, const World &world) {
         if (p.weapon == Gurkha) {
+            if (prefs.gunStyle) {
+                auto [gain, pan] = spatial(listener, p.eye(), 100, 128);
+                play(p.heavy ? "sa1-knife-stab" : "sa1-knife-slash", gain * .72f, pan);
+                return;
+            }
             auto [gain, pan] = spatial(listener, p.eye(), 60, 1000);
             play(p.heavy ? "knife-stab" + std::to_string(1 + rng() % 2) : variant("knife-slash"),
                  .72f * gain, pan);
             return;
         }
         bool pistol = p.weapon == USP45;
-        if (listener.id == p.id)
+        if (prefs.gunStyle) {
+            bool local = listener.id == p.id;
+            auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
+            play(std::string(pistol ? "sa1-usp-" : "sa1-") + (local ? "shot" : "near"),
+                 gain * (local && !pistol ? .74f : .57f), pan);
+        } else if (listener.id == p.id)
             play(pistol ? "usp-shot" : rng() % 2 ? "shot1" : "shot2", .57f);
         else {
             auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);

@@ -189,9 +189,10 @@ def health(sprites, team, atlas, widths, image=None):
     # SA2HUD_HPAndAmmo sprite 56, frame 1, local origin (0, 881).
     panel = Image.new('RGBA', (296, 199))
     red = team == 'red'
-    portrait = sprites[image or (1 if red else 3)]
+    portrait = sprites[image if image and image > 0 else (1 if red else 3)]
     size = tuple(round(x*.7) for x in portrait.size)
-    panel.alpha_composite(portrait.resize(size, Image.Resampling.LANCZOS), (13, 7) if red else (15, 9))
+    if image != -1:
+        panel.alpha_composite(portrait.resize(size, Image.Resampling.LANCZOS), (13, 7) if red else (15, 9))
     panel.alpha_composite(sprites[38], (0, 88))
     for x in (3, 151):
         panel.alpha_composite(sprites[40], (x, 134))
@@ -277,7 +278,12 @@ def build(root, out):
     panel.alpha_composite(ammo[11], (251, 98))
     save(out, 'ammo', panel)
     save(out, 'm4a1-icon', Sprites(hud, 'SA2HUD_KillLog')[106])
-    save(out, 'crosshair', Sprites(hud, 'SA2HUD_Crosshair')[17])
+    save(out, 'health-plain', health(hp, 'blue', atlas, widths, -1))
+    sights = Sprites(hud, 'SA2HUD_Crosshair')
+    save(out, 'crosshair', sights[17])
+    for i, index in enumerate((7, 29, 50, 71)):
+        for size in range(10 if i < 3 else 1):
+            save(out, f'sight-{i}-{size}', sights[index + size * 2])
     save(out, 'damage', Sprites(hud, 'SA2HUD_HitDirection')[1])
 
 

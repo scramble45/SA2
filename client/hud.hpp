@@ -19,10 +19,11 @@ struct Sprite {
     Sprite(const Sprite &) = delete;
     ~Sprite() { glDeleteTextures(1, &tex); }
     void draw(float x, float y, float alpha = 1) const { fit(x, y, w, h, alpha); }
-    void fit(float x, float y, float w, float h, float alpha = 1) const {
+    void fit(float x, float y, float w, float h, float alpha = 1, int tint = 0xffffff) const {
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, tex);
-        glColor4f(1, 1, 1, alpha);
+        glColor4f(((tint >> 16) & 255) / 255.f, ((tint >> 8) & 255) / 255.f, (tint & 255) / 255.f,
+                  alpha);
         glBegin(GL_QUADS);
         glTexCoord2f(0, 0);
         glVertex2f(x, y);
@@ -44,6 +45,8 @@ struct Hud {
     Sprite redHP{"health-red"}, blueHP{"health-blue"}, board{"scoreboard"};
     Sprite redRow{"row-red"}, blueRow{"row-blue"}, loading, weapon{"m4a1-icon"};
 
+    Sprite plain{"health-plain"};
+    std::map<int, Sprite> sights;
     std::map<int, Sprite> portraits;
     GLuint font;
     unsigned char advance[96];
@@ -198,10 +201,35 @@ struct Hud {
             text(x + 486, 745, 29, std::to_string(side ? b : a), color, .5);
         }
     }
+    void cross(float cx, float cy, const Options &opt, bool enemy, int size = 5) {
+        int colors[] = {0x78ff60, 0xffffff, 0x57e2ff, 0xffcf43, 0xff7dbc};
+        int tint = enemy && opt.autoColor ? 0xff4848 : opt.custom ? colors[opt.tint] : 0xffffff;
+        if (!opt.custom) {
+            int n = opt.crosshair;
+            if (n == 3)
+                size = 0;
+            auto &picture = sights
+                                .try_emplace(n * 10 + size,
+                                             "sight-" + std::to_string(n) + "-" + std::to_string(size))
+                                .first->second;
+            picture.fit(cx - picture.w * .5f, cy - picture.h * .5f, picture.w, picture.h, 1, tint);
+        } else {
+            for (int sign : {-1, 1}) {
+                int offset = sign > 0 ? opt.gap : -opt.gap - opt.length;
+                rect(cx + offset, cy - 1, opt.length, 2, tint);
+                rect(cx - 1, cy + offset, 2, opt.length, tint);
+            }
+            if (opt.crosshair != 0)
+                rect(cx - 1, cy - 1, 2, 2, tint);
+        }
+    }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
-              bool tab, float hurt, float hit, const std::string &kill, bool paused, int killWeapon) {
+              bool tab, float hurt, float hit, const std::string &kill, bool paused, int killWeapon,
+              bool enemy, float shotAge) {
         float cx = width / 2;
-        if (hurt > 0) {
+        if (!p.hp && prefs.death)
+            rect(0, 0, width, 1080, 0x400207, .4f);
+        if (prefs.blood && hurt > 0) {
             damage.draw(cx - damage.w * .5f, 300, hurt * 1.5f);
             for (int i = 0; i < 60; i++) {
                 float opacity = hurt * (1 - i / 60.f);
@@ -233,8 +261,11 @@ struct Hud {
                 text(width - 176, 62, 23, "HEADSHOT", yellow, .5);
         }
         if (p.hp && !end) {
-            reticle.draw(cx - reticle.w * .5f, 540 - reticle.h * .5f);
-            if (hit > 0) {
+            cross(cx, 540, prefs, enemy,
+                  std::clamp(5 + int(std::hypot(p.vel.x, p.vel.y) / 120) +
+                                 int(4 * std::max(0.f, 1 - shotAge * 4)) - (p.duck ? 2 : 0),
+                             0, 9));
+            if (prefs.hitMarker && hit > 0) {
                 color(white);
                 glLineWidth(2);
                 glBegin(GL_LINES);
@@ -247,27 +278,31 @@ struct Hud {
             }
             if (p.shield > 0)
                 text(cx, 646, 24, "SPAWN PROTECTION", yellow, .5);
-            if (p.reload > 0) {
+            if (prefs.reloadBar && p.reload > 0) {
                 text(cx, 673, 25, "RELOADING", white, .5);
                 rect(cx - 98, 708, 196, 5, dark);
                 rect(cx - 98, 708, 196 * (1 - p.reload / loadout[p.weapon].reload), 5, yellow);
             }
         }
-        if (p.character < 2)
-            (p.team ? blueHP : redHP).draw(0, 881);
-        else
-            portraits.try_emplace(p.character, "health-" + families.at(p.character).key)
-                .first->second.draw(0, 881);
-        text(93, 1013, 60, std::to_string(p.hp), p.hp < 35 ? red : white, .5);
-        text(241, 1013, 60, std::to_string(p.armor), white, .5);
-        float x = width - 372;
-        if (p.weapon != Gurkha) {
-            ammo.draw(x, 899);
-            text(x + 245, 938, 43, loadout[p.weapon].name, white, 1);
-            text(x + 246, 988, 84, padded(p.ammo), p.ammo < 6 ? red : 0xf4f4f4, 1);
-            text(x + 361, 1011, 59, padded(p.reserve), 0x9dc1ce, 1);
-        } else
-            text(width - 38, 984, 48, "Gurkha", white, 1);
+        if (prefs.health) {
+            if (!prefs.portrait)
+                plain.draw(0, 881);
+            else if (p.character < 2)
+                (p.team ? blueHP : redHP).draw(0, 881);
+            else
+                portraits.try_emplace(p.character, "health-" + families.at(p.character).key)
+                    .first->second.draw(0, 881);
+            text(93, 1013, 60, std::to_string(p.hp), p.hp < 35 ? red : white, .5);
+            text(241, 1013, 60, std::to_string(p.armor), white, .5);
+            float x = width - 372;
+            if (p.weapon != Gurkha) {
+                ammo.draw(x, 899);
+                text(x + 245, 938, 43, loadout[p.weapon].name, white, 1);
+                text(x + 246, 988, 84, padded(p.ammo), p.ammo < 6 ? red : 0xf4f4f4, 1);
+                text(x + 361, 1011, 59, padded(p.reserve), 0x9dc1ce, 1);
+            } else
+                text(width - 38, 984, 48, "Gurkha", white, 1);
+        }
         if (!p.hp && !end) {
             text(cx, 724, 40, "RESPAWN", white, .5);
             rect(cx - 258, 774, 516, 24, dark, .9);
@@ -282,7 +317,7 @@ struct Hud {
                  .5);
             text(cx, 346, 65, level.title, white, .5);
             text(cx, 426, 27, "MATCH STILL IN PROGRESS", grey, .5);
-            text(cx, 493, 38, "ESC OR CLICK TO RESUME     /     Q TO LEAVE", yellow, .5);
+            text(cx, 493, 38, "ESC   RESUME     /     O   OPTIONS     /     Q   LEAVE", yellow, .5);
             text(cx, 584, 29, "WASD  MOVE      SPACE  JUMP      CTRL  CROUCH      SHIFT  WALK", white,
                  .5);
             text(cx, 627, 29,

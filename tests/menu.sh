@@ -6,6 +6,7 @@ if [[ ${1-} != "--inside-xvfb" ]]; then
 fi
 cd "$(dirname "$0")/../build"
 mkdir -p captures
+export SA2_SETTINGS="captures/menu-$$.ini"
 export SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1
 ./sa2-server --fill 0 --port 28614 > captures/menu-server.log &
 server=$!
@@ -34,7 +35,34 @@ xdotool key Return
 sleep .3
 xdotool key o
 snap options
+# Adjust the full preset and verify that display rollback discards all trial values.
+click_at() {
+    xdotool mousemove --window "$id" "$1" "$2" click 1
+    sleep .3
+}
+click_at 698 272
+snap high-preset
+click_at 845 187
+xdotool key Return
+snap confirmation
 xdotool key Escape
+sleep .5
+test ! -f "$SA2_SETTINGS"
+xdotool key o
+sleep .4
+click_at 456 308
+snap sound
+click_at 845 327
+click_at 456 337
+snap bindings
+click_at 777 216
+xdotool key t
+sleep .3
+xdotool key Return
+sleep .5
+grep -qx 'gunStyle=1' "$SA2_SETTINGS"
+grep -qx 'profile0.bind0=23' "$SA2_SETTINGS"
+grep -qx 'quality=1' "$SA2_SETTINGS"
 sleep .2
 xdotool key m
 snap maps
@@ -73,6 +101,10 @@ grep -q 'Equipped USP45' captures/menu.log
 grep -q 'Equipped Gurkha' captures/menu.log
 xdotool key Escape
 snap pause
+xdotool key o
+snap ingame-options
+xdotool key Escape
+sleep .5
 kill -0 "$game"
 xdotool key Escape
 sleep .5
