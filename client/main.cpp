@@ -31,8 +31,7 @@ struct Game {
     FootContacts contacts;
     bool serverAwards = false;
     KillAwards fallback;
-    unsigned pendingAwards = 0;
-    float awardDue = 0;
+    AwardQueue announcements;
     KillAwards::Index award = KillAwards::None;
     int lethalFrom = -1, lethalTarget = -1, selected = 0, previous = 1,
         killWeapon = 0;
@@ -317,16 +316,10 @@ struct Game {
                   << "   " << victim << std::endl;
     }
     void queueAwards(unsigned flags) {
-        if (flags) {
-            pendingAwards |= flags;
-            awardDue = clock + .2f; // SA2GFxHUD_Movie.TickInterval * 2
-        }
+        announcements.add(flags, clock);
     }
     void updateAwards() {
-        if (!pendingAwards || clock < awardDue)
-            return;
-        auto event = KillAwards::choose(pendingAwards);
-        pendingAwards = 0;
+        auto event = announcements.take(clock);
         if (event == KillAwards::None)
             return;
         award = event;
@@ -1065,7 +1058,7 @@ struct Game {
                 idle = {};
                 announcer = {};
                 fallback = {};
-                pendingAwards = 0;
+                announcements = {};
                 sound.scene(hud.level.code);
                 briefingUntil = 0;
                 if (bomb && !end) {
@@ -1405,7 +1398,7 @@ struct Game {
             hud.text(hud.width / 2, 265, 30,
                      "INACTIVE   /   RETURNING TO ROOM IN " + std::to_string(idle.remaining) + "s",
                      hud.yellow, .5f);
-        if (!paused && !tab && !end && self.hp && !died)
+        if (!paused && !tab && !watching && ((!end && self.hp && !died) || AwardQueue::combo(award)))
             hud.killEvent(award, clock - lastKill);
         if (bomb) {
             notice.update(objective, self.hp && sites.locate(self) != BombSites::None, clock, delta);

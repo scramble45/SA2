@@ -1,7 +1,32 @@
 #pragma once
+#include "awards.hpp"
 #include "shared.hpp"
 
 namespace sa {
+// Keep First Blood first, then play the strongest simultaneous combo after
+// its badge. Coalesce flags without indefinitely postponing a busy streak.
+struct AwardQueue {
+    unsigned pending = 0;
+    float due = 0;
+    static bool combo(KillAwards::Index event) {
+        return event >= KillAwards::Double && event <= KillAwards::Laugh;
+    }
+    void add(unsigned flags, float now) {
+        if (!pending)
+            due = now + .2f;
+        pending |= flags;
+    }
+    KillAwards::Index take(float now) {
+        using A = KillAwards;
+        if (!pending || now < due)
+            return A::None;
+        auto event = A::choose(pending);
+        auto next = A::choose(pending & ~A::bit(A::First));
+        pending = event == A::First && combo(next) ? A::bit(next) : 0;
+        due = now + 1.5f;
+        return event;
+    }
+};
 // SA2GFxHUD_HitDamage and SA2GFxHUD_AttackEnemy are driven by confirmed
 // damage, independently of the cosmetic crosshair flash and pain indicator.
 struct CombatHud {

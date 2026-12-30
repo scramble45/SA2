@@ -23,6 +23,25 @@ int main() {
         }
     }
     {
+        AwardQueue queue;
+        using A = KillAwards;
+        for (auto combo : {A::Double, A::Multi, A::Ultra}) {
+            queue.add(A::bit(A::First) | A::bit(A::Head) | A::bit(A::Double) | A::bit(combo), 0);
+            assert(queue.take(.19f) == A::None);
+            assert(queue.take(.2f) == A::First);
+            assert(queue.take(1.6f) == A::None);
+            assert(queue.take(1.71f) == combo);
+            assert(queue.take(2) == A::None);
+        }
+        queue.add(A::bit(A::First) | A::bit(A::Double), 0);
+        assert(queue.take(.21f) == A::First);
+        queue.add(A::bit(A::Multi), .25f);
+        assert(queue.take(.5f) == A::None && queue.take(1.72f) == A::Multi);
+        queue.add(A::bit(A::Head), 2);
+        queue.add(A::bit(A::Double), 2.17f);
+        assert(queue.take(2.21f) == A::Double && queue.take(4) == A::None);
+    }
+    {
         CombatHud hud;
         Pawn enemy;
         enemy.id = 8;
