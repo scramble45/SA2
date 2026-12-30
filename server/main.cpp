@@ -1,6 +1,7 @@
 #include "match.hpp"
 #include "net.hpp"
 #include <chrono>
+#include <cstdlib>
 #include <deque>
 #include <thread>
 using namespace sa;
@@ -35,6 +36,9 @@ int main(int argc, char **argv) try {
     }
     if (port <= 0 || port > 65535 || fill < 0 || fill > maxPlayers || goal < 1 || goal > 500)
         throw std::runtime_error("Invalid server settings");
+    const char *lock = std::getenv("SA2_ROOM");
+    if (lock && !label(lock, 40))
+        throw std::runtime_error("Invalid SA2_ROOM");
     World world(assets + "/warehouse.txt");
     Navigation nav(assets + "/navigation.txt");
     if (fill > 1 && nav.nodes.empty())
@@ -85,6 +89,8 @@ int main(int argc, char **argv) try {
                     std::string room, name;
                     if (tag != "SA2R1" || !(in >> room >> name) || in >> extra || !label(room, 40) ||
                         !label(name, 16))
+                        return false;
+                    if (lock && room != lock)
                         return false;
                     if (rooms.size() >= 16 && !rooms.count(room))
                         return false;

@@ -36,3 +36,11 @@ check: native
 	python3 tests/network.py
 build/libwinpthread-1.dll: | build
 	cp /usr/$(WIN)/bin/libwinpthread-1.dll $@
+
+.PHONY: image-data
+image-data: build/server-static
+	python3 tools/level.py --collision build/assets/warehouse.txt
+	python3 tools/navigation.py
+build/server-static: $(SERVER) $(SHARED) | build
+	test "$$(uname -sm)" = "Linux x86_64"
+	$(CXX) $(FLAGS) -static -s $< -o $@

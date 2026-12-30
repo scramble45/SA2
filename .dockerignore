@@ -1,3 +1,9 @@
 **
-!server/
-!server/**
+!Dockerfile
+!build/
+build/**
+!build/server-static
+!build/assets/
+build/assets/**
+!build/assets/warehouse.txt
+!build/assets/navigation.txt
