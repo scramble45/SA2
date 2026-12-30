@@ -58,6 +58,8 @@ Open **Inventory → Weapons**, select **AK47**, **M4A1**, **M16**, **MP5** or *
 
 With the updated game data, choose **Secondary** and equip **Magnum** or **USP45** independently of the primary. Press **2** in a match to draw it. You can also launch with `--primary TRG21 --secondary Magnum`. The default sidearm is USP45. Magnum requires a server that advertises MG1.
 
+For MP5 and TRG21 movement and aiming, use client v0.1.42 or later and update the entire `build/assets/movement` directory together. Older clients cannot read the expanded animation files.
+
 With v0.1.40 game data and a server advertising MP5, choose **MP5** under **Primary** or launch with `--primary MP5`. Hold fire for automatic bursts.
 
 For the TRG21, use v0.1.27 game data and a server advertising SR1. Merge the updated `build/assets` folder, keeping your settings and server configuration. Right-click cycles between 20° zoom, 7° zoom and the normal view. Stop moving for a steady scoped shot. Left-click once per shot. The bolt cycles automatically and returns you to the selected zoom.

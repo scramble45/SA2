@@ -78,19 +78,33 @@ int main() {
             }
         }
         // Nonzero actor yaw separates local strafing from world velocity.
-        for (int w = 0; w < 3; ++w) {
-            std::string type = std::array{"AR", "PT", "KN"}[w];
+        for (int w : {0, 1, 2, 4, 5}) {
+            std::string type = std::array{"AR", "PT", "KN", "GN", "SMG", "SR"}[w];
             for (int gait = 0; gait < 3; ++gait) {
                 std::string mode = std::array{"Walk", "Run", "Sit"}[gait];
                 for (int dir = 0; dir < 8; ++dir) {
                     std::string suffix = std::array{"F", "RF", "R", "RB", "B", "LB", "L", "LF"}[dir];
                     p = {};
-                    p.weapon = w;
+                    p.weapon = w >= 4 ? int(M4A1) : w;
+                    p.mp5 = w == 4;
+                    p.trg = w == 5;
                     p.yaw = 1.2f;
                     p.vel = look(p.yaw + dir * pi / 4) * (gait == 1 ? groundSpeed : walkSpeed);
                     p.duck = gait == 2;
                     apply(++headings);
-                    checkFrame(m, "M_" + type + "_" + mode + "_" + suffix, 0);
+                    auto name = "M_" + type + "_" + mode + "_" + suffix;
+                    if (w < 4)
+                        checkFrame(m, name, 0);
+                    else {
+                        // Inspect the base stride before attachment actions and vertical aim.
+                        Locomotion::State state;
+                        m.evaluate(state, p, 1.f, &world, -1, 0);
+                        assert(state.weapon == w);
+                        auto &rows = m.clips.at(name).rows;
+                        for (size_t j = 0; j < m.bones; ++j)
+                            for (int k = 0; k < 12; ++k)
+                                assert(std::abs(state.previous[j][k] - rows[j][k]) < .001f);
+                    }
                 }
             }
         }

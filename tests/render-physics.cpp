@@ -815,7 +815,7 @@ int main() {
                 view.actor(air, slot + .2f * frame, 100, &level);
             }
             auto &model = view.body(strafe.character);
-            assert(model.movement.clips.size() == 124 && model.movement.current.size() > 1);
+            assert(model.movement.clips.size() == 176 && model.movement.current.size() > 1);
             assert(model.movement.vertices.size() == model.bodyOnlyCount);
             saveScreen("strafe-" + std::to_string(slot));
         }

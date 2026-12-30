@@ -175,7 +175,14 @@ int main() {
         smg.draw = 0;
         HitSkeleton::Pose pose;
         rig.sample(pose, smg, 1, world);
-        assert(pose.history.primaryKey == 4);
+        assert(pose.history.primaryKey == 4 && pose.history.weapon == 4);
+        Pawn sniper = smg;
+        sniper.mp5 = false;
+        sniper.trg = true;
+        sniper.vel = {0, -groundSpeed, 0};
+        HitSkeleton::Pose scoped;
+        rig.sample(scoped, sniper, 1, world);
+        assert(scoped.history.weapon == 5 && scoped.history.angle < -1.5f);
         ++smg.shots;
         rig.sample(pose, smg, 1.05f, world);
         assert(pose.history.primaryKey == 6);

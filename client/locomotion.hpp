@@ -56,8 +56,9 @@ struct Locomotion : PoseBank {
     Matrices extra, correction;
     unsigned spine = 0, helper = 0;
     bool checked = false;
-    float reference[4][3][8]{};
-    static constexpr const char *types[] = {"AR", "PT", "KN", "GN"};
+    int groups = 0;
+    float reference[6][3][8]{};
+    static constexpr const char *types[] = {"AR", "PT", "KN", "GN", "SMG", "SR"};
     static constexpr const char *gaits[] = {"Walk", "Run", "Sit"};
     static constexpr const char *direction[] = {"F", "RF", "R", "RB", "B", "LB", "L", "LF"};
     static constexpr const char *jumps[] = {"M_Jump_", "M_F_jump_", "M_R_jump_", "M_B_jump_",
@@ -110,7 +111,8 @@ struct Locomotion : PoseBank {
             return;
         uint32_t header[4];
         readBytes(data, header, sizeof header);
-        int groups = header[0] == 0x32544f4d ? 4 : 3;
+        // MOT3 adds SubMachineGun and SniperRifle, keeping the MOT2 indices.
+        groups = header[0] == 0x33544f4d ? 6 : header[0] == 0x32544f4d ? 4 : 3;
         readPoses(file, count, 26 * groups + 20);
         auto requireClip = [&](const std::string &name) {
             if (!clips.count(name))
@@ -150,7 +152,7 @@ struct Locomotion : PoseBank {
         loadActions(path + ".actions", actions);
         loadActions(path + ".sniper", sniperActions);
         loadActions(path + ".smg", smgActions);
-        if (groups == 4)
+        if (groups >= 4)
             loadActions(path + ".grenade", grenadeActions);
         // The preview uses the same PSK in the same bone order. Reuse any
         // authored hair chains, with no dependency on the preview pack.
@@ -429,6 +431,8 @@ struct Locomotion : PoseBank {
     bool evaluate(State &s, const Pawn &p, float time, const World *world, int stage, float elapsed) {
         bool grenade = stage >= 0 && stage < 5 && !grenadeActions.front().keys.empty();
         int weapon = grenade ? 3 : int(p.weapon);
+        if (groups >= 6 && weapon == M4A1)
+            weapon = p.mp5 ? 4 : p.trg ? 5 : M4A1;
         float delta = time - s.lastTime;
         if (delta < 0 || delta > .35f)
             s = {};

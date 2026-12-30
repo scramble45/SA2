@@ -18,24 +18,24 @@ The converter accepts the same `--archive`, `--content`, `--out` and repeatable 
 
 ## Original data
 
-The exporter follows `AT_TP_Male` and `AT_TP_Female` in `Animation/AnimTree/AnimTree_Original/AnimTree_Third_Person.upk` (SHA-256 `e2075c0bfc41955e02efe66481a9bd98f1ae3c2cec314cf756429d379222b414`). It checks the names referenced by these trees against the active `AnimSets` groups in `Anim_PC_Third_Male.upk` and `Anim_PC_Third_Female.upk`. The packages contain other copies of some sequence names. Each family uses 124 tracks, with 2,346 total keys on the male rig and 2,364 on the female rig.
+The exporter follows `AT_TP_Male` and `AT_TP_Female` in `Animation/AnimTree/AnimTree_Original/AnimTree_Third_Person.upk` (SHA-256 `e2075c0bfc41955e02efe66481a9bd98f1ae3c2cec314cf756429d379222b414`). It checks the names referenced by these trees against the active `AnimSets` groups in `Anim_PC_Third_Male.upk` and `Anim_PC_Third_Female.upk`. The packages contain other copies of some sequence names. Each family uses 176 tracks, with 3,450 total keys on the male rig and 3,473 on the female rig.
 
 | Sequence family | Count | Female tree exports | Male tree exports |
 | --- | ---: | --- | --- |
-| Walk, run and crouch movement | 96 | 199, 201–202 | 203, 205–206 |
-| Standing and crouching ready with each weapon | 8 | 498–499 posture controls | 505–506 posture controls |
+| Walk, run and crouch movement | 144 | 199, 201–202 | 203, 205–206 |
+| Standing and crouching ready with each weapon | 12 | 498–499 posture controls | 505–506 posture controls |
 | Jump start, fall, pre-land and land, stationary and four directions | 20 | 215, 454–457 | 216, 458–461 |
 | Playback rate tables | | 286–288 | 289–291 |
 | Upper-body branch mask | | 5 | 6 |
 | Aim offsets | | 188 | 189 |
 
-Each movement set supplies forward, forward-right, right, back-right, backward, back-left, left and forward-left motion. Run, walk and crouch are separate synchronization groups. The original slot mapping selects AR for both rifles, PT for the USP45, KN for the Gurkha and GN for the G400. The three lighter weapons have their own animation sequences and share a playback rate table. These reference speeds control the pace of animation. Player translation comes from the simulation.
+Each movement set supplies forward, forward-right, right, back-right, backward, back-left, left and forward-left motion. Run, walk and crouch are separate synchronization groups. The original slot mapping selects AR for assault rifles, PT for pistols, KN for the Gurkha, GN for the G400, SMG for the MP5 and SR for the TRG21. The three lighter weapons have their own animation sequences and share a playback rate table. These reference speeds control the pace of animation. Player translation comes from the simulation.
 
 | Weapon | Gait | Forward | Forward diagonal | Side | Back diagonal | Back |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Rifle | Walk | 183.663 | 183.57 | 182.05 | 181.083 | 180.526 |
-| Rifle | Run | 303.60 | 300.55 | 248.95 | 214.67 | 197.34 |
-| Rifle | Crouch | 75.90 | 75.137 | 62.237 | 53.67 | 49.334 |
+| Assault rifle, SMG or sniper rifle | Walk | 183.663 | 183.57 | 182.05 | 181.083 | 180.526 |
+| Assault rifle, SMG or sniper rifle | Run | 303.60 | 300.55 | 248.95 | 214.67 | 197.34 |
+| Assault rifle, SMG or sniper rifle | Crouch | 75.90 | 75.137 | 62.237 | 53.67 | 49.334 |
 | Pistol, knife or grenade | Walk | 192.42 | 192.23 | 187.10 | 187.20 | 186.21 |
 | Pistol, knife or grenade | Run | 337.97 | 337.80 | 332.66 | 332.78 | 331.77 |
 | Pistol, knife or grenade | Crouch | 150 | 148.50 | 105 | 106 | 97.50 |
@@ -44,7 +44,7 @@ Each movement set supplies forward, forward-right, right, back-right, backward, 
 
 `Locomotion::sample(pawn, seconds, prefix, bodyVertexCount, world, stage, elapsed)` evaluates the character once before drawing. The body count excludes the four rifle batches. Pass each body vertex and then each standalone weapon vertex to `position(index, local)` with a continuous index. This keeps the rigid weapon attached to the last matrix, the animated WeaponPoint socket. For a missing pack or dead character, `sample` returns false so the caller can select the prior path.
 
-The sampler rotates horizontal velocity into facing space, shares a stride phase between adjacent directions and advances it from speed, reference rate and original SequenceLength. The last movement key interpolates back to the first within this period. One exception to the usual source timing is male rifle backward walking, export 2056, with 23 keys over 23/30 s. It keeps the recorded period. The `bIsWalking` controls at 23 and 26 specify a 0.25 s transition. The main posture nodes specify 0.10 s. Both fall controls specify 0.23 s of pre-landing time.
+The sampler rotates horizontal velocity into facing space, shares a stride phase between adjacent directions and advances it from speed, reference rate and original SequenceLength. The last movement key interpolates back to the first within this period. The male AR, SMG and SR backward walks retain the recorded 23 keys over 23/30 s. The `bIsWalking` controls at 23 and 26 specify a 0.25 s transition. The main posture nodes specify 0.10 s. Both fall controls specify 0.23 s of pre-landing time.
 
 Jump blending retains the equipped weapon above the `Point001` or `Spine-Point001` branch and the `Bip_IK_hand_Root` branch. The upper body follows the animated spine pivot. With a world pointer, a downward trace supplies the floor distance during descent. Without it, the sampler estimates a return to the takeoff height. The character-specific vertical aim profiles use each bone's center-up and center-down rotation and translation, retaining parent motion and moving WeaponPoint with its helper.
 
@@ -76,8 +76,9 @@ The client infers contact from a nearly stationary horizontal position on the la
 
 * `.pose` is the same little-endian PSE1 layout as the lobby. Its header supplies vertex, matrix and clip counts. Each vertex stores an XYZ bind point, four byte joint indices and four float weights. Each clip stores a 16-byte name, uint32 sample count, float duration and frame-major row-major 3×4 float transforms. The last transform in each frame is the rigid weapon socket.
 * `.bones` lists matrix names in order for inspection. The runtime reads the binary files.
-* `.motion` starts with MOT2 and uint32 values for the skeletal bone count, spine pivot index and helper index. Next come 96 float speeds ordered by AR/PT/KN/GN, Walk/Run/Sit and the eight directions above. Each bone stores a uint32 parent index, uint32 upper-body flag and float XYZ bind pivot. The final array is weapon × up/down × bone. Each element is an XYZW quaternion and XYZ translation as seven floats.
+* `.motion` starts with MOT3 and uint32 values for the skeletal bone count, spine pivot index and helper index. Next come 144 float speeds ordered by AR/PT/KN/GN/SMG/SR, Walk/Run/Sit and the eight directions above. Each bone stores a uint32 parent index, uint32 upper-body flag and float XYZ bind pivot. The final array is weapon × up/down × bone. Each element is an XYZW quaternion and XYZ translation as seven floats.
 * `.actions` starts with ACT1, uint32 skeletal bone count and uint32 clip count. The ten clips follow the table order, standing before crouching. Each stores uint32 index and key count, float duration and blend time, then one seven-float XYZW and XYZ offset per key and bone. The weapon inherits its helper's offset.
-* `.grenade` uses ACT1 with five pairs in stage order. Select and idle use the original rate. Pull and throw play at 1.5× and the held loop at 2×. Each stage uses a 0.15 s blend. MOT1 banks retain the three original weapon groups and 98 movement clips.
+* `.grenade` uses ACT1 with five pairs in stage order. Select and idle use the original rate. Pull and throw play at 1.5× and the held loop at 2×. Each stage uses a 0.15 s blend. MOT1 banks retain the three original weapon groups and 98 movement clips. MOT2 banks retain four groups and 124 clips.
+* `.smg` and `.sniper` store eight and twelve ACT1 actions. With MOT3, the MP5 and TRG21 actions are relative to their own standing and crouched ready clips. The aim profiles are SubMachineGun and SniperRifle respectively. Install the movement files together to keep these references consistent.
 
-The source comparison checks four poses per M4A1, USP45 and Gurkha model, including the moving crouch. All body and weapon coordinates agree with the independent baked geometry within 0.0001 mesh units. The native sampler test exercises 1,296 directional selections, 90 jump trajectories, 180 action socket positions, climbing, aim, player isolation, weapon rigidity and fallback. The supplied preview data activate extra hair motion on Leona and Viper.
+The source comparison checks four poses per M4A1, USP45 and Gurkha model, including the moving crouch. All body and weapon coordinates agree with the independent baked geometry within 0.0001 mesh units. The native sampler test exercises 2,160 directional selections, 90 jump trajectories, 180 action socket positions, climbing, aim, player isolation, weapon rigidity and fallback. The supplied preview data activate extra hair motion on Leona and Viper.
