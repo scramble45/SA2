@@ -33,3 +33,9 @@ Before entering a match, `CQ_RoomList <code>` looks up a specific room. Its resp
 A lobby connection sends `SA2R4 <name>` then `CQ_ListRooms`. The server replies with `SA_ListRooms <count>` followed by one group per room. Each group contains room ID, public name, map ID, human count, bot count, red score, blue score, target and status (0 waiting, 1 playing, 2 results). A count of −1 indicates a locked master. The UI refreshes every eight seconds and allows a manual refresh.
 
 Selecting a public room sends `CQ_JoinRoom <id> <family>` on the game connection. The master looks up the active room by ID without creating a new one. Closed rooms return a failure. The named creation and private room flows still use the create/reserve reply before joining. `CQ_RoomList <name>` returns the named roster. No roster, code or direct public join is available on a locked server without the matching code.
+
+### Primary rifle selection
+
+A client choosing the AK47 sends `CQ_Primary AK47` after its greeting and before creating or joining a room. The server only accepts M4A1 or AK47 outside a room. M4A1 remains the default. Leaving clears the choice. Slot zero remains the primary slot.
+
+Snapshots with at least one AK47 include a trailing `AK <mask>` after the pawn rows. Bit zero refers to the first row. The bit stays set when that player switches to a sidearm or knife. For active AK47s the wire encodes the remaining draw and reload times as equivalent M4A1 times so older SA2R4 clients can animate them. New clients restore the AK47 durations before playing the animations. Damage, weapon timing and spread are determined on the server.

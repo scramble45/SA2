@@ -31,7 +31,7 @@ with ExitStack() as stack:
                 return row
         raise AssertionError(tag)
 
-    def join(room, name, target=address, goal=100, opening=b''):
+    def join(room, name, target=address, goal=100, opening=b'', primary=''):
         for _ in range(60):
             try:
                 sock = stack.enter_context(socket.create_connection(target, 2))
@@ -41,7 +41,8 @@ with ExitStack() as stack:
         else:
             raise RuntimeError('Server did not start')
         stream = stack.enter_context(sock.makefile('rb'))
-        sock.sendall(f'SA2R4 {name}\nCQ_CreateRoom {room} 1 -1\n'.encode())
+        option = f'CQ_Primary {primary}\n' if primary else ''
+        sock.sendall(f'SA2R4 {name}\n{option}CQ_CreateRoom {room} 1 -1\n'.encode())
         pid = expect(stream, b'W')[1]
         created = expect(stream, b'SA_CreateRoom')
         assert created[2:]==[b'0', b'1']
@@ -63,11 +64,13 @@ with ExitStack() as stack:
                 return line.split()
         raise AssertionError('snapshot timeout')
 
-    s1, a = join('test', 'Alice')
+    s1, a = join('test', 'Alice', primary='AK47')
     until(a, lambda line: b'AI-1' in line)
     s2, b = join('test', 'Bob')
     other, c = join('other', 'Claire')
     snap = until(a, lambda line: b'Bob' in line)
+    assert snap[-2:] == [b'AK', b'1']
+    assert until(b, lambda line: b'Alice' in line)[-2:] == [b'AK', b'1']
     assert b'AI-1' not in snap and b'Alice' in snap and b'Claire' not in snap
     assert b'Alice' not in until(c, lambda line: b'Claire' in line)
     observer = stack.enter_context(socket.create_connection(address, 2))
@@ -119,7 +122,7 @@ with ExitStack() as stack:
     s1.sendall(b'CQ_ReadyBattleSuccess ' + battle + b'\nI 1 0 0 0\n')
     assert expect(a, b'SA_ReadyBattleSuccess')[1] == b'0'
     snap = until(a, lambda line: b'Alice 1 ' in line)
-    assert snap[28] == b'1' and int(snap[21]) == 30
+    assert snap[28] == b'1' and int(snap[21]) == 30 and b'AK' not in snap
     s2.sendall(b'I 1 1 nan 0\n')
     until(a, lambda line: b'AI-1' in line and b'Bob' not in line)
     assert server.poll() is None

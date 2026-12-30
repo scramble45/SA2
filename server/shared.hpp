@@ -31,6 +31,9 @@ inline constexpr Tuning loadout[] = {
     {"M4A1", 30, 150, 71, 7600, interval, reloadTime, 1.161f, 2.522340f, 2.207064f, rifleSpread},
     {"USP45", 12, 36, 38, 5730, .108f, 2.472f, .778f, 1.768856f, 1.903441f, pistolSpread},
     {"Gurkha", 0, 0, 70, 120, 1.16384f, 0, .681f, 0, 0, knifeSpread}};
+// Multiplayer SA2Weapon_AK47 #134. Both reload clips transfer at 87.5%.
+inline constexpr Tuning ak47Tuning{
+    "AK47", 30, 150, 85, 7750, .12001f, 3.024f, 1.22f, 2.646f, 2.646f, {.1f, .2f, .327f, 2.1f, 3, 50}};
 constexpr int maxPlayers = 16, autoRespawnDelay = 10, quickRespawnDelay = 2;
 enum Key {
     Forward = 1,
@@ -100,6 +103,9 @@ constexpr float gravityZ = -1500, walkSpeed = 180;
 enum class Movement { Grounded, Falling, Climbing, Inactive };
 struct Pawn {
     int character = 0, weapon = M4A1;
+    bool ak47 = false;
+    const Tuning &item(int slot) const { return ak47 && slot == M4A1 ? ak47Tuning : loadout[slot]; }
+    const Tuning &item() const { return item(weapon); }
     float draw = 0;
     bool heavy = false, emptyReload = false;
     int id = 0, team = 0, hp = 100, armor = 100, ammo = 30, reserve = 150, kills = 0, deaths = 0,
@@ -121,7 +127,7 @@ struct WeaponSpread {
     float movement = 0, firing = 0;
     bool fired = false;
     void update(const Pawn &p, int keys, bool jumpingOrClimbing) {
-        const auto &s = loadout[p.weapon].spread;
+        const auto &s = p.item().spread;
         bool moving = p.vel.dot(p.vel) > 0 || (keys & (Forward | Back | Left | Right | Jump));
         float target = p.duck ? 0.f : moving && !(keys & Walk) ? s.moving : s.standard;
         if (jumpingOrClimbing || p.reload > 0)
@@ -134,7 +140,7 @@ struct WeaponSpread {
     // a nonzero nMaxPerturb, which enables the calculation but does not cap it.
     int width(const Pawn &p) const {
         float value = std::max(movement, firing) * (p.ground ? 1.f : 1.8f);
-        return loadout[p.weapon].spread.minimum + int(std::min(value * 40, 200.f));
+        return p.item().spread.minimum + int(std::min(value * 40, 200.f));
     }
 };
 inline std::ostream &operator<<(std::ostream &o, const Pawn &p) {

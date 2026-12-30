@@ -9,6 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
+    bool ak47 = false;
     int chats = 0;
     int requests = 0, mapID = 1, character = -1;
     std::deque<Input> queue;
@@ -152,6 +153,13 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 if (c.room.empty()) {
+                    if (tag == "CQ_Primary") {
+                        std::string rifle;
+                        if (!(in >> rifle) || in >> extra || (rifle != "AK47" && rifle != "M4A1"))
+                            return false;
+                        c.ak47 = rifle == "AK47";
+                        return true;
+                    }
                     if (tag == "CQ_ListRooms") {
                         if (in >> extra)
                             return false;
@@ -247,6 +255,7 @@ int main(int argc, char **argv) try {
                     if (m.roomID != number || m.mapID != c.mapID ||
                         !m.enter(c.id, c.name, c.output, c.character))
                         return false;
+                    m.players.at(c.id).ak47 = c.ak47;
                     reserved.erase(c.requested);
                     c.room = c.requested;
                     std::cout << "Joined player " << c.id << " (" << m.players.size() << " in match)"
@@ -281,6 +290,7 @@ int main(int argc, char **argv) try {
                     room.depart(c.id);
                     if (room.players.empty())
                         rooms.erase(c.room);
+                    c.ak47 = false;
                     c.requested.clear();
                     c.room.clear();
                     c.resetInput();

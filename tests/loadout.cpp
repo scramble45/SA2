@@ -150,9 +150,40 @@ static void testCadence(const World &w, const Navigation &nav) {
     assert(p.ammo == 11);
 }
 
+static void testAK(const World &w, const Navigation &nav) {
+    Match match(w, nav, 100, 0);
+    assert(match.join(1, "AK") && match.join(2, "M4"));
+    auto &p = match.players.at(1);
+    p.ak47 = true;
+    match.spawn(p);
+    assert(p.item().damage == 85 && p.item().reach == 7750 && p.reserve == 150);
+    assert(match.players.at(2).item().damage == 71);
+    p.action.keys = Fire;
+    for (int tick = 0; tick < 210; ++tick) {
+        match.attack(p);
+        assert(p.shots == 1 + int(tick * dt / .12001f));
+    }
+    assert(!p.ammo);
+    while (!p.reload && p.cool > 0)
+        match.attack(p);
+    assert(p.reload == 3.024f && p.emptyReload);
+    assert(match.snapshot().find(" AK 1\n") != std::string::npos);
+    p.action.keys = 0;
+    for (int tick = 0; tick < 158; tick++)
+        match.attack(p);
+    assert(!p.ammo);
+    match.attack(p);
+    assert(p.ammo == 30 && p.reserve == 120 && p.reload > 0);
+    match.select(p, USP45);
+    assert(p.item().damage == 38);
+    match.select(p, M4A1);
+    assert(p.draw == 1.22f && p.reserve == 120);
+}
+
 int main() {
     World w("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
+    testAK(w, nav);
     testDamage(w, nav);
     testSpread(w, nav);
     testCadence(w, nav);

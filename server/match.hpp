@@ -136,8 +136,8 @@ struct Match {
         p.weapon = M4A1;
         p.resetWeapon();
         for (int i = 0; i < 3; i++) {
-            p.magazines[i] = loadout[i].capacity;
-            p.spares[i] = loadout[i].reserve;
+            p.magazines[i] = p.item(i).capacity;
+            p.spares[i] = p.item(i).reserve;
         }
         p.ammo = p.magazines[M4A1];
         p.reserve = p.spares[M4A1];
@@ -277,7 +277,7 @@ struct Match {
         };
         float x = random(-n, n), y;
         if (n > 25) {
-            float limit = loadout[p.weapon].spread.verticalLimit;
+            float limit = p.item().spread.verticalLimit;
             if (std::abs(p.verticalSpread) > limit) {
                 p.spreadSign *= -1;
                 p.verticalSpread = std::copysign(limit, p.verticalSpread);
@@ -296,7 +296,7 @@ struct Match {
     void fire(Fighter &p) {
         p.ammo--;
         p.shots++;
-        p.cool += loadout[p.weapon].interval;
+        p.cool += p.item().interval;
         p.shield = 0;
         p.spread.fired = true;
         hit(p, shotDirection(p));
@@ -336,7 +336,7 @@ struct Match {
     };
     Impact traceShot(const Fighter &p, Vec dir) {
         Vec o = p.eye();
-        Impact best{nullptr, world.trace(o, dir, loadout[p.weapon].reach), 0};
+        Impact best{nullptr, world.trace(o, dir, p.item().reach), 0};
         for (auto &[id, t] : players) {
             if (!t.active || id == p.id || !t.hp)
                 continue;
@@ -362,7 +362,7 @@ struct Match {
             return false;
         auto &t = *impact.target;
         float weight = impact.weight;
-        float base = p.heavy ? 250 : loadout[p.weapon].damage;
+        float base = p.heavy ? 250 : p.item().damage;
         float roll = .8f + std::uniform_real_distribution<float>(0, .4f)(rng);
         int damage = int(base * (roll * weight));
         // SA2Pawn.AdjustDamage caps the roll at 100, even if the last
@@ -397,11 +397,11 @@ struct Match {
         p.ammo = p.magazines[slot];
         p.reserve = p.spares[slot];
         p.resetWeapon();
-        p.draw = loadout[slot].swap;
+        p.draw = p.item(slot).swap;
         if (!p.ammo && p.reserve) {
             p.draw = 0;
             p.emptyReload = true;
-            p.reload = loadout[slot].reload;
+            p.reload = p.item(slot).reload;
         }
     }
     void attack(Fighter &p) {
@@ -416,7 +416,7 @@ struct Match {
             if (p.draw > 0)
                 return;
         }
-        auto &item = loadout[p.weapon];
+        auto &item = p.item();
         // Carry only the fractional overshoot of a running timer into the
         // next automatic shot. An idle weapon starts a full interval.
         p.cool = p.cool > 0 ? p.cool - dt : 0;
@@ -526,8 +526,22 @@ struct Match {
         std::ostringstream out;
         out << std::fixed << std::setprecision(4) << "S " << ticks << ' ' << scores[0] << ' '
             << scores[1] << ' ' << limit << ' ' << intermission << ' ' << players.size();
-        for (auto &[id, p] : players)
-            out << ' ' << static_cast<const Pawn &>(p);
+        unsigned rifles = 0, index = 0;
+        for (auto &[id, p] : players) {
+            if (p.ak47)
+                rifles |= 1u << index;
+            ++index;
+            if (p.ak47 && p.weapon == M4A1) {
+                // Older clients validate timers against M4A1 limits.
+                Pawn wire = p;
+                wire.draw *= loadout[M4A1].swap / ak47Tuning.swap;
+                wire.reload *= reloadTime / ak47Tuning.reload;
+                out << ' ' << wire;
+            } else
+                out << ' ' << static_cast<const Pawn &>(p);
+        }
+        if (rifles)
+            out << " AK " << rifles;
         return out.str() + "\n";
     }
 };
