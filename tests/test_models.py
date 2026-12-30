@@ -25,20 +25,38 @@ def batches(name):
             yield vertices
 
 
+def stream(name, rows, count):
+    frames = np.memmap(OUT / (name + '.frames'), mode='r', dtype='<f4')
+    return frames.reshape(rows, count, 3)
+
+
+def radii(vertices):
+    return np.linalg.norm(vertices[:, :3] - vertices[0, :3], axis=1)
+
+
 @unittest.skipUnless((OUT / 'arms.bin').exists(), 'Build with python3 tools/models.py first')
 class ModelTests(unittest.TestCase):
-    def test_walk_topology_and_attachment(self):
-        base = list(batches('soldier'))
-        self.assertEqual(sum(map(len, base)), 26353*3)
-        self.assertEqual(len(base), 9)
-        for stride in ('soldier-left', 'soldier-right'):
-            moving = list(batches(stride))
-            self.assertEqual(len(moving), len(base))
-            for a, b in zip(base, moving):
-                np.testing.assert_array_equal(a[:, 6:], b[:, 6:])
-            for a, b in zip(base[-4:], moving[-4:]):
-                np.testing.assert_array_equal(a, b)
-            self.assertGreater(np.max(np.abs(base[2][:, 0] - moving[2][:, 0])), 5)
+    def test_soldier_frames(self):
+        gun = np.concatenate(list(batches('rifle')))
+        for name, count, groups in [('soldier', 79059, 9), ('red-soldier', 78984, 11)]:
+            base = list(batches(name))
+            self.assertEqual(sum(map(len, base)), count)
+            self.assertEqual(len(base), groups)
+            self.assertAlmostEqual(max(b[:, 2].max() for b in base), 171.15, delta=.02)
+            walk = stream(name, 20, count)
+            crouch = stream(name + '-crouch', 31, count)
+            death = stream(name + '-death', 10, count)
+            for clip in (walk, crouch, death):
+                self.assertTrue(np.isfinite(clip).all())
+                # The final four batches must move rigidly with the hand socket.
+                for row in (0, len(clip)//2, -1):
+                    weapon = clip[row, -len(gun):]
+                    np.testing.assert_allclose(radii(gun), radii(weapon), atol=.0001)
+            self.assertGreater(np.max(np.abs(walk[5, :, 0] - walk[15, :, 0])), 40)
+            self.assertAlmostEqual(walk[5, :, 0].max(), 99.91, delta=.02)
+            self.assertAlmostEqual(crouch[0, :, 2].max(), 131.13, delta=.02)
+            self.assertGreater(crouch[1:, :, 2].max(), 135)
+            self.assertLess(death[-1, :-len(gun), 2].max(), 50)
 
     def test_motion_alignment(self):
         gun = list(batches('rifle'))
@@ -52,14 +70,16 @@ class ModelTests(unittest.TestCase):
             for start, count in ((0, 241), (241, 11), (252, 110)):
                 np.testing.assert_allclose(values[start:start+count, 0],
                                            np.arange(count)/30., atol=1.e-6)
-        arms = np.concatenate(list(batches('arms')))
-        self.assertEqual(len(arms), 22212)
-        frames = np.memmap(OUT / 'arms.frames', mode='r', dtype='<f4').reshape(-1, len(arms), 3)
-        self.assertEqual(len(frames), 362)
-        self.assertTrue(np.isfinite(frames).all())
-        np.testing.assert_array_equal(arms[:, :3], frames[0])
-        np.testing.assert_allclose(frames[-1], frames[0], atol=.001)
-        self.assertGreater(np.max(np.abs(frames[280] - frames[0])), 20)
+
+    def test_arm_frames(self):
+        for name, count in [('arms', 22212), ('red-arms', 20694)]:
+            arms = np.concatenate(list(batches(name)))
+            self.assertEqual(len(arms), count)
+            frames = stream(name, 362, count)
+            self.assertTrue(np.isfinite(frames).all())
+            np.testing.assert_array_equal(arms[:, :3], frames[0])
+            np.testing.assert_allclose(frames[-1], frames[0], atol=.001)
+            self.assertGreater(np.max(np.abs(frames[280] - frames[0])), 20)
 
 
 if __name__ == '__main__':

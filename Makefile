@@ -30,6 +30,7 @@ data:
 check: native
 	python3 tools/server_contract.py
 	python3 tests/test_lighting.py
+	python3 tests/placements.py
 	$(CXX) $(FLAGS) tests/lobby.cpp -o build/test-lobby
 	build/test-lobby
 	$(CXX) $(FLAGS) tests/routes.cpp -o build/routes

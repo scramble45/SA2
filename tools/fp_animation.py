@@ -1,4 +1,4 @@
-"""Read raw UE3 AnimSequence tracks for the matching M4A1 and arm skeletons."""
+"""Read raw UE3 AnimSequence tracks for the supplied M4A1 and character skeletons."""
 
 from struct import unpack_from
 import numpy as np
@@ -24,13 +24,17 @@ def raw_tracks(pkg, index, sequence, bones):
     pos += 4
     tags = pkg.properties(entry.outer)[0]['TrackBoneNames']
     names = [pkg.names[k].replace(' ', '-') for k in np.frombuffer(tags, '<u4', offset=4)[::2]]
-    if len(names) != n or names != [name.decode() for name in bones['f0'][:n]]:
-        raise ValueError(f'Unmatched bone order in {sequence}')
+    # The third-person animation set has the same bones as both character
+    # meshes, in a different order. Match tracks to bones before composing.
+    lookup = {name.decode(): i for i, name in enumerate(bones['f0'][:n])}
+    if len(names) != n or len(lookup) != n or set(lookup) != set(names):
+        raise ValueError(f'Unmatched bone names in {sequence}')
     frames = props['NumFrames']
     if not 1 <= frames <= 256:
         raise ValueError(f'Unexpected frame count in {sequence}')
     keys = np.empty((frames, n, 7))
-    for bone in range(n):
+    for name in names:
+        bone = lookup[name]
         for offset, components in [(0, 3), (3, 4)]:
             size, count = unpack_from('<II', pkg.data, pos)
             pos += 8
@@ -39,6 +43,10 @@ def raw_tracks(pkg, index, sequence, bones):
             values = np.frombuffer(pkg.data, '<f4', count*components, pos)
             keys[:, bone, offset:offset+components] = values.reshape(count, components)
             pos += size*count
+    # UE3 archive root rotations use the opposite convention to child keys.
+    # Identity roots are common here, but the death animation rotates the root.
+    if np.max(np.abs(keys[:, 0, 3:6])) > 1e-12:
+        keys[:, 0, 3:6] *= -1
     rotations, locations = world(bones['f3'][:n], keys[:, :, :3], keys[:, :, 3:])
     return props['SequenceLength'], rotations, locations
 

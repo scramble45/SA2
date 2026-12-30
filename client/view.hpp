@@ -34,7 +34,7 @@ struct Batch {
     std::vector<Vertex> vertices;
 };
 using Model = std::vector<Batch>;
-inline Model load(const std::string &name, bool pose = false) {
+inline Model load(const std::string &name) {
     std::ifstream in("assets/" + name + ".bin", std::ios::binary);
     Model model;
     uint32_t head[3];
@@ -44,13 +44,9 @@ inline Model load(const std::string &name, bool pose = false) {
         if (n > 3000000 || n % 3 || !w || !h || w > 4096 || h > 4096)
             throw std::runtime_error("Invalid model " + name);
         Batch b;
-        if (pose)
-            in.seekg(w * h * 3, std::ios::cur);
-        else {
-            std::vector<unsigned char> pixel(w * h * 3);
-            readBytes(in, pixel.data(), pixel.size());
-            b.tex = texture(w, h, GL_RGB, pixel.data());
-        }
+        std::vector<unsigned char> pixel(w * h * 3);
+        readBytes(in, pixel.data(), pixel.size());
+        b.tex = texture(w, h, GL_RGB, pixel.data());
         b.vertices.resize(n);
         readBytes(in, b.vertices.data(), n * 32);
         model.emplace_back(std::move(b));
@@ -99,29 +95,135 @@ struct Track {
                 {lerp(x.x, y.x), lerp(x.y, y.y), lerp(x.z, y.z)}};
     }
 };
-struct View {
-    Model gun = load("rifle"), arms = load("arms"), soldier = load("soldier"),
-          left = load("soldier-left", true), right = load("soldier-right", true);
-    Track motion{"motion"}, magazine{"magazine"};
-    std::vector<Vec> hands;
-    size_t count = 0;
-    GLuint mapList = 0;
-    View() {
-        for (auto &b : arms)
-            count += b.vertices.size();
-        hands.resize(count * motion.samples.size());
-        std::ifstream in("assets/arms.frames", std::ios::binary);
-        readBytes(in, hands.data(), hands.size() * sizeof(Vec));
+struct Warehouse {
+    using Select = void(APIENTRY *)(GLenum);
+    Select active = (Select)SDL_GL_GetProcAddress("glActiveTexture");
+    Select client = (Select)SDL_GL_GetProcAddress("glClientActiveTexture");
+    GLuint layers = 0, atlas = 0;
+    Warehouse() {
+        if (!active || !client)
+            throw std::runtime_error("OpenGL multitexture is required");
         glEnableClientState(GL_VERTEX_ARRAY);
         glEnableClientState(GL_NORMAL_ARRAY);
         glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-        auto map = load("warehouse");
-        mapList = glGenLists(1);
-        glNewList(mapList, GL_COMPILE);
-        for (auto &b : map)
-            drawBatch(b);
-        glEndList();
+        std::vector<unsigned char> pixels(4096 * 4096 * 3);
+        std::ifstream lighting("assets/light.rgb", std::ios::binary);
+        readBytes(lighting, pixels.data(), pixels.size());
+        atlas = texture(4096, 4096, GL_RGB, pixels.data());
+        std::ifstream in("assets/warehouse.bin", std::ios::binary);
+        char magic[4];
+        readBytes(in, magic, 4);
+        if (std::string(magic, 4) != "WH02")
+            throw std::runtime_error("Rebuild Warehouse map");
+        layers = glGenLists(4);
+        int layer = -1;
+        while (in.peek() != EOF) {
+            uint32_t header[4];
+            readBytes(in, header, sizeof header);
+            auto [pass, n, w, h] = header;
+            if (pass > 3 || n > 2000000 || !w || !h || w > 4096 || h > 4096)
+                throw std::runtime_error("Invalid Warehouse batch");
+            // Texture creation must happen outside display list recording.
+            pixels.resize(size_t(w) * h * 4);
+            readBytes(in, pixels.data(), pixels.size());
+            GLuint id = texture(w, h, GL_RGBA, pixels.data());
+            std::vector<float> v(size_t(n) * 10);
+            readBytes(in, v.data(), v.size() * 4);
+            parts[pass].push_back({id, std::move(v)});
+        }
+        for (auto &batches : parts) {
+            layer++;
+            client(GL_TEXTURE1);
+            if (layer == 1 || layer == 2)
+                glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+            else
+                glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+            client(GL_TEXTURE0);
+            glNewList(layers + layer, GL_COMPILE);
+            for (auto &batch : batches) {
+                float *v = batch.v.data();
+                glBindTexture(GL_TEXTURE_2D, batch.id);
+                glVertexPointer(3, GL_FLOAT, 40, v);
+                glNormalPointer(GL_FLOAT, 40, v + 3);
+                glTexCoordPointer(2, GL_FLOAT, 40, v + 6);
+                if (layer == 1 || layer == 2) {
+                    client(GL_TEXTURE1);
+                    glTexCoordPointer(2, GL_FLOAT, 40, v + 8);
+                    client(GL_TEXTURE0);
+                }
+                glDrawArrays(GL_TRIANGLES, 0, batch.v.size() / 10);
+            }
+            glEndList();
+            batches.clear();
+        }
     }
+    struct Part {
+        GLuint id;
+        std::vector<float> v;
+    };
+    std::array<std::vector<Part>, 4> parts;
+    void draw() {
+        glDisable(GL_LIGHTING);
+        glDisable(GL_FOG);
+        glColor4f(1, 1, 1, 1);
+        glDepthMask(GL_FALSE);
+        glCallList(layers);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_FOG);
+        active(GL_TEXTURE1);
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, atlas);
+        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
+        glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_MODULATE);
+        glTexEnvi(GL_TEXTURE_ENV, GL_RGB_SCALE, 2);
+        active(GL_TEXTURE0);
+        glCallList(layers + 1);
+        glEnable(GL_ALPHA_TEST);
+        glAlphaFunc(GL_GREATER, .45f);
+        glCallList(layers + 2);
+        glDisable(GL_ALPHA_TEST);
+        active(GL_TEXTURE1);
+        glDisable(GL_TEXTURE_2D);
+        active(GL_TEXTURE0);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        glColor4f(.70f, .80f, 1, .045f);
+        glDepthMask(GL_FALSE);
+        glCallList(layers + 3);
+        glDepthMask(GL_TRUE);
+        glColor4f(1, 1, 1, 1);
+        glDisable(GL_BLEND);
+        glEnable(GL_LIGHTING);
+    }
+};
+struct TeamModels {
+    Model arms, soldier;
+    std::vector<Vec> hands, walk, crouch, fall;
+    size_t count = 0, bodyCount = 0;
+    explicit TeamModels(const std::string &prefix)
+        : arms(load(prefix + "arms")), soldier(load(prefix + "soldier")) {
+        for (auto &b : arms)
+            count += b.vertices.size();
+        for (auto &b : soldier)
+            bodyCount += b.vertices.size();
+        auto frames = [&](std::vector<Vec> &out, const std::string &clip, size_t total) {
+            std::ifstream in("assets/" + prefix + clip + ".frames", std::ios::binary);
+            out.resize(total);
+            readBytes(in, out.data(), total * sizeof(Vec));
+            if (in.peek() != EOF)
+                throw std::runtime_error("Mismatched animation " + clip);
+        };
+        frames(hands, "arms", count * 362);
+        frames(walk, "soldier", bodyCount * 20);
+        frames(crouch, "soldier-crouch", bodyCount * 31);
+        frames(fall, "soldier-death", bodyCount * 10);
+    }
+};
+struct View {
+    Warehouse warehouse;
+    Model gun = load("rifle");
+    Track motion{"motion"}, magazine{"magazine"};
+    TeamModels teams[2] = {TeamModels("red-"), TeamModels("")};
     static void lens(float fov, float aspect, float nearPlane) {
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
@@ -147,12 +249,13 @@ struct View {
         glDisable(GL_BLEND);
         glEnable(GL_LIGHTING);
         glEnable(GL_LIGHT0);
-        GLfloat white[] = {1, 1, 1, 1}, dir[] = {-.45f, .32f, 1, 0}, fog[] = {.64, .71, .79, 1};
+        GLfloat white[] = {1, 1, 1, 1}, dir[] = {-.446f, .568f, .692f, 0},
+                fog[] = {.631f, .678f, .78f, 1};
         glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, white);
         glEnable(GL_FOG);
         glFogi(GL_FOG_MODE, GL_LINEAR);
-        glFogf(GL_FOG_START, 800);
-        glFogf(GL_FOG_END, 7200);
+        glFogf(GL_FOG_START, 2000);
+        glFogf(GL_FOG_END, 8667);
         glFogfv(GL_FOG_COLOR, fog);
         lens(aim ? 61 : 90, aspect, 2);
         glRotatef((p.pitch + kick) * 180 / pi, 0, 1, 0);
@@ -160,29 +263,41 @@ struct View {
         Vec eye = p.eye();
         glTranslatef(-eye.x, -eye.y, -eye.z);
         glLightfv(GL_LIGHT0, GL_POSITION, dir);
-        light(.78f, .66f, 1, .99f, .97f);
-        glCallList(mapList);
+        warehouse.draw();
     }
     void actor(const Pawn &p, float time) {
         glPushMatrix();
         glTranslatef(p.pos.x, p.pos.y, p.pos.z);
         glRotatef(p.yaw * 180 / pi, 0, 0, 1);
-        float scale = p.height() / 178.f;
-        glScalef(.72f, .72f, scale);
-        light(.97f, .70f, p.team ? .80f : 1, p.team ? .95f : .72f, p.team ? 1 : .64f);
-        float walk = std::sin(time * 13) * std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 240);
+        // The pawn origin is 64 above the floor. Its mesh component translates -66.
+        glTranslatef(0, 0, -2);
+        glScalef(.7f, .7f, .7f);
+        auto &model = teams[p.team];
+        auto &soldier = model.soldier;
+        light(.92f, .73f);
+        bool moving = std::hypot(p.vel.x, p.vel.y) > 5;
+        const auto &clip = !p.hp ? model.fall : p.duck ? model.crouch : model.walk;
+        float frame = 0;
+        if (!p.hp)
+            frame = std::clamp((10.f - p.dead) * 6, 0.f, 9.f);
+        else if (moving)
+            frame = p.duck ? 1 + std::fmod(time * 30, 29.f) : std::fmod(time * 30, 19.f);
+        size_t a = size_t(frame) * model.bodyCount;
+        size_t b = std::min(a + model.bodyCount, clip.size() - model.bodyCount);
+        float k = frame - int(frame);
+        // The rifle occupies the last four batches and is released in D_Head_B.
+        size_t batches = soldier.size() - (p.hp ? 0 : 4);
         std::vector<Vertex> temp;
-        for (size_t i = 0; i < soldier.size(); i++) {
-            auto &b = soldier[i];
-            if (i >= soldier.size() - 4 || std::abs(walk) < .05f) {
-                drawBatch(b);
+        for (size_t i = 0; i < batches; i++) {
+            auto &part = soldier[i];
+            if (p.hp && !moving && !p.duck) {
+                drawBatch(part);
                 continue;
             }
-            auto &pose = (walk > 0 ? right : left)[i].vertices;
-            temp = b.vertices;
-            for (size_t j = 0; j < temp.size(); j++)
-                temp[j].pos = temp[j].pos + (pose[j].pos - temp[j].pos) * std::abs(walk);
-            drawBatch(b, temp.data());
+            temp = part.vertices;
+            for (auto &vertex : temp)
+                vertex.pos = clip[a++] * (1 - k) + clip[b++] * k;
+            drawBatch(part, temp.data());
         }
         glPopMatrix();
     }
@@ -195,10 +310,10 @@ struct View {
         GLfloat direction[] = {-.4f, -.54f, 1, 0};
         glLightfv(GL_LIGHT0, GL_POSITION, direction);
         light(.91f, .75f);
-        auto &clip = motion.clips[p.reload > 0 ? "reload" : shotAge < .23 ? "fire" : "idle"];
-        float t = p.reload > 0    ? 1 - p.reload / reloadTime
-                  : shotAge < .23 ? shotAge / .23f
-                                  : std::fmod(time, 8.f) / 8;
+        auto &clip = motion.clips[p.reload > 0 ? "reload" : shotAge < interval ? "fire" : "idle"];
+        float t = p.reload > 0         ? 1 - p.reload / reloadTime
+                  : shotAge < interval ? shotAge / interval
+                                       : std::fmod(time, 8.f) / 8;
         float frame = std::clamp(t, 0.f, 1.f) * (clip.size() - 1);
         int a = clip[int(frame)], b = clip[std::min(clip.size() - 1, size_t(frame) + 1)];
         float k = frame - int(frame);
@@ -206,8 +321,11 @@ struct View {
         glTranslatef(0, (aim ? -5.f : 0.f) + sway * .35f * std::cos(time * 8),
                      (aim ? 3.f : 0.f) + sway * .36f * std::sin(time * 16));
         motion.at(a, b, k).apply();
+        auto &team = teams[p.team];
+        auto &hands = team.hands;
+        size_t count = team.count;
         size_t j = 0;
-        for (auto &batch : arms) {
+        for (auto &batch : team.arms) {
             for (auto &v : batch.vertices) {
                 v.pos = hands[count * a + j] * (1 - k) + hands[count * b + j] * k;
                 j++;

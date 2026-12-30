@@ -101,6 +101,7 @@ struct Game {
                 return false;
             kill = killer + (head ? "   HEADSHOT   " : "   M4A1   ") + victim;
             killTime = clock;
+            std::cout << kill << std::endl;
             return true;
         }
         int n;
@@ -140,6 +141,8 @@ struct Game {
         bool spawn = started < 0 || (!self.hp && state[id].hp) || (tick < 4 && self.seq > 60);
         self = state[id];
         if (spawn) {
+            if (started >= 0)
+                std::cout << "Spawned " << self.name << " at " << self.pos << std::endl;
             yaw = self.yaw;
             pitch = self.pitch;
             pending.clear();
@@ -185,7 +188,7 @@ struct Game {
         float age = clock - shot;
         view.scene(self, ratio, std::max(0.f, .12f - age) * .12f, aim);
         for (auto &[pid, p] : pawns)
-            if (pid != id && p.hp) {
+            if (pid != id && (p.hp || p.dead >= 8.5f)) {
                 auto &xyz = shown[pid];
                 auto diff = p.pos - xyz;
                 xyz = diff.len() > 90 ? p.pos : xyz + diff * std::min(1.f, delta * 21);

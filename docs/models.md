@@ -11,9 +11,9 @@ python3 tools/models.py
 python3 tests/test_models.py
 ```
 
-The builder checks for `work/second/SuddenAttack2Assets.zip` first and falls back to the outer ZIP. That fallback uses about 1.1 GB of transient disk space. The generated model and animation files occupy about 180 MB under `build/assets/`. The `--archive`, `--animation` and `--out` options override the two source paths and output directory. On Windows, use a Python interpreter with the same dependencies.
+The builder checks for `work/second/SuddenAttack2Assets.zip` first and falls back to the outer ZIP. That fallback uses about 1.1 GB of transient disk space. The generated model and animation files occupy about 371 MB under `build/assets/`. Use `--archive` for an alternative ZIP, `--content` to point at another extracted `SA-RE` directory, `--animation` for an M4A1 first-person package override and `--out` for the output directory. On Windows, use a Python interpreter with the same dependencies.
 
-A local check rebuilt all eight outputs using each ZIP source and compared them byte for byte. The generated-model tests check batch widths, normals, walk topology, weapon attachment and first-person sample alignment. A separate software render verified the clothed soldier and sampled idle, recoil and magazine motion. These checks do not establish network or original game compatibility.
+A local check rebuilt all 15 outputs using each ZIP source and compared them byte for byte. The generated-model tests check batch widths, normals, walk topology, weapon attachment and first-person sample alignment. A separate software render verified both teams’ soldiers and sampled walking, crouching, falling, idle, recoil and magazine motion. These checks do not establish network or original game compatibility.
 
 ## Geometry
 
@@ -27,17 +27,33 @@ The converter reads PSK points, wedges, triangles, materials, skeleton and skin 
 | --- | ---: | ---: | --- | --- |
 | `rifle.bin` | 10,262 | 4 | −26.98, −2.88, −11.75 | 49.46, 3.34, 12.68 |
 | `arms.bin` | 7,404 | 2 | −46.04, −27.91, −22.97 | 23.34, 19.75, 7.32 |
-| `soldier.bin` | 26,353 | 9 | −26.83, −27.55, −0.20 | 84.46, 35.30, 178.17 |
-| `soldier-left.bin` | 26,353 | 9 | −34.71, −26.71, −0.20 | 84.46, 35.30, 178.17 |
-| `soldier-right.bin` | 26,353 | 9 | −34.63, −27.14, −0.20 | 84.46, 35.30, 178.17 |
+| `red-arms.bin` | 6,898 | 2 | −44.37, −26.99, −22.93 | 23.31, 19.56, 7.37 |
+| `soldier.bin` | 26,353 | 9 | −24.60, −23.52, 0.73 | 89.52, 34.22, 171.14 |
+| `red-soldier.bin` | 26,328 | 11 | −25.71, −22.15, 1.16 | 89.52, 33.65, 171.15 |
 
-The rifle consists of the M4A1 upper, barrel, stock and magazine meshes at LOD0 in that order. Its approximate muzzle is `(49.46, 0, 5.66)`. The soldiers include the rifle translated by `(35, 8, 146)`, putting the muzzle at `(84.46, 8, 151.66)`.
+## Third-person poses
 
-All three soldier poses use `PC_TP_Male_Blue01`, the helmet from its `_Hair` mesh and the `_Bag` mesh. The poses are constructed here. Two-link inverse kinematics place wrists on the rifle and feet in staggered or walking positions. Bone indices for the left upper arm, forearm and hand are 8, 12 and 16. The right equivalents are 33, 37 and 41. The left leg starts at 67 and right at 60. Blend poses with matching vertex indices for short strides. The two contact poses approximate motion and can cause foot sliding. The renderer receives diffuse RGB and geometric normals. Opaque batches omit translucent eyelash and lens surfaces.
+The unprefixed model uses `PC_TP_Male_Blue01` and the `red-` files use `PC_TP_Male_Red01`. Each includes its own `_Hair` and `_Bag` geometry. The converter maps all 81 animation tracks to matching bone names because each skeleton stores a different order. The renderer receives geometric normals and diffuse RGB. The converter skips the Blue01 eyelash and lens surfaces and renders Red01 hair cards as opaque.
+
+The pose data come from raw tracks in `Anim_PC_Third_Male.upk`. `Anim_PC_TP_AR` (export 3064) supplies standing, walking and crouching. `Anim_PC_TP_Death` (export 3069) supplies one fall. The builder uses the source track order for time, matches the animation tracks to each mesh by name and evaluates parent transforms before skinning each vertex. The rotating root in the fall uses the opposite quaternion convention from the child tracks. This interpretation was checked against the resulting foot, head and torso positions.
+
+Each headerless `.frames` stream contains little-endian float32 XYZ triplets in the corresponding `.bin` vertex order, including all four rifle batches. Blue uses 79,059 vertices or 948,708 bytes per frame. Red uses 78,984 vertices or 947,808 bytes. Prepend `red-` to the filenames below for Red01. Frame indices start at zero.
+
+| Output | Source sequence | Export | Output rows | Sampling |
+| --- | --- | ---: | --- | --- |
+| `soldier.bin` | `W_Ready_AR` | 2036 | static | First frame |
+| `soldier.frames` | `M_AR_Walk_F` | 2057 | 0–19 | 30 Hz, 0.6333 s from first to last |
+| `soldier-crouch.frames` | `W_Sit_Ready_AR` | 2037 | 0 | First frame |
+| `soldier-crouch.frames` | `M_AR_Sit_F` | 2002 | 1–30 | 30 Hz, 0.9667 s from first to last |
+| `soldier-death.frames` | `D_Head_B` | 2194 | 0–9 | Every fifth source frame, 1.50 s total |
+
+The widest forward strides occur at frames 5 and 15. Loop the walk and crouch movement samples without including the static pose. The fall includes the original forward displacement. Hide the rifle during the fall if the character releases it. These exports preserve source poses before runtime animation blending, aim offsets, collision response or actor scaling. They do not establish which clips the original game selected in a given match.
+
+The rifle consists of the M4A1 upper, barrel, stock and magazine meshes at LOD0 in that order. They occupy the last four batches of each soldier model. When blending poses, include these batches so the rifle follows the hands. Both third-person character UPKs specify the `WeaponPoint` socket on `W_Helper`, with relative location `(0, 0.8279117, 0)` and rotation `(−1200, 0, 0)` in UE3 rotator units. The converter applies this socket to the animated bone. An estimated barrel tip at `(49.46, 0, 5.66)` in rifle space maps to approximately `(89.45, 13.40, 142.44)` in the ready pose and `(99.90, 14.46, 138.73)` at both walk samples. All coordinates are local to the unscaled model.
 
 ## First-person animation
 
-`tools/fp_animation.py` reads raw translation and XYZW rotation tracks from `Anim_PC_FP_M4A1.upk` in revision 100701. The parser checks the export names and bone order against the supplied PSK rigs. It evaluates each bone in its parent frame and skins the 89-bone `PC_FP_Male_Blue01` arms into rifle coordinates. The source animation set references the male Red01 preview rig. The Blue01 arm rig has the matching track order. Indices 10 and 46 are the left and right hands.
+`tools/fp_animation.py` reads raw translation and XYZW rotation tracks from `Anim_PC_FP_M4A1.upk` in revision 100701. The parser checks export and bone names against the supplied PSK rigs. It evaluates each bone in its parent frame and skins both 89-bone rigs, `PC_FP_Male_Blue01` and `PC_FP_Male_Red01`, into rifle coordinates. The source animation set references the Red01 preview rig. The builder verifies that both teams have identical weapon and magazine transforms. Indices 10 and 46 are the left and right hands.
 
 | Action | UE3 sequence | Rifle and arm exports | Zero-based rows | Duration |
 | --- | --- | --- | --- | ---: |
@@ -49,7 +65,12 @@ Both `motion.txt` and `magazine.txt` have 362 space-separated rows in `action se
 
 * Apply the motion transform to the rifle and both arms. The first idle sample places the rifle at approximately `(26.778, 7.763, −13.229)` with angles `(0.388, −0.473, −0.023)`. The position accounts for the small offset of Bone001 in the bind pose.
 * Apply the corresponding magazine transform to the rifle's fourth batch before the rifle transform. It represents `B_Magazine` relative to the rifle. Interpolate rotations using the shortest arc to avoid angle wrapping.
-* `arms.frames` stores 362 frames of 22,212 XYZ float32 triplets, little-endian, headerless, in the batch order of `arms.bin`. The first frame exactly matches the static positions. Each frame takes 266,544 bytes and the file is 96,488,928 bytes. Preserve UVs and update normals from triangles if needed. Use the same interpolated time for all three motion files. To fit a shorter gameplay reload, scale the playback time across the full source duration.
+* Read each headerless frame as little-endian XYZ float32 triplets in the same batch order as its team's arm model. The first frame exactly matches the static positions. Preserve UVs and update normals from triangles if needed. Use the same interpolated time for the rifle, magazine and hands. To fit a shorter gameplay reload, scale playback time across the full source duration.
+
+| Stream | Model | Frames | Vertices per frame | Bytes per frame | Total bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `arms.frames` | `arms.bin` | 362 | 22,212 | 266,544 | 96,488,928 |
+| `red-arms.frames` | `red-arms.bin` | 362 | 20,694 | 248,328 | 89,894,736 |
 
 ## Source identity
 
@@ -59,3 +80,6 @@ The [outer archive evidence](archives.md) identifies the supplied containers. Th
 | --- | --- |
 | `SuddenAttack2Assets.zip` | `ec0ead555b493cd1581d3d0d5687793dfbed01304c9cea102535ca791b5cfbae` |
 | `Anim_PC_FP_M4A1.upk` | `975e685d7df72d75213df253427f8c6cf2a0bf008634b68648bb947fc24e96e6` |
+| `Anim_PC_Third_Male.upk` | `82341eaab6baf3fef13cd6da0b0c5c6e780db7d094fc6aa9154c0223a7020a62` |
+| `PC_TP_Male_Blue01.upk` | `be6341e026aa0c09eea82f05e88dbe47b34d4d0308874761555e8d45f9978c88` |
+| `PC_TP_Male_Red01.upk` | `c7b86d50032cfc6e2d433daf8ef6174ded79e4ea98e930f9e3c719bc0791c3c6` |
