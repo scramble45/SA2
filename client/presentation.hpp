@@ -160,7 +160,6 @@ struct ObjectiveAudio {
     }
 };
 
-// SA2FirstPersonCameraWork.SA1AdjustFOV, with SA2WeapSniper timings.
 struct PrecisionAim {
     bool active = false;
     float amount = 0;
@@ -173,6 +172,22 @@ struct PrecisionAim {
     float world(float base) const { return base + (38.f - base) * amount; }
 };
 
+struct SpectatorAim {
+    int target = 0;
+    PrecisionAim aim;
+    // A camera cut starts at the observed pose. Only subsequent changes play a cue.
+    bool update(int watching, bool ready, bool aiming, float delta) {
+        if (!watching || watching != target) {
+            target = watching;
+            bool raised = watching && ready && aiming;
+            aim = {raised, raised ? 1.f : 0.f};
+            return false;
+        }
+        return aim.update(ready, true, false, aiming, delta);
+    }
+};
+
+// SA2FirstPersonCameraWork.SA1AdjustFOV, with SA2WeapSniper timings.
 struct ScopeCamera {
     int from = 0;
     float changed = -10;

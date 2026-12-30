@@ -63,6 +63,12 @@ struct Game {
     float lastKill = -20;
     ScopePrediction scope;
     PrecisionAim precision;
+    SpectatorAim observedAim;
+    void sightSound(bool active) {
+        const char *cue = active ? "ads-in" : "ads-out";
+        if (sound.clips.count(cue))
+            sound.play(cue, .55f);
+    }
     bool sendSight = false;
     int sentSight = -1;
     bool sightEquipped() const {
@@ -73,11 +79,8 @@ struct Game {
         bool ready = enabled && sightEquipped() && self.hp && !end && inBattle &&
                      selected == M4A1 && !grenadeSelected && grenades.hand(id).stage < 0 &&
                      !self.reload && !self.draw && (self.signalClip < 0 || self.signalAge >= 1.5f);
-        if (precision.update(ready, prefs.input().hold, pressed, held, delta)) {
-            const char *cue = precision.active ? "ads-in" : "ads-out";
-            if (sound.clips.count(cue))
-                sound.play(cue, .55f);
-        }
+        if (precision.update(ready, prefs.input().hold, pressed, held, delta))
+            sightSound(precision.active);
         int mode = prefs.m4Sight && view.fullM4 && view.hasSight && self.baseRifle()
                        ? (precision.active ? 2 : 1) : 0;
         if (sendSight && inBattle && mode != sentSight) {
@@ -555,6 +558,7 @@ struct Game {
         if (kind == "SN_EndBattle") {
             inBattle = false;
             spectator = {};
+            observedAim = {};
             objective = {};
             pose = {};
             pending.clear();
@@ -1141,9 +1145,14 @@ struct Game {
         view.blood.update(clock);
         post.beginScene();
         float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
-        bool mounted = watching ? camera.sight && camera.weapon == M4A1 && camera.baseRifle()
+        bool mounted = watching ? view.fullM4 && view.hasSight && camera.sight &&
+                                      camera.weapon == M4A1 && camera.baseRifle()
                                 : sightEquipped();
-        float ads = watching ? float(camera.sight == 2) : self.hp && mounted ? precision.amount : 0;
+        auto hand = grenades.hand(watching ? watching : id);
+        bool ready = mounted && camera.hp && !camera.draw && !camera.reload && hand.stage < 0;
+        if (observedAim.update(watching, ready, camera.sight == 2, delta))
+            sightSound(observedAim.aim.active);
+        float ads = watching ? observedAim.aim.amount : self.hp && mounted ? precision.amount : 0;
         if (ads > 0) {
             float base = prefs.fov ? 90.f : 85.f;
             widening = (38 - base) * ads;
@@ -1208,7 +1217,6 @@ struct Game {
             gunner.reload = std::max(0.f, self.reload - (clock - updated));
             gunner.draw = std::max(0.f, self.draw - (clock - updated));
         }
-        auto hand = grenades.hand(watching ? watching : id);
         if (!scoped)
             view.weapon(gunner, ratio, clock, age, hand.stage, hand.ticks * dt + elapsed, bob,
                         mounted, ads);

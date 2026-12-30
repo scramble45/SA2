@@ -18,6 +18,19 @@ int main() {
         assert(aim.update(false, true, false, true, 0) && aim.amount == 0);
     }
     {
+        SpectatorAim tracked;
+        assert(!tracked.update(7, true, false, .05f));
+        assert(tracked.update(7, true, true, .05f));
+        assert(tracked.aim.amount == .25f);
+        assert(!tracked.update(7, true, true, .05f));
+        assert(tracked.aim.world(90) == 64);
+        assert(tracked.update(7, true, false, .05f));
+        assert(tracked.aim.amount == .25f);
+        assert(!tracked.update(8, true, true, .01f) && tracked.aim.amount == 1);
+        assert(tracked.update(8, false, true, .01f) && tracked.aim.amount == 0);
+        assert(!tracked.update(0, true, true, .1f) && !tracked.aim.active);
+    }
+    {
         TeamSpectator camera;
         std::map<int, Pawn> roster;
         for (int id : {1, 2, 3, 4, 5}) {
