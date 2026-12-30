@@ -6,6 +6,7 @@ using namespace sa;
 struct Game {
     World world;
     View view;
+    Post post;
     Hud &hud;
     Sound &sound;
     std::map<int, float> footsteps;
@@ -331,8 +332,10 @@ struct Game {
                 xyz = diff.len() > 90 ? p.pos : xyz + diff * std::min(1.f, delta * 21);
                 Pawn f = p;
                 f.pos = xyz;
+                view.shadow(world, xyz, 40);
                 view.actor(f, clock);
             }
+        post.apply(&view.env);
         Pawn gunner = self;
         gunner.reload = std::max(0.f, self.reload - (clock - updated));
         gunner.draw = std::max(0.f, self.draw - (clock - updated));
@@ -367,12 +370,20 @@ void capture(const std::string &path, int w, int h) {
 int main(int argc, char **argv) try {
     net::init();
     std::string host = "127.0.0.1", port = "7450", room = "local", name = "Player", screen;
-    int width = 1280, height = 720;
-    float seconds = 0, sensitivity = .0023f;
+    prefs.read();
+    int width = prefs.width, height = prefs.height;
+    bool maximum = false, manual = false;
+    float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
     bool demo = false, quick = false;
     for (int i = 1; i < argc; i++) {
         std::string opt = argv[i];
+        if (opt == "--max-graphics") {
+            maximum = true;
+            continue;
+        }
+        if (opt == "--width" || opt == "--height")
+            manual = true;
         if (opt == "--quick") {
             quick = true;
             continue;
@@ -422,6 +433,23 @@ int main(int argc, char **argv) try {
         throw std::runtime_error("Use letters, digits, _ or - for name (16) and room (40)");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER))
         throw std::runtime_error(SDL_GetError());
+    if (manual) {
+        if (width < 800 || height < 500 || width > 8192 || height > 8192)
+            throw std::runtime_error("Window size out of range");
+        prefs.width = width;
+        prefs.height = height;
+        prefs.mode = 1;
+    }
+    if (maximum) {
+        prefs.preset(0);
+        prefs.fps = 0;
+        SDL_DisplayMode desktop{};
+        if (!manual && !SDL_GetDesktopDisplayMode(0, &desktop)) {
+            width = prefs.width = desktop.w;
+            height = prefs.height = desktop.h;
+            prefs.mode = 0;
+        }
+    }
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     auto win = SDL_CreateWindow("SA2  /  Warehouse", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
@@ -429,12 +457,21 @@ int main(int argc, char **argv) try {
     if (!win || !SDL_GL_CreateContext(win))
         throw std::runtime_error(SDL_GetError());
     SDL_SetWindowMinimumSize(win, 800, 500);
+    if (!displayMode(win, prefs)) {
+        prefs.mode = 1;
+        prefs.width = 1280;
+        prefs.height = 720;
+        displayMode(win, prefs);
+    }
+    std::cout << "Graphics " << prefs.width << "x" << prefs.height << " mode " << prefs.mode
+              << " quality " << prefs.quality << " fps " << prefs.cap() << std::endl;
     SDL_GL_SetSwapInterval(0);
     glClearColor(.05, .06, .07, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     SDL_GL_SwapWindow(win);
     std::cout << "Renderer " << glGetString(GL_RENDERER) << std::endl;
     {
+        Canvas canvas;
         Sound audio;
         Hud labels;
         Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, host, port);
@@ -572,9 +609,10 @@ int main(int argc, char **argv) try {
                     if (!g.stream.flush())
                         throw std::runtime_error("Lost connection");
                     SDL_GL_GetDrawableSize(win, &width, &height);
-                    glViewport(0, 0, width, height);
-                    g.render(float(width) / std::max(height, 1), delta, k[SDL_SCANCODE_TAB], aim,
-                             paused);
+                    canvas.begin(win);
+                    g.render(canvas.aspect(), delta, k[SDL_SCANCODE_TAB], aim, paused);
+                    g.post.apply(nullptr, prefs.brightness);
+                    canvas.finish();
                     if (seconds > 0 && age >= seconds) {
                         if (!screen.empty())
                             capture(screen, width, height);
@@ -584,9 +622,7 @@ int main(int argc, char **argv) try {
                         playing = false;
                     }
                     SDL_GL_SwapWindow(win);
-                    if ((SDL_GetPerformanceCounter() - before) * 1000 / SDL_GetPerformanceFrequency() <
-                        5)
-                        SDL_Delay(4);
+                    pace(before);
                 }
                 if (direct)
                     break;

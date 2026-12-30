@@ -2,7 +2,7 @@ CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/catalog.hpp server/shared.hpp server/net.hpp
-CLIENT = client/main.cpp client/menu.hpp client/view.hpp client/ragdoll.hpp client/hud.hpp client/sound.hpp
+CLIENT = client/main.cpp client/menu.hpp client/view.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
@@ -59,6 +59,8 @@ check: native
 	python3 tests/test_legacy_audio.py
 	python3 tests/test_sidearms.py
 	python3 tests/test_rig.py
+	$(CXX) $(FLAGS) -Iclient tests/settings.cpp -o build/test-settings $$(sdl2-config --cflags --libs)
+	build/test-settings
 	$(CXX) $(FLAGS) -Iclient tests/physics.cpp -o build/test-physics
 	cd build && ./test-physics
 	python3 tools/surfaces.py --check

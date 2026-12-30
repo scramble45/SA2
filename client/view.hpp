@@ -1,5 +1,6 @@
 #pragma once
 #include "ragdoll.hpp"
+#include "render.hpp"
 #include "shared.hpp"
 #include <SDL.h>
 #include <SDL_opengl.h>
@@ -101,6 +102,7 @@ struct LevelView {
     Select active = (Select)SDL_GL_GetProcAddress("glActiveTexture");
     Select client = (Select)SDL_GL_GetProcAddress("glClientActiveTexture");
     GLuint layers = 0, atlas = 0;
+    int lastMip = -1, lastLight = -1;
     std::vector<GLuint> textures;
     ~LevelView() {
         glDeleteLists(layers, 4);
@@ -170,14 +172,23 @@ struct LevelView {
         std::vector<float> v;
     };
     std::array<std::vector<Part>, 4> parts;
-    void draw() {
+    void draw(const Environment &env, float height) {
+        if (lastMip != prefs.texture) {
+            for (auto tex : textures)
+                mip(tex, prefs.texture);
+            lastMip = prefs.texture;
+        }
+        if (lastLight != prefs.lighting) {
+            mip(atlas, prefs.lighting);
+            lastLight = prefs.lighting;
+        }
         glDisable(GL_LIGHTING);
         glDisable(GL_FOG);
         glColor4f(1, 1, 1, 1);
         glDepthMask(GL_FALSE);
         glCallList(layers);
         glDepthMask(GL_TRUE);
-        glEnable(GL_FOG);
+        env.atmosphere(height);
         active(GL_TEXTURE1);
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, atlas);
@@ -188,16 +199,27 @@ struct LevelView {
         glCallList(layers + 1);
         glEnable(GL_ALPHA_TEST);
         glAlphaFunc(GL_GREATER, .45f);
+        // Limit distant alpha-tested details independently of structural geometry.
+        if (prefs.level > 0) {
+            GLdouble plane[] = {0, 0, 1, prefs.level == 1 ? 14500. : prefs.level == 2 ? 8200. : 4700.};
+            glPushMatrix();
+            glLoadIdentity();
+            glClipPlane(GL_CLIP_PLANE0, plane);
+            glPopMatrix();
+            glEnable(GL_CLIP_PLANE0);
+        }
         glCallList(layers + 2);
+        glDisable(GL_CLIP_PLANE0);
         glDisable(GL_ALPHA_TEST);
         active(GL_TEXTURE1);
         glDisable(GL_TEXTURE_2D);
         active(GL_TEXTURE0);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-        glColor4f(.70f, .80f, 1, .045f);
+        glColor4f(.70f, .80f, 1, .045f * (1 - .27f * prefs.effect));
         glDepthMask(GL_FALSE);
-        glCallList(layers + 3);
+        if (prefs.effect < 3)
+            glCallList(layers + 3);
         glDepthMask(GL_TRUE);
         glColor4f(1, 1, 1, 1);
         glDisable(GL_BLEND);
@@ -215,7 +237,15 @@ inline void frames(std::vector<Vec> &out, const std::string &clip, size_t total)
     if (in.peek() != EOF)
         throw std::runtime_error("Mismatched animation " + clip);
 }
+inline void modelDetail(const Model &model, int &applied) {
+    if (applied == prefs.character)
+        return;
+    for (auto &batch : model)
+        mip(batch.tex, prefs.character);
+    applied = prefs.character;
+}
 struct Body {
+    int detail = -1;
     Rig rig;
     Model soldier;
     std::string base;
@@ -232,6 +262,7 @@ struct Body {
     ~Body() { freeModel(soldier); }
 };
 struct Hands {
+    int detail = -1;
     Model arms;
     std::array<std::vector<Vec>, 3> hands;
     size_t count = 0;
@@ -246,13 +277,15 @@ struct Hands {
 };
 struct View {
     LevelView level;
+    Environment env;
+    std::array<int, 3> detail = {-1, -1, -1};
     Model gun = load("rifle"), pistol = load("USP45/weapon"), knife = load("Gurkha/weapon");
     std::vector<Vec> slide;
     Track usp{"USP45/motion", 175}, kukri{"Gurkha/motion", 164};
     Track motion{"motion"}, magazine{"magazine"};
     std::map<int, Body> bodies;
     std::map<int, Hands> sleeves;
-    explicit View(const Arena &map) : level("assets/" + map.directory()) {
+    explicit View(const Arena &map) : level("assets/" + map.directory()), env(map.code) {
         size_t total = 0;
         for (auto &b : pistol)
             total += b.vertices.size();
@@ -306,26 +339,49 @@ struct View {
         glDisable(GL_BLEND);
         glEnable(GL_LIGHTING);
         glEnable(GL_LIGHT0);
-        GLfloat white[] = {1, 1, 1, 1}, dir[] = {-.446f, .568f, .692f, 0},
-                fog[] = {.631f, .678f, .78f, 1};
+        Vec sun = env.sun.len() > .1f ? env.sun : Vec{-.446f, .568f, .692f};
+        GLfloat white[] = {1, 1, 1, 1}, dir[] = {sun.x, sun.y, sun.z, 0};
         glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, white);
-        glEnable(GL_FOG);
-        glFogi(GL_FOG_MODE, GL_LINEAR);
-        glFogf(GL_FOG_START, 2000);
-        glFogf(GL_FOG_END, 8667);
-        glFogfv(GL_FOG_COLOR, fog);
-        lens(aim ? 61 : 90, aspect, 2);
+        lens(aim ? 61 : prefs.fov ? 90 : 85, aspect, 2);
         glRotatef((p.pitch + kick) * 180 / pi, 0, 1, 0);
         glRotatef(-p.yaw * 180 / pi, 0, 0, 1);
         Vec eye = p.eye();
         glTranslatef(-eye.x, -eye.y, -eye.z);
         glLightfv(GL_LIGHT0, GL_POSITION, dir);
-        level.draw();
+        level.draw(env, eye.z);
     }
     std::map<int, Corpse> corpses;
     std::map<int, Impact> impacts;
+    void shadow(const World &world, Vec point, float radius) {
+        if (prefs.shadow)
+            return;
+        auto start = point + Vec{0, 0, 16};
+        float distance = world.trace(start, {0, 0, -1}, 165);
+        if (distance >= 165)
+            return;
+        glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+        glDisable(GL_LIGHTING);
+        glDisable(GL_TEXTURE_2D);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        glPushMatrix();
+        glTranslatef(point.x, point.y, start.z - distance + .65f);
+        glBegin(GL_TRIANGLE_FAN);
+        glColor4f(.04f, .02f, .08f, .52f * (1 - distance / 165));
+        glVertex3f(0, 0, 0);
+        glColor4f(.04f, .02f, .08f, 0);
+        for (int i = 0; i <= 24; i++) {
+            float x = std::cos(i * pi / 12), y = std::sin(i * pi / 12);
+            glVertex3f((x - env.sun.x * .4f) * radius, (y - env.sun.y * .4f) * radius, 0);
+        }
+        glEnd();
+        glPopMatrix();
+        glPopAttrib();
+    }
     void fallen(const Pawn &p, const World &world, float delta, float time) {
         auto &m = body(p.character);
+        modelDetail(m.soldier, m.detail);
         size_t n = 0;
         for (size_t i = 0; i + 4 < m.soldier.size(); ++i)
             n += m.soldier[i].vertices.size();
@@ -353,6 +409,8 @@ struct View {
         if (born)
             corpse.init(rig, world, p, impact.dir * (p.ground ? 210 : 385), impact.head, frame);
         corpse.advance(rig, world, delta);
+        for (int j : {0, 2, 11, 15})
+            shadow(world, corpse.pos[j], j < 3 ? 30 : 18);
         light(.92f, .73f);
         size_t j = 0;
         std::vector<Vertex> temp;
@@ -382,10 +440,13 @@ struct View {
         if (!p.hp)
             glTranslatef(-model.rig.centers[0].x, -model.rig.centers[0].y, 0);
         auto &soldier = model.soldier;
+        modelDetail(soldier, model.detail);
         light(.92f, .73f);
         bool moving = std::hypot(p.vel.x, p.vel.y) > 5;
         bool swap = p.hp && p.weapon != M4A1;
         Model &attachment = p.weapon == USP45 ? pistol : knife;
+        if (swap)
+            modelDetail(attachment, detail[p.weapon]);
         size_t batches = soldier.size() - ((!p.hp || swap) ? 4 : 0);
         size_t stride = model.bodyCount;
         const auto *poses = !p.hp ? &model.fall : p.duck ? &model.crouch : &model.walk;
@@ -410,7 +471,7 @@ struct View {
             frame = p.duck ? 1 + std::fmod(time * 30, 29.f) : std::fmod(time * 30, 19.f);
         size_t a = size_t(frame) * stride;
         size_t b = std::min(a + stride, poses->size() - stride);
-        float k = frame - int(frame);
+        float k = prefs.character == 2 ? 0 : frame - int(frame);
         std::vector<Vertex> temp;
         for (size_t i = 0; i < batches + (swap ? attachment.size() : 0); i++) {
             auto &part = i < batches ? soldier[i] : attachment[i - batches];
@@ -431,6 +492,9 @@ struct View {
             return;
         glClear(GL_DEPTH_BUFFER_BIT);
         lens(aim ? 66 : 75, aspect, .5f);
+        if (prefs.hand)
+            glScalef(1, -1, 1);
+        modelDetail(p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife, detail[p.weapon]);
         GLfloat direction[] = {-.4f, -.54f, 1, 0};
         glLightfv(GL_LIGHT0, GL_POSITION, direction);
         light(.91f, .75f);
@@ -453,12 +517,13 @@ struct View {
         auto &clip = track.clips.at(action);
         float frame = std::clamp(t, 0.f, 1.f) * (clip.size() - 1);
         int a = clip[int(frame)], b = clip[std::min(clip.size() - 1, size_t(frame) + 1)];
-        float k = frame - int(frame);
+        float k = prefs.character == 2 ? 0 : frame - int(frame);
         float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
         glTranslatef(0, (aim ? -5.f : 0.f) + sway * .35f * std::cos(time * 8),
                      (aim ? 3.f : 0.f) + sway * .36f * std::sin(time * 16));
         track.at(a, b, k).apply();
         auto &team = arms(p.character);
+        modelDetail(team.arms, team.detail);
         auto &hands = team.hands[p.weapon];
         size_t count = team.count;
         size_t j = 0;
@@ -492,7 +557,26 @@ struct View {
             drawBatch(gun.back());
             glPopMatrix();
         }
-        if (shotAge < .045f && !p.draw) {
+        if (prefs.shell && shotAge >= 0 && shotAge < .34f && !p.draw) {
+            glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT);
+            glDisable(GL_TEXTURE_2D);
+            glDisable(GL_LIGHTING);
+            glPushMatrix();
+            glTranslatef(p.weapon == USP45 ? 1.f : 4.f, 1 + shotAge * 75,
+                         4 + shotAge * (64 - shotAge * 410));
+            glRotatef(shotAge * 1640, 1, .4f, .8f);
+            glBegin(GL_QUAD_STRIP);
+            for (int i = 0; i <= 8; ++i) {
+                float y = .43f * std::cos(i * pi / 4), z = .43f * std::sin(i * pi / 4);
+                glColor3f(.8f + z * .4f, .61f + z * .6f, .19f);
+                glVertex3f(0, y, z);
+                glVertex3f(p.weapon == USP45 ? 1.45f : 3.1f, y, z);
+            }
+            glEnd();
+            glPopMatrix();
+            glPopAttrib();
+        }
+        if (prefs.flash && shotAge < .045f && !p.draw) {
             glDisable(GL_LIGHTING);
             glDisable(GL_TEXTURE_2D);
             glEnable(GL_BLEND);
@@ -506,7 +590,7 @@ struct View {
             glColor4f(1, 1, .72, 1);
             glVertex3f(0, 0, 0);
             for (int i = 0; i <= 16; i++) {
-                float r = i % 2 ? 2 : 7;
+                float r = i % 2 ? 2 : 8 - prefs.effect;
                 glColor4f(1, .32, .04, 0);
                 glVertex3f(r, r * std::cos(i * pi / 8), r * std::sin(i * pi / 8));
             }
