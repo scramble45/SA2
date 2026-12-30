@@ -35,6 +35,43 @@ struct ScopeCamera {
     }
 };
 
+// Local presentation only. The server owns spread, shot zoom and bolt timing.
+struct ScopePrediction {
+    int level = 0, awaiting = 0;
+    bool held = false;
+    ScopeCamera camera;
+
+    bool change(int next, float now, bool fired = false) {
+        if (level == next)
+            return false;
+        camera = {level, now, fired && !next};
+        level = next;
+        return true;
+    }
+
+    bool input(Input i, float now, bool ready) {
+        bool down = i.keys & Alternate;
+        bool edge = down && !held;
+        held = down;
+        if (!ready || !edge || (i.keys & Reload))
+            return false;
+        awaiting = i.seq;
+        return change((level + 1) % 3, now);
+    }
+
+    bool receive(const Pawn &p, float now, bool continuous, bool fired) {
+        if (!continuous || !p.sniper() || !p.hp) {
+            *this = {};
+            level = p.hp && p.sniper() ? p.zoom : 0;
+            return false;
+        }
+        if (awaiting > p.seq && !fired && !p.reload && !p.draw)
+            return false;
+        awaiting = 0;
+        return change(p.zoom, now, fired);
+    }
+};
+
 struct KillFeed {
     struct Notice {
         std::string killer, victim, weapon;

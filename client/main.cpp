@@ -59,7 +59,7 @@ struct Game {
         return left >= 0 && (self.pos - spawnPosition).len() <= 200 ? int(left) + 1 : -1;
     }
     float lastKill = -20;
-    ScopeCamera scopeCamera;
+    ScopePrediction scope;
     bool newRound = true;
 
     Connection stream;
@@ -611,12 +611,8 @@ struct Game {
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
                 bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47 && p.mp5 == old.mp5 && p.m16 == old.m16 && p.trg == old.trg;
-                if (p.id == id && !continuous)
-                    scopeCamera = {};
-                if (p.id == id && continuous && p.zoom != old.zoom) {
-                    scopeCamera = {old.zoom, clock, !p.zoom && p.shots > old.shots};
-                    sound.play(p.zoom ? "trg-in" : "trg-out", .55f);
-                }
+                if (p.id == id && scope.receive(p, clock, continuous && !newRound, p.shots > old.shots))
+                    sound.play(scope.level ? "trg-in" : "trg-out", .55f);
                 if (!continuous || p.shots < old.shots) {
                     if (p.id == id)
                         fireCamera = {};
@@ -740,6 +736,8 @@ struct Game {
             }
         bool spawn = newRound || (!self.hp && state[id].hp);
         self = state[id];
+        if (spawn || end)
+            scope.receive(self, clock, false, false);
         if (spawn || end || !self.hp)
             predicted.previous = self.eye();
         int remain = 600 - tick / 60;
@@ -848,6 +846,10 @@ struct Game {
         std::ostringstream out;
         out << "I " << seq << ' ' << keys << ' ' << yaw << ' ' << i.pitch << "\n";
         stream.output += out.str();
+        bool ready = !end && self.hp && self.sniper() && selected == M4A1 && !grenadeSelected &&
+                     !self.draw && !self.reload && clock - shot >= self.item().interval;
+        if (scope.input(i, clock, ready))
+            sound.play(scope.level ? "trg-in" : "trg-out", .55f);
         pending.push_back(i);
         if (pending.size() > 120)
             pending.pop_front();
@@ -888,13 +890,13 @@ struct Game {
         post.beginScene();
         float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
         bool sniper = self.hp && self.sniper();
-        bool scoped = sniper && (self.zoom || scopeCamera.keep(clock));
+        bool scoped = sniper && (scope.level || scope.camera.keep(clock));
         Vec bob = self.hp && !scoped ? localSteps.sample(fraction, prefs.weaponBob) : Vec{};
         camera.pos.z += bob.x;
         if (sniper) {
             float base = prefs.fov ? 90.f : 85.f;
-            float angle = scopeCamera.fov(self.zoom, clock, base);
-            if (self.zoom || angle != base)
+            float angle = scope.camera.fov(scope.level, clock, base);
+            if (scope.level || angle != base)
                 widening = angle - base;
         }
         float kick = self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f;
@@ -1430,8 +1432,8 @@ int main(int argc, char **argv) try {
                         }
                         if (ev.type == SDL_MOUSEMOTION && !demo) {
                             float speed = sensitivity;
-                            if (g.self.zoom)
-                                speed /= 1.f + 3.f * g.self.zoom; // SA2PlayerInput, sniper mode
+                            if (g.scope.level)
+                                speed /= 1.f + 3.f * g.scope.level; // SA2PlayerInput, sniper mode
                             if (ctrl.acceleration)
                                 speed *=
                                     1 +

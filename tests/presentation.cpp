@@ -4,6 +4,34 @@
 using namespace sa;
 int main() {
     {
+        ScopePrediction scope;
+        Pawn p;
+        p.trg = true;
+        assert(scope.input({5, Alternate}, 1, true));
+        assert(scope.level == 1 && p.zoom == 0);
+        assert(!scope.input({6, Alternate}, 1.016f, true));
+        p.seq = 4;
+        assert(!scope.receive(p, 1.03f, true, false) && scope.level == 1);
+        scope.input({7, 0}, 1.04f, true);
+        assert(scope.input({8, Alternate}, 1.05f, true));
+        p.zoom = 1;
+        p.seq = 6;
+        assert(!scope.receive(p, 1.06f, true, false) && scope.level == 2);
+        p.zoom = 2;
+        p.seq = 8;
+        assert(!scope.receive(p, 1.1f, true, false) && scope.camera.changed == 1.05f);
+        p.zoom = 0;
+        assert(scope.receive(p, 1.2f, true, true) && scope.camera.keep(1.21f));
+        scope.input({9, 0}, 1.3f, false);
+        assert(!scope.input({10, Alternate}, 1.4f, false));
+        assert(!scope.input({11, Alternate}, 3, true));
+        scope.input({12, 0}, 3.1f, true);
+        assert(scope.input({13, Alternate}, 3.2f, true));
+        p.seq = 13;
+        assert(scope.receive(p, 3.3f, true, false) && scope.level == 0);
+        assert(!scope.receive(p, 3.4f, false, false) && !scope.held);
+    }
+    {
         ScopeCamera scope{0, 0, false};
         auto check = [&](int to, float time, float expected) {
             assert(std::abs(scope.fov(to, time, 85) - expected) < .001f);
