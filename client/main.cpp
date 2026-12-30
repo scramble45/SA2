@@ -144,11 +144,16 @@ struct Game {
             SDL_StopTextInput();
     }
     int captain = 0;
-    bool inBattle = false;
+    bool inBattle = false, bomb = false;
+    ObjectiveState objective;
+    std::string bombJoin;
+    float rosterAt = 0;
+    int previousSeconds = 140;
     Game(Hud &ui, Sound &audio, const Master &master, const std::string &room, const std::string &name,
-         int character, int listedID, int primary, int secondary)
+         int character, int listedID, int primary, int secondary, bool bombMode)
         : world("assets/" + ui.level.directory() + "warehouse.txt"), view(ui.level), hud(ui),
           sound(audio), stream(master) {
+        bomb = bombMode;
         stream.output = "SA2R4 " + name + "\n";
         if (secondary == Lobby::magnumCard)
             stream.output += "CQ_MG1\nCQ_Secondary Magnum\n";
@@ -162,6 +167,10 @@ struct Game {
         else
             stream.output += "CQ_CreateRoom " + room + " " + std::to_string(ui.level.id) + " " +
                              std::to_string(character) + "\n";
+        if (bomb) {
+            bombJoin = "CQ_Bomb1 1\n" + stream.output.substr(stream.output.find('\n') + 1);
+            stream.output = "SA2R4 " + name + "\n";
+        }
     }
     ~Game() {
         if (typing)
@@ -354,6 +363,11 @@ struct Game {
         if (kind == "W") {
             if (id || !(in >> id) || id <= 0)
                 return false;
+            if (bomb) {
+                if ((" " + in.str() + " ").find(" B1 ") == std::string::npos)
+                    throw std::runtime_error("This server does not offer Bomb Mission");
+                stream.output += bombJoin;
+            }
             std::string capability;
             while (in >> capability)
                 if (capability == "SP1")
@@ -389,6 +403,18 @@ struct Game {
                 }
             return true;
         }
+        if (kind == "B1") {
+            ObjectiveState next;
+            if (!bomb || !next.read(in))
+                return false;
+            if (next.round != objective.round) {
+                newRound = true;
+                killFeed = {};
+                pending.clear();
+            }
+            objective = next;
+            return true;
+        }
         if (kind == "SA_CreateRoom") {
             int number, code, map;
             if (!(in >> number >> code >> map) || code < 0)
@@ -407,7 +433,9 @@ struct Game {
                 return false;
             if (code < 0)
                 throw std::runtime_error("Room closed. Refresh the room list.");
-            if (!battle)
+            if (bomb && !battle && captain == id)
+                stream.output += "CQ_RoomCurrent\n";
+            else if (!battle)
                 stream.output += captain == id ? "CQ_StartBattle\n" : "CQ_ChangePlayerState Ready\n";
             return true;
         }
@@ -423,7 +451,7 @@ struct Game {
             if (!(in >> code) || code < 0)
                 return false;
             int delay;
-            quickDelay = (in >> delay) && delay >= 0 && delay <= autoRespawnDelay ? delay : -1;
+            quickDelay = !bomb && (in >> delay) && delay >= 0 && delay <= autoRespawnDelay ? delay : -1;
             inBattle = true;
             return true;
         }
@@ -433,6 +461,7 @@ struct Game {
         }
         if (kind == "SN_EndBattle") {
             inBattle = false;
+            objective = {};
             pending.clear();
             newRound = true;
             killFeed = {};
@@ -443,6 +472,25 @@ struct Game {
             int battle;
             if (!(in >> captain >> battle))
                 return false;
+            if (bomb && !inBattle && !battle) {
+                updated = clock;
+                int count, pid, team;
+                std::string name, state;
+                if (!(in >> count) || count < 1 || count > maxPlayers)
+                    return false;
+                bool ready = true, teams[2] = {};
+                for (int k = 0; k < count; ++k) {
+                    if (!(in >> pid >> name >> team >> state) || team < 0 || team > 1)
+                        return false;
+                    teams[team] = true;
+                    ready &= pid == captain || state == "Ready";
+                    if (pid == id && pid != captain && state == "Wait")
+                        stream.output += "CQ_ChangePlayerState Ready\n";
+                }
+                if (id == captain && ready && teams[0] && teams[1])
+                    stream.output += "CQ_StartBattle\n";
+                return true;
+            }
             if (!inBattle && !battle)
                 stream.output += captain == id ? "CQ_StartBattle\n" : "CQ_ChangePlayerState Ready\n";
             return true;
@@ -504,7 +552,7 @@ struct Game {
             killNotice(killer, victim, head, victimID, direction, description == "Wall");
             return true;
         }
-        int beforeTime = 600 - tick / 60;
+        int beforeTime = bomb ? previousSeconds : 600 - tick / 60;
         int n;
         if (kind != "S" || !(in >> tick >> a >> b >> goal >> end >> n) || n < 1 || n > maxPlayers)
             return false;
@@ -740,7 +788,8 @@ struct Game {
             scope.receive(self, clock, false, false);
         if (spawn || end || !self.hp)
             predicted.previous = self.eye();
-        int remain = 600 - tick / 60;
+        int remain = bomb ? objective.seconds() : 600 - tick / 60;
+        previousSeconds = remain;
         if (!end && remain > 0 && remain <= 3 && remain != beforeTime)
             sound.play("count" + std::to_string(remain));
         if (spawn) {
@@ -754,7 +803,7 @@ struct Game {
                 pendingAwards = 0;
                 sound.scene(hud.level.code);
                 briefingUntil = 0;
-                if (!end && tick < 120) {
+                if (!bomb && !end && tick < 120) {
                     auto brief = self.team ? "briefBlue" : "briefRed";
                     sound.play(brief, .52f, 0, .25f);
                     briefingUntil = clock + .25f + sound.clips.at(brief).size() / 88200.f;
@@ -783,7 +832,7 @@ struct Game {
             localSteps = {};
             pending.clear();
         }
-        auto cue = announcer.update(self.team, self.hp && clock >= briefingUntil, a, b, goal, end);
+        auto cue = announcer.update(self.team, !bomb && self.hp && clock >= briefingUntil, a, b, goal, end);
         if (cue != TeamAnnouncements::Silent) {
             std::string team = self.team ? "TDM-Blue-" : "TDM-Red-";
             if (cue == TeamAnnouncements::Cheer) {
@@ -792,7 +841,7 @@ struct Game {
                 bool draw = cue == TeamAnnouncements::Draw, won = cue == TeamAnnouncements::Win;
                 sound.clear();
                 sound.music(draw ? "draw" : won ? "win" : "lose", false);
-                sound.call(team + (draw ? "Draw" : won ? "Win" : "Defeat"));
+                if (!bomb) sound.call(team + (draw ? "Draw" : won ? "Win" : "Defeat"));
             }
         }
         if (started < 0) {
@@ -866,9 +915,64 @@ struct Game {
             }
         }
     }
+    void drawObjective(Vec eye, Vec forward, Vec right, Vec up, float focal) {
+        const auto &o = objective;
+        float cx = hud.width * .5f;
+        std::string title = "ROUND " + std::to_string(o.round);
+        if (o.result) {
+            static const char *results[] = {"", "RED WINS", "BLUE WINS", "TIME UP   /   BLUE WINS",
+                                            "DETONATED   /   RED WINS", "DEFUSED   /   BLUE WINS"};
+            title += "    " + std::string(results[o.result]);
+        } else if (o.site != 2)
+            title += o.site ? "    B PLANTED" : "    A PLANTED";
+        else
+            title += self.team ? "    DEFEND A / B" : "    PLANT AT A / B";
+        hud.rect(cx - 225, 76, 450, 39, hud.dark, .8f);
+        hud.text(cx, 81, 25, title, hud.yellow, .5f);
+        if (o.result)
+            return;
+        if (!self.hp) {
+            hud.text(cx, 815, 30, "WAITING FOR NEXT ROUND", hud.white, .5f);
+            return;
+        }
+        auto marker = [&](Vec pos, std::string name) {
+            Vec d = pos - eye;
+            float depth = d.dot(forward);
+            if (depth <= 1)
+                return;
+            float x = cx + focal * d.dot(right) / depth;
+            float y = 540 - focal * d.dot(up) / depth;
+            if (x < 25 || x > hud.width - 25 || y < 145 || y > 980)
+                return;
+            hud.rect(x - 21, y - 19, 42, 38, hud.dark, .85f);
+            hud.text(x, y - 16, 27, name, hud.yellow, .5f);
+        };
+        if (o.site == 2) {
+            marker({2612, 1127, 145}, "A");
+            marker({-1482, 3215, 206}, "B");
+        } else
+            marker(o.point + Vec{0, 0, 18}, o.site ? "B" : "A");
+        bool canUse = self.team ? o.site != 2 : o.site == 2;
+        if (!canUse)
+            return;
+        if (o.progress) {
+            hud.rect(cx - 185, 740, 370, 54, hud.dark, .88f);
+            hud.text(cx, 744, 25, self.team ? "DEFUSING" : "PLANTING", hud.white, .5f);
+            hud.rect(cx - 175, 780, 350 * std::min(1.f, o.progress / (self.team ? 405.f : 420.f)),
+                     6, hud.yellow, 1);
+        } else if ((self.team && (o.point - eye).len() < 155) ||
+                   (!self.team && ((self.pos - Vec{2612,1127,29}).len() < 340 ||
+                                   (self.pos - Vec{-1482,3215,90}).len() < 330))) {
+            std::string key = Controls::name(prefs.input().keys[Use]);
+            hud.text(cx, 768, 24, self.team ? "AIM AT C4 AND HOLD " + key :
+                     "CROUCH, AIM AT THE FLOOR AND HOLD " + key, hud.yellow, .5f);
+        }
+    }
     void render(float ratio, float delta, bool tab, bool paused, float fraction) {
-        if (started < 0) {
+        if (started < 0 || (bomb && !inBattle)) {
             hud.loadingScreen(ratio);
+            if (bomb)
+                hud.text(hud.width / 2, 850, 34, "BOMB MISSION   /   WAITING FOR BOTH TEAMS", hud.yellow, .5f);
             return;
         }
         sound.update(self, clock);
@@ -974,14 +1078,16 @@ struct Game {
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
                  killFeed, picked ? pawns.at(picked).name : "",
                  reticle.frame(),
-                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock, camera.eye().z);
+                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock, camera.eye().z, bomb ? objective.seconds() : -1);
         if (idle.remaining && !end && self.hp)
             hud.text(hud.width / 2, 265, 30,
                      "INACTIVE   /   RETURNING TO ROOM IN " + std::to_string(idle.remaining) + "s",
                      hud.yellow, .5f);
         if (!paused && !tab && !end && self.hp && !died)
             hud.killEvent(award, clock - lastKill);
-        if (!paused && !tab && !end)
+        if (bomb && !paused && !tab && !end)
+            drawObjective(camera.eye(), forward, right, up, f);
+        if (!paused && !tab && !end && !bomb)
             hud.status(self, replaceSeconds(), quickDelay, opponent, died, clock - markTime);
         if (!paused && !tab) {
             if (radio >= 0 && clock < radioUntil && self.hp && !typing) {
@@ -1084,6 +1190,7 @@ int main(int argc, char **argv) try {
     bool maximum = false, manual = false;
     float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
+    bool bombMode = false;
     bool demo = false, quick = false, mp5 = false, ak47 = false, m16 = false, trg = false, magnum = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
@@ -1099,6 +1206,10 @@ int main(int argc, char **argv) try {
         }
         if (opt == "--width" || opt == "--height")
             manual = true;
+        if (opt == "--bomb") {
+            bombMode = true;
+            continue;
+        }
         if (opt == "--quick") {
             quick = true;
             continue;
@@ -1162,6 +1273,7 @@ int main(int argc, char **argv) try {
         else
             throw std::runtime_error("Unknown option " + opt);
     }
+    if (bombMode) mapId = 4;
     if (explicitHost && server.ip.empty())
         throw std::runtime_error("Missing server address");
     server.validate();
@@ -1238,6 +1350,7 @@ int main(int argc, char **argv) try {
         audio.adjust(prefs);
         Hud labels;
         Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, server);
+        lobby.bomb = bombMode;
         if (magnum) {
             if (!lobby.magnumAvailable)
                 throw std::runtime_error("Missing Magnum game data");
@@ -1281,7 +1394,7 @@ int main(int argc, char **argv) try {
                 ui.loadingScreen(float(width) / height);
                 SDL_GL_SwapWindow(win);
                 Game g(ui, audio, server, room, name, character, lobby.listedID,
-                       lobby.primary, lobby.secondary);
+                       lobby.primary, lobby.secondary, lobby.bomb);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;
                 AttackButtons attacks;
@@ -1450,6 +1563,10 @@ int main(int argc, char **argv) try {
                         throw std::runtime_error(g.stream.error.empty()
                                                      ? "Server connection closed or timed out"
                                                      : g.stream.error);
+                    if (g.bomb && g.id && !g.inBattle && g.clock >= g.rosterAt && g.captain) {
+                        g.stream.output += "CQ_RoomCurrent\n";
+                        g.rosterAt = g.clock + 1;
+                    }
                     g.sound.flushShots(g.world, g.serverImpacts);
                     g.updateAwards();
                     auto &ctrl = prefs.input();
@@ -1525,7 +1642,10 @@ int main(int argc, char **argv) try {
                             deferCapture = false;
                             SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                         }
-                        g.input(keys);
+                        if (g.bomb && !paused && !g.typing && !g.grenadeSelected && ctrl.down(Use))
+                            keys |= 16384;
+                        if (!g.objective.pause)
+                            g.input(keys);
                     }
                     if (!g.stream.flush())
                         throw std::runtime_error(g.stream.error.empty() ? "Lost connection"

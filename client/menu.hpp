@@ -22,6 +22,8 @@ struct Lobby {
         std::string name;
     };
     std::vector<Listing> rooms;
+    bool bomb = false;
+    std::string mode() const { return bomb ? "BOMB MISSION" : "TEAM DEATHMATCH"; }
     int listedID = 0, directoryPage = 0;
     Uint32 refreshed = 0;
     void browse() {
@@ -39,7 +41,7 @@ struct Lobby {
         try {
             lookup.emplace(master);
             lookupStart = refreshed;
-            lookup->output = "SA2R4 " + player + "\nCQ_ListRooms\n";
+            lookup->output = "SA2R4 " + player + (bomb ? "\nCQ_Bomb1 1" : "") + "\nCQ_ListRooms\n";
         } catch (const std::exception &e) {
             error = e.what();
         }
@@ -50,7 +52,15 @@ struct Lobby {
         readRoster();
         back("NORMAL BATTLE");
         image("room-list").draw(341, 277);
-        labelAt(370, 203, 38, "TEAM DEATHMATCH", gold);
+        labelAt(370, 203, 38, mode(), gold);
+        if (button(835, 198, 290, 48, bomb ? "TEAM DEATHMATCH" : "BOMB MISSION")) {
+            bomb = !bomb;
+            if (bomb)
+                mapID = 4;
+            rooms.clear();
+            browse();
+            return;
+        }
         labelAt(1538, 209, 26, std::to_string(rooms.size()) + " ROOMS", paper, 1);
         for (auto [x, title] : std::initializer_list<std::pair<int, const char *>>{
                  {375, "ROOM"}, {842, "MAP"}, {1080, "PLAYERS"}, {1235, "SCORE"}, {1380, "STATUS"}})
@@ -74,7 +84,7 @@ struct Lobby {
                     : r.status      ? "PLAYING"
                                     : "WAITING",
                     full ? muted : gold);
-            if (!full && press("room" + std::to_string(r.id), 363, y, 1190, 59)) {
+            if (!full && !(bomb && r.status) && press("room" + std::to_string(r.id), 363, y, 1190, 59)) {
                 room = r.name;
                 mapID = r.map;
                 listedID = r.id;
@@ -109,7 +119,7 @@ struct Lobby {
         try {
             lookup.emplace(master);
             lookupStart = SDL_GetTicks();
-            lookup->output = "SA2R4 " + player + "\nCQ_RoomList " + room + "\n";
+            lookup->output = "SA2R4 " + player + (bomb ? "\nCQ_Bomb1 1" : "") + "\nCQ_RoomList " + room + "\n";
         } catch (const std::exception &e) {
             error = e.what();
         }
@@ -180,7 +190,7 @@ struct Lobby {
         readRoster();
         back("ROOM    /    " + room);
         image("room-list").draw(341, 277);
-        labelAt(370, 196, 43, roster.empty() ? "TEAM DEATHMATCH" : arena(mapID).title, paper);
+        labelAt(370, 196, 43, roster.empty() ? mode() : arena(mapID).title, paper);
         if (!roster.empty()) {
             labelAt(953, 195, 45,
                     std::to_string(scores[0]) + "      /      " + std::to_string(target) +
@@ -532,7 +542,13 @@ struct Lobby {
             openInventory(false);
         auto &m = arena(mapID);
         image("room").draw(889, 83);
-        labelAt(938, 111, 36, "TEAM DEATHMATCH", gold);
+        labelAt(938, 111, 36, mode(), gold);
+        if (button(1300, 105, 266, 47, bomb ? "TEAM DEATHMATCH" : "BOMB MISSION")) {
+            bomb = !bomb;
+            if (bomb)
+                mapID = 4;
+            return;
+        }
         labelAt(1792, 115, 29, "CREATE ROOM", muted, 1);
         image("banner-" + m.slug()).draw(920, 165);
         ui.rect(920, 356, 682, 78, 0x050c14, .72);
@@ -540,7 +556,7 @@ struct Lobby {
         if (button(1621, 187, 169, 47, "MAPS", true))
             switchTo(Maps);
         labelAt(1705, 266, 24, "MATCH TIME", muted, .5);
-        labelAt(1705, 299, 43, "10:00", paper, .5);
+        labelAt(1705, 299, 43, bomb ? "02:20" : "10:00", paper, .5);
         labelAt(1705, 376, 26, "16 PLAYERS", muted, .5);
         labelAt(1144, 448, 28, "RED TEAM", ui.red, .5);
         labelAt(1590, 448, 28, "BLUE TEAM", ui.blue, .5);
@@ -551,7 +567,7 @@ struct Lobby {
         edit(1, 964, 598, 780, "PLAYER", player);
         edit(2, 964, 660, 780, "ROOM", room);
         labelAt(966, 737, 26, "Choose a room name or browse the match list.", muted);
-        labelAt(966, 774, 26, "Teams balance when players join.", muted);
+        labelAt(966, 774, 26, bomb ? "First to five rounds. Both teams must join to start." : "Teams balance when players join.", muted);
         if (!error.empty())
             labelAt(946, 865, 30, error, ui.red);
         if (button(925, 967, 230, 57, "OPTIONS"))
@@ -766,6 +782,7 @@ struct Lobby {
             labelAt(bx + 161, by + 194, 32, m.title, mapID == m.id ? gold : paper, .5);
             if (installed && press(m.code, bx, by, 322, 242)) {
                 mapID = m.id;
+                if (mapID != 4) bomb = false;
                 switchTo(Room);
             }
         }
@@ -775,7 +792,7 @@ struct Lobby {
             if (button(1465, 790 + i * 63, 408, 56, title[i]))
                 inspect = i;
         }
-        labelAt(960, 999, 28, "TEAM DEATHMATCH", muted, .5);
+        labelAt(960, 999, 28, mode(), muted, .5);
     }
     void explore() {
         const Arena scenes[] = {{14, "Lobby", "Lobby"},

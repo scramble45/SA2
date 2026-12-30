@@ -81,7 +81,7 @@ A client with gesture files sends `CQ_HS1` when the welcome lists `HS1`. Active 
 
 ### Bomb-mode placement checks
 
-Run `make check-bomb-sites` with the extracted game and generated map collision. This builds private site tables in `build/objectives`. The local server loads them with the optional objective switch below. Fly still uses team deathmatch.
+Run `make check-bomb-sites` with the extracted game and generated map collision. This builds private site tables in `build/objectives`. The local server loads them with the optional objective switch below. The Fly image includes only the 3Supply site table.
 
 * SA2ServerDev lines 194–201 set map 4 to a target of five rounds and 140 seconds. The 3Supply LD exports 715 and 716 define B and A. A has two convex boxes, including a narrow extension shared by ASupply. The exporter rejects hulls without all eight axis-aligned corners. Site presence does not establish which game modes a map supported.
 * Engine.u Volume line 44 checks the actor center. The simulation adds half the current pawn height to the foot position. [UE3 AVolume::Encompasses](https://github.com/CodeRedModding/UnrealEngine3/blob/601d6a1f50a0a4a67e3ee0c352333783408d1ba7/Development/Src/Engine/Src/UnPhysic.cpp#L2674-L2695) uses a brush point check. The simulation uses the transformed convex bounds, so exact boundary behavior remains unverified.
@@ -94,11 +94,11 @@ The offline round test uses the generated 3Supply collision and both objective s
 
 SA2TeamBombGamePlayerController lines 117–188 check a 100-unit view trace and apply a quarter-second server allowance. The simulation uses 405 ticks for standard defusing and 285 for Techkit or the no-kit fallback. It approximates the two hidden defuse meshes with scaled oriented bounds and checks static occlusion. The package test reads the actual mesh bounds and kit defaults.
 
-SA2TeamBombGameNoServer lines 284–334 and 382–413 supply the elimination and timeout rules. Blue wins simultaneous elimination before planting, red wins afterward. A solo human skips the pre-plant elimination check. The simulation allows the last round tick to complete a plant, replaces the round deadline with the fuse, and resolves fuse expiration before same-tick defusing. These edge orderings are implementation choices. Client room selection, kit inventory, effects and UI remain unconnected.
+SA2TeamBombGameNoServer lines 284–334 and 382–413 supply the elimination and timeout rules. Blue wins simultaneous elimination before planting, red wins afterward. A solo human skips the pre-plant elimination check. The simulation allows the last round tick to complete a plant, replaces the round deadline with the fuse, and resolves fuse expiration before same-tick defusing. These edge orderings are implementation choices. Kit selection, character actions and objective effects remain incomplete.
 
 ### B1 objective rooms
 
-Run `build/sa2-server --assets build/assets --bomb-sites build/objectives` after `make check-bomb-sites`. This adds B1 to the welcome. The standard hosted server starts without this switch. The following messages are extensions of the replacement protocol.
+Run `build/sa2-server --assets build/assets --bomb-sites build/objectives` after `make check-bomb-sites`. This adds B1 to the welcome. The hosted image enables this switch and keeps deathmatch as the default. The following messages are extensions of the replacement protocol.
 
 * Send `CQ_Bomb1 1` before browsing or reserving to select objective rooms, or `CQ_Bomb1 0` for team deathmatch. Room names remain globally unique. Only map 4 supports this preset. The room accepts human players before battle and waits for all participants to load. The start notice identifies SA2Game.SA2TeamBombGame, goal 5 and time 140.
 * Hold bit 16384 in the normal input to attempt planting as red or defusing as blue. Players have standard kits. Objective use suppresses gunfire while handling the objective. The server checks placement and aim. Kills count toward personal statistics. Dead players wait for the next round.

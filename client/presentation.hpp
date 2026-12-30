@@ -3,6 +3,21 @@
 #include <deque>
 
 namespace sa {
+struct ObjectiveState {
+    int tick = 0, round = 1, remaining = 8400, fuse = 0, site = 2;
+    Vec point;
+    int planter = -1, defuser = -1, result = 0, pause = 0, progress = 0;
+    int seconds() const { return ((site == 2 ? remaining : fuse) + 59) / 60; }
+    bool read(std::istream &in) {
+        std::string extra;
+        return (in >> tick >> round >> remaining >> fuse >> site >> point >> planter >> defuser >>
+                result >> pause >> progress) && !(in >> extra) && tick >= 0 && round >= 1 && round <= 9 &&
+               remaining >= 0 && remaining <= 8400 && fuse >= 0 && fuse <= 2400 && site >= 0 &&
+               site <= 2 && result >= 0 && result <= 5 && pause >= 0 && pause <= 180 &&
+               progress >= 0 && progress <= 420 && std::isfinite(point.len());
+    }
+};
+
 // SA2FirstPersonCameraWork.SA1AdjustFOV, with SA2WeapSniper timings.
 struct ScopeCamera {
     int from = 0;

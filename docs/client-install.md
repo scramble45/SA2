@@ -83,3 +83,11 @@ In **Options → Graphics → Max FPS**, choose **Uncapped** and press **Apply**
 The previous game data still loads. To see the new player animations, light samples, fire, smoke and weapon effects, merge the updated `build/assets` folder into your installation on either platform. The new files also include a lighting volume and particle table in each `maps/<level>/` folder. Replace the executable at the same time. Keep your own `build/master.cfg` and `build/sa2-settings.ini`.
 
 Under **Options → Graphics → Max FPS**, select **Uncapped** to remove the game's frame limit. A new profile starts at 62 FPS. The 84 and 120 FPS choices are still available. Use `--uncapped` for a single launch or `--max-graphics` for the highest preset with no cap. Graphics drivers and desktop compositors can still limit the display rate.
+
+### Bomb Mission preview (v0.1.56)
+
+Choose **Bomb Mission** in the room list or Create Room to switch to 3rd Supply Base. Have a friend join the waiting room in the same mode. Play starts automatically with both teams present. The first team to five rounds wins. To join by name, use `./play.sh --quick --bomb --room Supply` or `play.cmd --quick --bomb --room Supply` on a B1 server.
+
+Red can plant at A or B. Crouch, stop moving, aim at the floor and hold **Use** (default **E**) for seven seconds. Blue can aim at the planted marker and hold **Use** to defuse. Stay close and keep the marker in sight. The fuse lasts 40 seconds. After dying, wait for the next round.
+
+The preview uses a text HUD and site markers. The original C4 model, character animations, objective voice lines, halftime switching and spectator controls are still missing. Rooms start without bots and close to new players once play begins. For now both teams use standard kits.

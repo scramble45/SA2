@@ -4,6 +4,20 @@
 using namespace sa;
 int main() {
     {
+        ObjectiveState state;
+        auto read = [&](std::string row) {
+            std::istringstream in(row);
+            return state.read(in);
+        };
+        assert(read("3 1 8397 0 2 0 0 0 -1 -1 0 0 0") && state.seconds() == 140);
+        assert(read("601 1 7900 2299 0 2600 1100 29 1 -1 0 0 101"));
+        assert(state.seconds() == 39 && state.progress == 101);
+        assert(read("905 1 7900 1995 0 2600 1100 29 1 2 5 180 0"));
+        assert(state.defuser == 2 && state.pause == 180);
+        assert(!read("905 1 7900 1995 0 2600 1100 29 1 2 6 180 0"));
+        assert(!read("905 1 7900 1995 0 2600 1100 29 1 2 5"));
+    }
+    {
         ScopePrediction scope;
         Pawn p;
         p.trg = true;
