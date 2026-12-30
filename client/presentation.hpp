@@ -496,9 +496,19 @@ struct Reticle {
     WeaponSpread spread;
     bool jumped = false;
     bool read(std::istream &in) {
+        // Jumping and reloading set movement to 2, but weapon tuning can
+        // take it higher (4 for the Dragunov). SP1 covers the whole arsenal.
+        constexpr float maxMovement = [] {
+            float limit = 2.f;
+            for (const auto &primary : primaries) {
+                const auto &s = primary.item.spread;
+                limit = std::max({limit, s.standard, s.moving, s.crouched});
+            }
+            return limit;
+        }();
         std::string extra;
         return (in >> spread.movement >> spread.firing >> spread.fired >> jumped) &&
-               spread.movement >= 0 && spread.movement <= 2 && spread.firing >= 0 &&
+               spread.movement >= 0 && spread.movement <= maxMovement && spread.firing >= 0 &&
                spread.firing <= 1 && !(in >> extra);
     }
     void update(const Pawn &p, int keys, Movement motion, bool takeoff) {

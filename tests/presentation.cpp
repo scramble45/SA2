@@ -359,9 +359,30 @@ int main() {
         shooter.ak47 = true;
         reticle.update(shooter, 0, Movement::Grounded, false);
         assert(reticle.frame() == 8 && !reticle.spread.fired);
-        for (auto bad : {"-1 0 0 0", "0 1.1 0 0", "0 0 2 0", "0 0 0", "0 0 0 0 junk"}) {
+        for (auto bad : {"-1 0 0 0", "4.001 0 0 0", "0 1.1 0 0", "0 0 2 0", "0 0 0", "0 0 0 0 junk"}) {
             std::istringstream input(bad);
             assert(!reticle.read(input));
+        }
+    }
+    {
+        // SP1 is sent every third tick. An unscoped Dragunov crosses 2 during
+        // spawn protection and reaches 4 even if the player never moves.
+        for (unsigned id = 1; id <= std::size(primaries); ++id) {
+            Pawn p;
+            p.primary = id;
+            WeaponSpread source;
+            Reticle received;
+            for (int tick = 1; tick <= 120; ++tick) {
+                source.update(p, 0, false);
+                if (tick % 3)
+                    continue;
+                std::stringstream wire;
+                wire << std::setprecision(9) << source.movement << ' ' << source.firing
+                     << ' ' << source.fired << " 0";
+                assert(received.read(wire));
+                assert(received.spread.movement == source.movement);
+            }
+            assert(received.spread.movement == p.item().spread.standard);
         }
     }
     {

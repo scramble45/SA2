@@ -1896,11 +1896,18 @@ int main(int argc, char **argv) try {
                                            -1.52f, 1.52f);
                         }
                     }
-                    if (!g.stream.receive(8192, [&](auto line) { return g.message(line); }) ||
-                        g.clock - g.updated > 15)
-                        throw std::runtime_error(g.stream.error.empty()
-                                                     ? "Server connection closed or timed out"
-                                                     : g.stream.error);
+                    if (!g.stream.receive(8192, [&](const std::string &line) {
+                            if (g.message(line))
+                                return true;
+                            g.stream.error = line.compare(0, 2, "S ") == 0
+                                                 ? "Invalid match snapshot from server"
+                                                 : "Invalid match message from server";
+                            return false;
+                        }))
+                        throw std::runtime_error(g.stream.error.empty() ? "Server connection closed"
+                                                                        : g.stream.error);
+                    if (g.clock - g.updated > 15)
+                        throw std::runtime_error("Server connection timed out");
                     if (g.nextMap && playing && !quit) {
                         session->id = g.id;
                         session->sight = g.sendSight;
