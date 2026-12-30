@@ -28,17 +28,28 @@ jobs:
     timeout-minutes: 20
     environment: production
     env:
-      FLY_APP: ${{ vars.FLY_APP || secrets.FLY_APP }}
       RELEASE_TAG: git-${{ github.sha }}
     steps:
+      - name: Resolve the Fly app in the production environment
+        env:
+          APP_SETTING: ${{ vars.FLY_APP || secrets.FLY_APP }}
+        run: |
+          if [[ -z "$APP_SETTING" ]]; then
+            echo '::error::Missing FLY_APP. Add it under Settings > Secrets and variables > Actions > Variables.'
+            exit 1
+          fi
+          app="${APP_SETTING%.fly.dev}"
+          if [[ ! "$app" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+            echo '::error::Invalid FLY_APP. Use the app name without quotes, spaces, scheme or port.'
+            exit 1
+          fi
+          echo "::add-mask::$app"
+          echo "FLY_APP=$app" >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Compile the static Linux server
-        run: |
-          [[ "$FLY_APP" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo '::error::Set FLY_APP to the bare Fly app name in production'; exit 1; }
-          echo "::add-mask::$FLY_APP"
-          make build/server-static
+        run: make build/server-static
       - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
       - name: Load simulation tables from the private Fly registry
         env:

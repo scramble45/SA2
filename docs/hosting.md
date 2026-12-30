@@ -57,7 +57,7 @@ fly deploy --app YOUR_APP --remote-only --build-only --push --image-label sa2-ta
 fly tokens create deploy --app YOUR_APP --expiry 720h
 ```
 
-3. In the GitHub repository under **Settings → Environments**, create **production**. Restrict deployments to **main**. Set the environment variable `FLY_APP` to the app name alone and the environment secret `FLY_API_TOKEN` to the app-scoped token. The app name contains no domain or port.
+3. Under **Settings → Secrets and variables → Actions → Variables**, add the repository variable `FLY_APP`. For a host called `example-game.fly.dev`, enter only `example-game` without quotes, spaces or a port. Under **Settings → Environments**, create **production**, restrict deployments to **main** and add `FLY_API_TOKEN` as an environment secret. Avoid duplicate names across scopes. See [GitHub's variable settings](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables).
 4. Push a server or deployment change to **main**, or choose **Actions → Deploy SA2 server → Run workflow** on **main**. Both paths deploy automatically after testing the packaged executable. A release restarts the in-memory host and ends open matches. Client-only and documentation-only pushes skip deployment. Renew the token before it expires. App creation and paid IP allocation stay outside the workflow.
 5. Check the run summary for the verified commit. The workflow tags the image with `git-` followed by the full commit SHA. It requires one started Machine on that tag with passing health checks, then connects two test players over TLS and verifies discovery, firing and room cleanup. A failed post-deploy check marks the job failed and leaves the release in place for inspection.
 
