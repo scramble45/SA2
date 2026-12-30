@@ -21,7 +21,7 @@ OUT = ROOT / 'build/assets/audio'
 class LegacyAudioTests(unittest.TestCase):
     def test_mixer_keys(self):
         keys = [key for _, _, group in legacy.cues() for key in group]
-        expected = {'shot', 'near', 'usp-shot', 'usp-near', 'knife-slash', 'knife-stab'}
+        expected = {'shot', 'near', 'mp5-shot', 'mp5-near', 'usp-shot', 'usp-near', 'knife-slash', 'knife-stab'}
         expected.update(f'{event}{variant}' for event in ('hurt', 'hit', 'kill', 'knife-hit')
                         for variant in (1, 2))
         expected.update(f'step{surface}{variant}' for variant in (0, 1)
@@ -37,6 +37,7 @@ class LegacyAudioTests(unittest.TestCase):
                   for bank, cue, group in legacy.cues() for key in group}
         for name, weapon, remote, first, third in (
                 ('M4A1', 127, 129, 'shot', 'near'), ('USP45', 25, 27, 'usp-shot', 'usp-near'),
+                ('MP5', 119, 121, 'mp5-shot', 'mp5-near'),
                 ('Gurkha', 23, 25, 'knife-slash', 'knife-slash')):
             p = legacy.level.Package(ARCHETYPES / 'Weapons' / f'SA2Weapon_{name}.upk')
             fire = tagged(p, weapon, 'FireAnimData', array=True)
@@ -73,7 +74,7 @@ class LegacyAudioTests(unittest.TestCase):
         rows = [row.split() for row in (OUT / 'legacy.txt').read_text(encoding='ascii').splitlines()]
         sources = list(legacy.sources(CONTENT))
         self.assertEqual(rows, [[key, bank.stem, name] for key, bank, name in sources])
-        self.assertEqual(len({(bank, name) for _, bank, name in rows}), 50)
+        self.assertEqual(len({(bank, name) for _, bank, name in rows}), 52)
         for key, bank, name in sources:
             with self.subTest(key=key), wave.open(str(OUT / (key + '.wav')), 'rb') as clip:
                 self.assertEqual((clip.getnchannels(), clip.getsampwidth(), clip.getframerate()),

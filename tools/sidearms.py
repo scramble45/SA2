@@ -53,7 +53,7 @@ BODY_CLIPS = {
 BODY_CLIPS["Magnum"] = BODY_CLIPS["USP45"]
 
 
-def sample_tracks(pkg, index, sequence, bones, stride, *, sockets=False):
+def sample_tracks(pkg, index, sequence, bones, stride, *, sockets=False, samples=None):
     """Read long raw sequences and map tracks to each PSK's own bone order.
 
     The knife omits the 13 unweighted terminal bones of the hand skeleton.
@@ -67,8 +67,14 @@ def sample_tracks(pkg, index, sequence, bones, stride, *, sockets=False):
     track_count, = unpack_from('<I', pkg.data, pos)
     pos += 4
     tags = pkg.properties(entry.outer)[0]['TrackBoneNames']
-    names = [pkg.names[k].replace(' ', '-').encode() for k in np.frombuffer(tags, '<u4', offset=4)[::2]]
     lookup = {name: i for i, name in enumerate(bones['f0'])}
+    names = []
+    for k, number in np.frombuffer(tags, '<u4', offset=4).reshape(-1, 2):
+        name = pkg.names[k].replace(' ', '-')
+        # UE3 stores the displayed numeric FName suffix plus one.
+        if number and f'{name}_{number - 1}'.encode() in lookup:
+            name = f'{name}_{number - 1}'
+        names.append(name.encode())
     if (len(names) != track_count or len(set(names)) != track_count or
             not set(names) <= lookup.keys() or len(lookup) != len(bones)):
         raise ValueError(f'Incompatible rig for {sequence}')
@@ -91,6 +97,16 @@ def sample_tracks(pkg, index, sequence, bones, stride, *, sockets=False):
             data = np.frombuffer(pkg.data, '<f4', count * dst.shape[2], pos)
             dst[:, lookup[name]] = data.reshape(count, -1)[::stride]
             pos += width*count
+    if samples is not None and samples != n:
+        # PlayAnimationData stretches each sequence to the same action duration.
+        phase = np.linspace(0., n - 1, samples)
+        lo, hi = phase.astype(int), np.ceil(phase).astype(int)
+        mix = (phase - lo)[:, None, None]
+        positions = positions[lo] * (1 - mix) + positions[hi] * mix
+        start, end = rotations[lo], rotations[hi]
+        flip = (start * end).sum(axis=2, keepdims=True) < 0
+        rotations = start * (1 - mix) + np.where(flip, -end, end) * mix
+        # world() normalizes the shortest-path quaternion blend.
     rotations[:, 0, :3] *= -1
     r, t = fp_animation.world(bones['f3'], positions, rotations)
     return props['SequenceLength'], r, t, {lookup[name] for name in omitted}

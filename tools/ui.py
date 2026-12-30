@@ -261,7 +261,7 @@ def kill_icons(hud, out):
     movie = 'SA2HUD_KillLog'
     sprites = Sprites(hud, movie)
     shapes = {u16(data): data for kind, data in gfx_tags(hud, movie) if kind == 2}
-    for name, index in [('G400', 86), ('USP45', 88), ('TRG21', 92), ('AK47', 104),
+    for name, index in [('G400', 86), ('USP45', 88), ('TRG21', 92), ('AK47', 104), ('MP5', 102),
                         ('M4A1', 106), ('M16', 110), ('Gurkha', 120)]:
         bits = Bits(shapes[index + 1][2:])
         n = bits.get(5)

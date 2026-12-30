@@ -43,7 +43,7 @@ def inventory(root=ROOT):
     for name in ("radar cone teammate timer score ammo crosshair damage health-red health-blue "
                  "health-plain scoreboard row-red row-blue m4a1-icon").split():
         sprite(name)
-    for name in "G400 USP45 TRG21 AK47 M4A1 M16 Gurkha Magnum head wall".split():
+    for name in "G400 USP45 TRG21 AK47 MP5 M4A1 M16 Gurkha Magnum head wall".split():
         sprite("kill-" + name)
     for name in "wall0 wall1 wall2 wall3 floor body spray hit dot streak head spot".split():
         sprite("blood/" + name)
@@ -58,7 +58,7 @@ def inventory(root=ROOT):
         sprite("menu/" + name)
     for name in ("toolbar toolbar-storage toolbar-shop panel tab tab-first tab-first-on tab-on tab-hover "
                  "use use-hover delete info info-blue info-red info-side info-tab info-tab-on equipped "
-                 "filter-on filter-line weapon weapon-hover weapon-ak47 weapon-m16 weapon-trg21 weapon-m4a1 weapon-usp45 weapon-magnum weapon-gurkha "
+                 "filter-on filter-line weapon weapon-hover weapon-ak47 weapon-m16 weapon-trg21 weapon-mp5 weapon-m4a1 weapon-usp45 weapon-magnum weapon-gurkha "
                  "slots-open slots-open-hover slots-close slots slot slot-empty slot-on slot-hover").split():
         sprite("inventory/" + name)
     for name in ("esc-bg esc-dialog esc-fill esc-hover esc-leave-hover esc-thumb esc-track close close-hover "
@@ -94,13 +94,15 @@ def inventory(root=ROOT):
     for sheet in (2789, 2792, 2829, 2861, 2864, 2874, 2878, 2880, 2888, 2896, 2908,
                   2915, 2916, 2920, 2925, 2927, 2929):
         sprite(f"weapon-fx/{sheet}")
-    for sheet in (2786, 2823, 2840, 2841, 2860, 2890, 2899, 2900, 22547, 22548):
+    for sheet in (2786, 2823, 2840, 2841, 2860, 2890, 2899, 2900, 2901, 22547, 22548):
         sprite(f"weapon-fx/{sheet}")
     sprite("TRG21/scope")
+    add("MP5/held.bin")
     add("preview/ak47.bin")
     for part in ("weapon.bin", "motion.txt", "hands.frames", "joints.frames", "joints.bin"):
         add("AK47/" + part)
         add("M16/" + part)
+        add("MP5/" + part)
         add("TRG21/" + part)
         add("G400/" + part)
     for rifle in ("AK47", "M4A1"):

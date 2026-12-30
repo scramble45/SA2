@@ -37,6 +37,26 @@ class AK47(unittest.TestCase):
                     hi = np.maximum(pose[:, 5], pose[:, 7])[:, None]
                     self.assertTrue(np.all((pose[:, 8:] >= lo - 1e-5) & (pose[:, 8:] <= hi + 1e-5)))
 
+    def test_mp5(self):
+        with TemporaryDirectory() as folder, source() as archive:
+            out = Path(folder)
+            build(archive, out, 'MP5')
+            actions = [line.split()[0] for line in (out / 'motion.txt').read_text().splitlines()]
+            self.assertEqual(Counter(actions), dict(idle=241, fire=11, reload=88, reload1=96,
+                                                    select=26, postfire=60))
+            ids = np.fromfile(out / 'joints.bin', 'u1')
+            self.assertEqual((len(ids), set(ids)), (29925, {1, 3, 5, 7, 9}))
+            self.assertEqual((out/'weapon.bin').stat().st_size - (out/'held.bin').stat().st_size,
+                             int((ids == 7).sum()) * 32)
+            for name, count in [('hands', 89), ('joints', 10)]:
+                pose = np.fromfile(out / (name + '.frames'), '<f4').reshape(522, count, 3, 4)
+                self.assertTrue(np.isfinite(pose).all())
+                self.assertTrue(np.allclose(np.linalg.det(pose[..., :3]), 1, atol=.001))
+            # UE3's FName suffix 1 is the seated magazine, suffix 2 is the spare.
+            self.assertLess(np.linalg.norm(pose[0, 9, :, 3]), .01)
+            self.assertGreater(np.linalg.norm(pose[0, 7, :, 3]), 30)
+            self.assertGreater(np.ptp(pose[252:340, 9, 2, 3]), 10)
+
     def test_m16(self):
         with TemporaryDirectory() as folder, source() as archive:
             out = Path(folder)

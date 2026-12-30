@@ -15,9 +15,10 @@ else:
 
 # First-person and remote flashes followed by first-person and remote casings.
 SYSTEMS = (21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569)
+SMG = (21562, 21563)
 SNIPER = (21564, 21565, 21572, 21573)
 TEXTURES = {-258: 2786, -272: 2840, -273: 2841, -262: 2823, -277: 2860, -301: 2890,
-            -304: 2899, -305: 2900, 13886: 22547, 13887: 22548}
+            -304: 2899, -305: 2900, -306: 2901, 13886: 22547, 13887: 22548}
 VARIANTS = 8
 
 
@@ -48,6 +49,20 @@ def ak_sockets(content):
                 or props['SocketName'] != name
                 or props['BoneName'] != ('World_Dummy' if index == 66 else 'Bone001')):
             raise ValueError(f'Unexpected AK47 {name}')
+        yield props['RelativeLocation']
+
+
+def mp5_sockets(content):
+    base = content / 'Weapon/Weapon_Original/Weapon_Asset'
+    for part, index, name in [('Barrel', 34, 'MuzzleFlashSocket'), ('Upper', 77, 'ShellEjectSocket'),
+                              ('Upper', 80, 'MuzzleFlashLightSocket')]:
+        path, = base.rglob(f'SMG_MP5_{part}_00.upk')
+        pkg = fx.Package(path)
+        props = pkg.properties(index)[0]
+        if (pkg.exports[pkg.exports[index].outer].name != f'SMG_MP5_{part}_000_L0'
+                or props['SocketName'] != name
+                or props['BoneName'] != ('World_Dummy' if index == 80 else 'Bone001')):
+            raise ValueError(f'Unexpected MP5 {name}')
         yield props['RelativeLocation']
 
 
@@ -443,6 +458,11 @@ def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
         for socket in trg_sockets(content):
             print(*socket, file=table)
         for system in SNIPER:
+            write_system(system)
+        print('MP5', file=table)
+        for socket in mp5_sockets(content):
+            print(*socket, file=table)
+        for system in SMG:
             write_system(system)
 
 

@@ -54,10 +54,11 @@ def settings(p, index):
 
     result = dict(source=p.path(index), export=index, range=unpack_from('<f', props['WeaponRange'], 4)[0],
                   damage=floats('InstantHitDamage'), fire=animations('FireAnimData'),
-                  equip=animation(tagged(p, index, 'EquipAnimData')), put_down=props['PutDownTime'])
+                  equip=animation(tagged(p, index, 'EquipAnimData')), put_down=props.get('PutDownTime'))
     if 'ReloadAnimData' in props:
         result.update(reload=animations('ReloadAnimData'), post=animation(tagged(p, index, 'PostFireAnimData')),
-                      fire_modes=[p.names[n] for n, _ in level._array(props['FireModeTypes'], 'ii')],
+                      fire_modes=[p.names[n] for n, _ in level._array(props['FireModeTypes'], 'ii')]
+                      if 'FireModeTypes' in props else None,
                       magazine=unpack_from('<i', props['MaxMagazineSize'], 4)[0],
                       capacity=unpack_from('<i', props['MaxAmmoCount'], 4)[0],
                       dry=p.path(props['EmptyClipSound']))
@@ -142,8 +143,9 @@ def build(content, output, inspect=False):
     usp = settings(level.Package(weapons / 'SA2Weapon_USP45.upk'), 25)
     knife = settings(level.Package(weapons / 'SA2Weapon_Gurkha.upk'), 23)
     magnum = settings(level.Package(weapons / 'SA2Weapon_Magnum.upk'), 16)
+    smg = settings(level.Package(weapons / 'SA2Weapon_MP5.upk'), 119)
     if inspect:
-        print(json.dumps([usp, knife, magnum], indent=2))
+        print(json.dumps([usp, knife, magnum, smg], indent=2))
         return
 
     files = {p.stem.casefold(): p for p in (root / 'SA2_Snd/Snd_Original').rglob('*.upk')}
@@ -232,7 +234,16 @@ def build(content, output, inspect=False):
         raise ValueError('Expected a shared Magnum reload')
     for key, export, action in [('magnum-equip', 29, magnum['equip']), ('magnum-reload', 37, magnum['reload'][0])]:
         write(key, revolver, action['sequence'], timed_clip(anim, revolver, action, export=export))
-    if len(manifest) != 53 or len({row.split()[0] for row in manifest}) != len(manifest):
+    mp5 = bank('sa2_weapon_mp5')
+    emit(['mp5-shot'], smg['fire'][0]['cue'])
+    emit(['mp5-dry'], smg['dry'])
+    emit(['mp5-near', 'mp5-far'], mp5.path(14))
+    emit(['mp5-lobby'], mp5.path(15))
+    anim = level.Package(next((root / 'Animation/Anim_Original').rglob('Anim_PC_FP_MP5.upk')))
+    for key, export, action in [('mp5-equip', 72, smg['equip']), ('mp5-reload', 74, smg['reload'][0]),
+                                ('mp5-empty-reload', 73, smg['reload'][1])]:
+        write(key, mp5, action['sequence'], timed_clip(anim, mp5, action, export=export))
+    if len(manifest) != 61 or len({row.split()[0] for row in manifest}) != len(manifest):
         raise ValueError('Unexpected loadout clip set')
     (out / 'loadout.txt').write_text('\n'.join(manifest)+'\n', encoding='ascii')
     print(f'Exported {len(manifest)} stereo effects to {out}')

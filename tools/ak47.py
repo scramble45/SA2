@@ -22,6 +22,14 @@ M16_CLIPS = [('idle', 'FP_Idle_M16', 45, 49, 1),
              ('postfire', 'FP_PostFire_M16', 46, 55, 1)]
 
 
+MP5_CLIPS = [('idle', 'FP_Idle_MP5', 78, 102, 1),
+             ('fire', 'FP_Fire_MP5', 82, 99, 1),
+             ('reload', 'FP_Reload2_MP5', 73, 107, 1),
+             ('reload1', 'FP_Reload1_MP5', 74, 106, 1),
+             ('select', 'FP_Select_MP5', 72, 108, 1),
+             ('postfire', 'FP_Postfire_MP5', 75, 105, 1)]
+
+
 # Keep the original AK47 export readable by clients through v0.1.16.
 FULL_AK = [(key, seq, gun, arms, 1) for key, seq, gun, arms, _ in CLIPS]
 FULL_AK.append(('postfire', 'FP_PostFire_AK', 100, 132, 1))
@@ -34,12 +42,18 @@ def build(archive, out, rifle='AK47', *, full=False):
         'AK47': (FULL_AK if full else CLIPS, {1, 3, 4, 7}),
         'M4A1': (FULL_M4, {1, 3, 5, 7}),
         'M16': (M16_CLIPS, {1, 2, 4}),
+        'MP5': (MP5_CLIPS, {1, 3, 5, 7, 9}),
     }[rifle]
     out.mkdir(parents=True, exist_ok=True)
-    pkg = models.Package(models.ANIMATION.with_name(f'Anim_PC_FP_{rifle}.upk'))
+    animation = models.ANIMATION.with_name(f'Anim_PC_FP_{rifle}.upk')
+    if rifle == 'MP5':
+        animation = animation.parent.parent / 'Anim_PC_FP_SMG' / animation.name
+    pkg = models.Package(animation)
     batches, joints = [], []
-    for part in ('Upper', 'Barrel', 'Stock', 'Magazine'):
+    for part in ('Upper', 'Barrel', 'Lower' if rifle == 'MP5' else 'Stock', 'Magazine'):
         path = models.RIFLE.replace('M4A1', rifle).format(part)
+        if rifle == 'MP5':
+            path = path.replace('AR_MP5', 'SMG_MP5')
         texture = path.replace('_L0.psk', '_D.tga')
         if rifle == 'M16' and part == 'Stock':
             path = path.replace('M16_Stock_000', 'M16_stock_000')
@@ -57,6 +71,18 @@ def build(archive, out, rifle='AK47', *, full=False):
         np.add.at(points, (weights['f1'], weights['f2']), weights['f0'])
         joints.append(points[sidearms.vertex_order(selection)])
     vertices = np.concatenate(joints)
+    if rifle == 'MP5':
+        # The unanimated front sight is rigidly parented to Bone001.
+        if bones['f0'][15] != b'Bone_FrontSight' or bones['f3'][15] != 1 or vertices[:, 10:15].any():
+            raise ValueError('Unexpected MP5 attachment rig')
+        vertices[:, 1] += vertices[:, 15]
+        bones, vertices = bones[:10], vertices[:, :10]
+        # Hide the spare magazine in the rigid third-person and preview model.
+        (_, mag), = batches[-1]
+        spare = joints[-1][:, 7] > 0
+        if not spare.any() or np.any(spare.reshape(-1, 3) != spare[::3, None]):
+            raise ValueError('Expected independent MP5 magazine geometry')
+        models.write(archive, out / 'held.bin', batches[:-1] + [[(batches[-1][0][0], mag[~spare])]])
     if set(np.flatnonzero(vertices.any(axis=0))) != expected or not np.allclose(vertices.sum(axis=1), 1):
         raise ValueError('Unexpected rifle skin weights')
     # Shared magazine vertices follow both bones. Store one matrix for each
@@ -102,9 +128,11 @@ def animate(archive, out, bones, pkg, clips, weighted, combined=False, blends=()
             locations = np.concatenate((locations[:, :1], locations[:, len(hands):]), axis=1)
         if omitted.intersection(weighted) or pkg.properties(arms)[0]['SequenceName'] != name:
             raise ValueError('Unmatched weapon tracks')
-        length, hr, ht, _ = sidearms.sample_tracks(pkg, arms, name, rig if combined else hands, stride)
+        resample = name == 'FP_Reload2_MP5'
+        length, hr, ht, _ = sidearms.sample_tracks(pkg, arms, name, rig if combined else hands, stride,
+                                                  samples=len(rotations) if resample else None)
         hr, ht = hr[:, :len(hands)], ht[:, :len(hands)]
-        if length != duration or len(hr) != len(rotations):
+        if (not resample and length != duration) or len(hr) != len(rotations):
             raise ValueError('Hand and weapon timing mismatch')
         for i, time in enumerate(np.linspace(0, duration, len(rotations))):
             r, t = rotations[i], locations[i]
@@ -166,5 +194,6 @@ if __name__ == '__main__':
         build(archive, out)
         hand_rigs(archive, out)
         build(archive, out.parent / "M16", "M16")
+        build(archive, out.parent / "MP5", "MP5")
         for rifle in ('M4A1', 'AK47'):
             build(archive, out.parent / 'rifles' / rifle, rifle, full=True)

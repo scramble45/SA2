@@ -48,8 +48,8 @@ class WeaponFXTest(unittest.TestCase):
         self.assertEqual((props(2261)['Texture'], props(2262)['Texture']), (2786, 2860))
         self.assertEqual(props(2786)['UnpackMin'], -1)
         self.assertFalse(props(2786)['SRGB'])
-        self.assertEqual([s for s in wf.SYSTEMS + wf.SNIPER
-                          if any(l[1] == 2786 for l in wf.bursts(wp, s))], [21551, 21558, 21565])
+        self.assertEqual([s for s in wf.SYSTEMS + wf.SNIPER + wf.SMG
+                          if any(l[1] == 2786 for l in wf.bursts(wp, s))], [21551, 21558, 21565, 21563])
 
     def test_sources(self):
         wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
@@ -136,7 +136,8 @@ class WeaponFXTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             out = Path(d)
             wf.build(out=out)
-            self.assertEqual(len(list(out.glob('*.rgba'))), 38)
+            self.assertEqual(len(list(out.glob('*.rgba'))), 39)
+            self.assertTrue((out/'2901.rgba').is_file())
             with (out/'g400-lods.txt').open() as stream:
                 self.assertEqual(stream.readline().split(), ['GL01', '6', '8'])
                 for surface, mid, far in [('Stone', 2000, 4000), ('Metal', 1800, 3000),
@@ -304,7 +305,11 @@ class WeaponFXTest(unittest.TestCase):
                 self.assertEqual(stream.readline().strip(), 'TRG21')
                 for point in wf.trg_sockets(fx.SOURCE):
                     self.assertEqual(tuple(map(float, stream.readline().split())), point)
-                for system in wf.SNIPER:
+                for system in wf.SNIPER + wf.SMG:
+                    if system == wf.SMG[0]:
+                        self.assertEqual(stream.readline().strip(), 'MP5')
+                        for point in wf.mp5_sockets(fx.SOURCE):
+                            self.assertEqual(tuple(map(float, stream.readline().split())), point)
                     for variant in range(8):
                         code, n, size = map(int, stream.readline().split())
                         self.assertEqual((code, n), (system, variant))
