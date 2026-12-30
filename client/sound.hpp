@@ -32,6 +32,10 @@ struct Sound {
     std::map<int, Source> ambience;
     std::map<std::string, Sample> clips;
     std::array<Voice, 64> voices{};
+    // Keep the start cue out of the rotating effects pool. Its cursor also
+    // drives the lobby fade, independent of loading time and frame rate.
+    Voice startCue;
+    const Sample *afterResult = nullptr;
     SDL_AudioDeviceID device = 0;
     size_t next = 0;
     std::mt19937 rng{2016};
@@ -41,28 +45,44 @@ struct Sound {
         auto *output = reinterpret_cast<float *>(data);
         int frames = size / 8;
         SDL_memset(data, 0, size);
-        for (auto &v : audio.voices) {
+        for (size_t i = 0; i <= audio.voices.size(); ++i) {
+            Voice &v = i == audio.voices.size() ? audio.startCue : audio.voices[i];
             if (!v.sample)
                 continue;
-            float gain = (&v == &audio.voices[0]) ? audio.musicVolume : audio.effectsVolume;
+            float gain = i == 0 ? audio.musicVolume : audio.effectsVolume;
             int skip = std::min(frames, v.delay);
             v.delay -= skip;
             for (int j = skip; j < frames; ++j) {
+                float level = gain;
+                if (i == 0 && audio.startCue.sample) {
+                    size_t at = audio.startCue.cursor + 2 * size_t(j);
+                    if (at >= audio.startCue.sample->size()) {
+                        v = {};
+                        break;
+                    }
+                    level *= 1 - float(at) / audio.startCue.sample->size();
+                }
                 if (v.pitch == 1) {
-                    output[j * 2] += (*v.sample)[v.cursor++] * v.left * gain;
-                    output[j * 2 + 1] += (*v.sample)[v.cursor++] * v.right * gain;
+                    output[j * 2] += (*v.sample)[v.cursor++] * v.left * level;
+                    output[j * 2 + 1] += (*v.sample)[v.cursor++] * v.right * level;
                 } else {
                     const float *frame = v.sample->data() + v.cursor;
                     const float *next = v.cursor + 2 < v.sample->size() ? frame + 2 : frame;
-                    output[j * 2] += (frame[0] + (next[0] - frame[0]) * v.fraction) * v.left * gain;
-                    output[j * 2 + 1] += (frame[1] + (next[1] - frame[1]) * v.fraction) * v.right * gain;
+                    output[j * 2] += (frame[0] + (next[0] - frame[0]) * v.fraction) * v.left * level;
+                    output[j * 2 + 1] += (frame[1] + (next[1] - frame[1]) * v.fraction) * v.right * level;
                     v.fraction += v.pitch;
                     int advance = int(v.fraction);
                     v.cursor += 2 * advance;
                     v.fraction -= advance;
                 }
                 if (v.cursor >= v.sample->size()) {
+                    if (!i && audio.afterResult) {
+                        v = {audio.afterResult, 0, .72f, .72f, 0, true};
+                        audio.afterResult = nullptr;
+                    }
                     if (!v.loop) {
+                        if (&v == &audio.startCue)
+                            audio.voices[0] = {};
                         v = {};
                         break;
                     }
@@ -195,11 +215,33 @@ struct Sound {
             volume(music, fx);
     }
     std::string oldHit(std::string sound) { return "sa1-" + sound + std::to_string(1 + rng() % 2); }
+    void beginMatch() {
+        if (!device)
+            return;
+        const auto &sample = clips.at("start");
+        SDL_LockAudioDevice(device);
+        afterResult = nullptr;
+        startCue = {&sample, 0, .45f, .45f};
+        SDL_UnlockAudioDevice(device);
+    }
+    void menuMusic(bool room) {
+        if (!device)
+            return;
+        const auto *clip = &clips.at(room ? "room" : "lobby");
+        SDL_LockAudioDevice(device);
+        Voice &track = voices[0];
+        if (track.sample && !track.loop)
+            afterResult = clip;
+        else if (track.sample != clip)
+            track = {clip, 0, .72f, .72f, 0, true};
+        SDL_UnlockAudioDevice(device);
+    }
     void music(const std::string &name = "", bool loop = true) {
         if (!device)
             return;
         auto *clip = name.empty() ? nullptr : &clips.at(name);
         SDL_LockAudioDevice(device);
+        afterResult = nullptr;
         voices[0] = {clip, 0, .72f, .72f, 0, loop};
         SDL_UnlockAudioDevice(device);
     }
@@ -234,10 +276,16 @@ struct Sound {
             play("call-Bomb-Uninstall-1", .65f * gain, pan, 0, 1, actor);
         }
     }
-    void clear() {
+    enum class Transition { Stop, Map, Menu };
+    void clear(Transition transition = Transition::Stop) {
         if (device)
             SDL_LockAudioDevice(device);
-        voices = {};
+        std::fill(voices.begin() + 1, voices.end(), Voice{});
+        if (transition != Transition::Map)
+            startCue = {};
+        if (transition == Transition::Stop || (!startCue.sample && voices[0].loop))
+            voices[0] = {};
+        afterResult = nullptr;
         if (device)
             SDL_UnlockAudioDevice(device);
         ambience.clear();
@@ -252,7 +300,7 @@ struct Sound {
         return {gain, d.dot(look(p.yaw + pi * .5f)) / std::max(inner, dist + .01f)};
     }
     void scene(const std::string &name) {
-        clear();
+        clear(Transition::Map);
         surfaces.clear();
         std::ifstream geom("assets/audio/" + name + ".surfaces");
         Surface f;

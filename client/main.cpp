@@ -1708,8 +1708,7 @@ int main(int argc, char **argv) try {
                 SDL_SetWindowTitle(win, ("Sudden Attack 2   /   " + level.title).c_str());
                 SDL_GL_GetDrawableSize(win, &width, &height);
                 glViewport(0, 0, width, height);
-                audio.music();
-                audio.play("start", .45f);
+                audio.beginMatch();
                 Hud ui(level);
                 ui.loadingScreen(float(width) / height);
                 SDL_GL_SwapWindow(win);

@@ -10,6 +10,45 @@ int main() {
         Sound sound;
         assert(sound.device);
         SDL_PauseAudioDevice(sound.device, 1);
+        {
+            sound.music("lobby");
+            sound.beginMatch();
+            const auto &start = sound.clips.at("start");
+            const auto &music = sound.clips.at("lobby");
+            std::vector<float> out(start.size());
+            auto mix = [&](size_t from, size_t to) {
+                Sound::mix(&sound, reinterpret_cast<Uint8 *>(out.data() + from), (to - from) * sizeof(float));
+            };
+            mix(0, 2048);
+            for (int i = 0; i < 100; ++i)
+                sound.play("equip");
+            sound.scene("WareHouse");
+            assert(sound.startCue.cursor == 2048 && sound.voices[0].cursor == 2048);
+            mix(2048, out.size());
+            for (size_t i = 0; i < out.size(); ++i) {
+                float fade = 1 - float(i & ~size_t(1)) / out.size();
+                float expected = start[i] * .45f * sound.effectsVolume + music[i] * .72f * sound.musicVolume * fade;
+                assert(std::abs(out[i] - expected) < .00001f);
+            }
+            assert(!sound.startCue.sample && !sound.voices[0].sample);
+            sound.beginMatch();
+            sound.clear();
+            assert(!sound.startCue.sample);
+            sound.music("win", false);
+            sound.clear(Sound::Transition::Menu);
+            sound.menuMusic(false);
+            sound.menuMusic(true);
+            assert(sound.voices[0].sample == &sound.clips.at("win"));
+            sound.voices[0].cursor = sound.voices[0].sample->size() - 2;
+            mix(0, 8);
+            assert(sound.voices[0].sample == &sound.clips.at("room") && sound.voices[0].cursor == 6);
+            sound.menuMusic(true);
+            assert(sound.voices[0].cursor == 6);
+            sound.menuMusic(false);
+            assert(sound.voices[0].sample == &music);
+            sound.clear();
+            sound.next = 0;
+        }
         for (auto [level, prefix] : std::map<std::string, std::string>{
                  {"CastleTown", "ladderMetal"}, {"MGarden", "ladderWood"}, {"NigerDelta", "ladderDelta"}}) {
             bool mixed = level == "NigerDelta";

@@ -1468,8 +1468,9 @@ struct Lobby : Equipment {
         error = reason;
         SDL_SetRelativeMouseMode(SDL_FALSE);
         joining = false;
-        sound.clear();
-        sound.music("lobby");
+        sound.clear(Sound::Transition::Menu);
+        bool roomMusic = page == Room;
+        sound.menuMusic(roomMusic);
         SDL_SetWindowTitle(window, "Sudden Attack 2   /   Lobby");
         while (!joining && !quit) {
             auto frame = SDL_GetPerformanceCounter();
@@ -1517,6 +1518,10 @@ struct Lobby : Equipment {
                     if (label(candidate, field == 1 ? 16 : 40))
                         s = candidate;
                 }
+            }
+            if ((page == Home || page == Room) && roomMusic != (page == Room)) {
+                roomMusic = page == Room;
+                sound.menuMusic(roomMusic);
             }
             chat.update(master, field == 1 ? chat.identity : player, SDL_GetTicks());
             if (page == Characters || page == Home || page == Room)
