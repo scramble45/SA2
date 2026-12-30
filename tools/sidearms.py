@@ -43,7 +43,7 @@ BODY_CLIPS = {
 }
 
 
-def sample_tracks(pkg, index, sequence, bones, stride):
+def sample_tracks(pkg, index, sequence, bones, stride, *, sockets=False):
     """Read long raw sequences and map tracks to each PSK's own bone order.
 
     The knife omits the 13 unweighted terminal bones of the hand skeleton.
@@ -63,7 +63,8 @@ def sample_tracks(pkg, index, sequence, bones, stride):
             not set(names) <= lookup.keys() or len(lookup) != len(bones)):
         raise ValueError(f'Incompatible rig for {sequence}')
     omitted = set(lookup) - set(names)
-    if any(not name.endswith(b'Nub') for name in omitted):
+    if any(not (name.endswith(b'Nub') or (sockets and name.lower().endswith(b'_socket')))
+           for name in omitted):
         raise ValueError(f'Missing animation tracks in {sequence}')
     frames = props['NumFrames']
     if not 1 < frames <= 1024 or (frames - 1) % stride:
