@@ -12,9 +12,10 @@ struct Game {
     Post post;
     Hud &hud;
     Sound &sound;
-    std::map<int, float> footsteps, swings;
+    std::map<int, float> footsteps, firedAt;
     std::map<int, int> feet;
-    int streak = 0, selected = 0, previous = 1, killWeapon = 0;
+    int streak = 0, award = 0, lethalFrom = -1, lethalTarget = -1, selected = 0, previous = 1,
+        killWeapon = 0;
     bool walking = false;
     void choose(int slot) {
         if (selected == slot)
@@ -174,6 +175,10 @@ struct Game {
             HitEvent e;
             if (!e.read(in))
                 return false;
+            if (e.lethal) {
+                lethalFrom = e.from;
+                lethalTarget = e.to;
+            }
             if (e.located() && pawns.count(e.to)) {
                 view.wound(e, pawns.at(e.to), clock, id == e.to);
                 if (id == e.to) {
@@ -204,7 +209,10 @@ struct Game {
                 !std::isfinite(direction.len()) || direction.len() > 1.01f || killWeapon < 0 ||
                 killWeapon > 2 || !label(killer, 16) || !label(victim, 16))
                 return false;
-            if (victimID == id || self.name == killer) {
+            // The preceding lethal hit identifies the shooter even for duplicate names.
+            bool mine = lethalTarget == victimID ? lethalFrom == id : self.name == killer;
+            lethalTarget = -1;
+            if (victimID == id || mine) {
                 died = victimID == id;
                 opponent = died ? killer : victim;
                 markTime = clock;
@@ -212,14 +220,19 @@ struct Game {
             view.impacts[victimID] = {direction, bool(head)};
             kill = killer + "   " + (head ? "HEADSHOT" : loadout[killWeapon].name) + "   " + victim;
             killTime = clock;
-            if (self.name == killer) {
+            if (mine && victimID != id) {
                 streak = clock - lastKill < 5 ? streak + 1 : 1;
                 lastKill = clock;
+                award = streak >= 2            ? std::min(streak, 9)
+                        : head                 ? 10
+                        : killWeapon == Gurkha ? 11
+                        : !a && !b             ? 1
+                                               : 0;
                 if (prefs.killStyle && (head || killWeapon == Gurkha || streak >= 2)) {
                     std::string voice = self.character >= 6 ? "sa1-female-" : "sa1-";
-                    if (head)
+                    if (streak == 1 && head)
                         voice += "Headshot";
-                    else if (killWeapon == Gurkha)
+                    else if (streak == 1 && killWeapon == Gurkha)
                         voice += "Knifeshot";
                     else {
                         voice += std::to_string(std::min(streak, 8)) + "Kill";
@@ -227,7 +240,7 @@ struct Game {
                             voice += "-alt";
                     }
                     sound.play(voice);
-                } else if (head)
+                } else if (streak == 1 && head)
                     sound.play("Headshot");
                 else if (streak >= 2)
                     sound.play(std::to_string(std::min(streak, 5)) + "Kill");
@@ -261,7 +274,7 @@ struct Game {
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
                 if (p.weapon != old.weapon || !p.hp)
-                    swings.erase(p.id);
+                    firedAt.erase(p.id);
                 if (p.weapon != old.weapon) {
                     if (p.id == id) {
                         shot = -10;
@@ -275,8 +288,8 @@ struct Game {
                 }
                 if (p.shots > old.shots) {
                     sound.shot(self, p, world);
-                    if (p.weapon == Gurkha && p.id != id)
-                        swings[p.id] = clock;
+                    if (p.id != id && p.hp && old.hp && p.weapon == old.weapon)
+                        firedAt[p.id] = clock;
                     if (p.id == id)
                         shot = clock;
                 }
@@ -353,6 +366,7 @@ struct Game {
             previous = USP45;
             shot = -10;
             lastKill = -20;
+            streak = award = 0;
             if (started >= 0)
                 std::cout << "Spawned " << self.name << " at " << self.pos << std::endl;
             yaw = self.yaw;
@@ -380,6 +394,8 @@ struct Game {
                 it = view.impacts.erase(it);
             else
                 ++it;
+        for (auto it = firedAt.begin(); it != firedAt.end();)
+            it = state.count(it->first) ? std::next(it) : firedAt.erase(it);
         pawns.swap(state);
         return true;
     }
@@ -423,7 +439,7 @@ struct Game {
                 Pawn f = p;
                 f.pos = xyz;
                 view.shadow(world, xyz, 40);
-                view.actor(f, clock, swings.count(pid) ? clock - swings.at(pid) : 100);
+                view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100);
             }
         view.blood.scene(view.level.receiver, camera, clock);
         post.apply(&view.env);
@@ -466,6 +482,8 @@ struct Game {
         hud.draw(self, pawns, tick, a, b, goal, end, tab, clock - hurt,
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
                  clock - killTime < 4 ? kill : "", killWeapon, enemy, age);
+        if (!paused && !tab && !end && self.hp && !died)
+            hud.killEvent(award, clock - lastKill);
         if (!paused && !tab && !end)
             hud.status(self, replaceSeconds(), quickDelay, opponent, died, clock - markTime);
         if (!paused && !tab) {

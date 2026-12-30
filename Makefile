@@ -39,6 +39,7 @@ data:
 	python3 tools/character_materials.py
 	python3 tools/sidearms.py
 	python3 tools/secondary.py
+	python3 tools/fire_poses.py
 	python3 tools/preview_poses.py
 	python3 tools/dynamics.py
 	python3 tools/ragdoll.py

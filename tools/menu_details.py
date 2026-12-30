@@ -131,6 +131,14 @@ def build(content, out):
     out.mkdir(parents=True, exist_ok=True)
     ui = content / 'SA-RE/UI'
     hud = Package(ui / 'SA2HUD.upk')
+    # Scaleform sprite IDs are hexadecimal in the exported texture names.
+    for index in (4, 7, 9, 15, 19, 26, 29, 32, 36, 40, 44, 48, 52, 56, 60, 68):
+        name = f'SA2HUD_KillEvent_I{index:X}'
+        try:
+            image = unpacked(hud, name)
+        except ValueError:
+            image = texture(hud, name)
+        save(out, f'kill-event-{index}', image)
     escape(hud, out)
     respawn(hud, out)
     replace_weapon(hud, out)

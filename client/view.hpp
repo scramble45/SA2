@@ -294,7 +294,46 @@ inline void modelDetail(const Model &model, int &applied) {
     }
     applied = prefs.character;
 }
+// Signed 1/64-unit offsets, in soldier triangle order. Apply on top of either
+// the stationary or moving lower body without resetting its walk cycle.
+struct FirePose {
+    struct Delta {
+        int16_t x, y, z;
+        Vec value() const { return Vec{float(x), float(y), float(z)} * (1.f / 64); }
+    };
+    bool checked = false;
+    std::vector<Delta> data;
+    size_t a = 0, b = 0;
+    float mix = 0, weight = 0;
+    void sample(const Pawn &p, float age, size_t stride, const std::string &base) {
+        weight = 0;
+        int keys = p.weapon == M4A1 ? 5 : 11;
+        float t = age * 30;
+        if (!p.hp || p.draw > 0 || t < 0 || t >= keys)
+            return;
+        if (!checked) {
+            std::ifstream in("assets/firing/" + std::string(loadout[p.weapon].name) + "/" + base +
+                                 "soldier.frames",
+                             std::ios::binary | std::ios::ate);
+            auto size = stride * 2 * keys;
+            if (in && size_t(in.tellg()) == size * sizeof(Delta)) {
+                in.seekg(0);
+                data.resize(size);
+                readBytes(in, data.data(), size * sizeof(Delta));
+            }
+            checked = true;
+        }
+        if (data.empty())
+            return;
+        weight = std::min(1.f, keys - t);
+        mix = t - int(t);
+        a = (p.duck * keys + int(t)) * stride;
+        b = (p.duck * keys + std::min(int(t) + 1, keys - 1)) * stride;
+    }
+    Vec next() { return (data[a++].value() * (1 - mix) + data[b++].value() * mix) * weight; }
+};
 struct Body {
+    FirePose fire[2];
     int detail = -1;
     Rig rig;
     Model soldier;
@@ -565,24 +604,46 @@ struct View {
         size_t a = size_t(frame) * stride;
         size_t b = std::min(a + stride, poses->size() - stride);
         float k = prefs.character == 2 ? 0 : frame - int(frame);
+        auto *fire = p.weapon == Gurkha ? nullptr : &model.fire[p.weapon];
+        if (fire)
+            fire->sample(p, shotAge, stride, model.base);
+        bool firing = fire && fire->weight > 0;
+        bool standing = !swap && p.hp && !moving && !p.duck;
+        bool flash = p.hp && fire && !p.draw && prefs.flash && shotAge >= 0 && shotAge < .055f;
+        Vec muzzle{-10000, 0, 0};
         std::vector<Vertex> temp;
         size_t offset = 0;
         for (size_t i = 0; i < batches + (swap ? attachment.size() : 0); i++) {
             auto &part = i < batches ? soldier[i] : attachment[i - batches];
-            if (!swap && p.hp && !moving && !p.duck) {
+            if (standing && !firing) {
                 drawBatch(part);
             } else {
                 temp = part.vertices;
-                for (auto &vertex : temp)
-                    vertex.pos = (*poses)[a++] * (1 - k) + (*poses)[b++] * k;
+                for (auto &vertex : temp) {
+                    if (!standing)
+                        vertex.pos = (*poses)[a++] * (1 - k) + (*poses)[b++] * k;
+                    if (firing)
+                        vertex.pos = vertex.pos + fire->next();
+                }
                 if (part.shader)
                     part.smooth.apply(temp);
                 drawBatch(part, temp.data());
             }
+            const auto &vertices = standing && !firing ? part.vertices : temp;
             if (i + 4 < soldier.size())
-                blood.body(p.id, time, (!swap && p.hp && !moving && !p.duck) ? part.vertices : temp,
-                           offset);
+                blood.body(p.id, time, vertices, offset);
+            else if (flash)
+                for (auto &vertex : vertices)
+                    if (vertex.pos.x > muzzle.x)
+                        muzzle = vertex.pos;
             offset += part.vertices.size();
+        }
+        if (flash) {
+            glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
+            glTranslatef(muzzle.x, muzzle.y, muzzle.z);
+            glDepthMask(GL_FALSE);
+            muzzleFlash(p.shots);
+            glPopAttrib();
         }
         glPopMatrix();
     }
@@ -676,25 +737,28 @@ struct View {
             glPopAttrib();
         }
         if (prefs.flash && shotAge < .045f && !p.draw) {
-            glDisable(GL_LIGHTING);
-            glDisable(GL_TEXTURE_2D);
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
             if (p.weapon == USP45)
                 glTranslatef(12.6383f, 0, 4.75138f);
             else
                 glTranslatef(49, 0, 5.66f);
-            glRotatef(123 * p.shots, 1, 0, 0);
-            glBegin(GL_TRIANGLE_FAN);
-            glColor4f(1, 1, .72, 1);
-            glVertex3f(0, 0, 0);
-            for (int i = 0; i <= 16; i++) {
-                float r = i % 2 ? 2 : 8 - prefs.effect;
-                glColor4f(1, .32, .04, 0);
-                glVertex3f(r, r * std::cos(i * pi / 8), r * std::sin(i * pi / 8));
-            }
-            glEnd();
+            muzzleFlash(p.shots);
         }
+    }
+    static void muzzleFlash(int shots) {
+        glDisable(GL_LIGHTING);
+        glDisable(GL_TEXTURE_2D);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        glRotatef(123 * shots, 1, 0, 0);
+        glBegin(GL_TRIANGLE_FAN);
+        glColor4f(1, 1, .72, 1);
+        glVertex3f(0, 0, 0);
+        for (int i = 0; i <= 16; i++) {
+            float r = i % 2 ? 2 : 8 - prefs.effect;
+            glColor4f(1, .32, .04, 0);
+            glVertex3f(r, r * std::cos(i * pi / 8), r * std::sin(i * pi / 8));
+        }
+        glEnd();
     }
 };
 } // namespace sa

@@ -291,6 +291,37 @@ struct Hud {
         if (!quick)
             detail("replace-line").fit(right - w, y + 27, 231 + w, 5);
     }
+    void killEvent(int event, float age) {
+        if (!event || age < 0 || age >= 1.45f)
+            return;
+        static constexpr const char *titles[] = {
+            "",          "FIRST BLOOD",  "DOUBLE KILL", "MULTI KILL", "ULTRA KILL", "GREAT KILL",
+            "FANTASTIC", "UNBELIEVABLE", "CRAZY KILL",  "GOD SEND",   "HEADSHOT",   "KNIFE SHOT"};
+        static const bool art = std::ifstream("assets/menu-details/kill-event-29.rgba").good();
+        if (!art) {
+            text(width / 2, 240, 44, titles[event], yellow, .5f);
+            return;
+        }
+        float scale = .73f + .29f * std::max(0.f, 1 - age * 7);
+        float alpha = std::min(1.f, (1.45f - age) * 4);
+        auto badge = [&](int sprite, float x, float y, float size) {
+            auto &image = detail("kill-event-" + std::to_string(sprite));
+            float w = image.w * size * scale, h = image.h * size * scale;
+            image.fit(width / 2 + x * scale - w / 2, y - h / 2, w, h, alpha);
+        };
+        if (event == 2 || event == 10) {
+            bool cracks = age > .1f && age < .30f;
+            if (event == 2)
+                badge(cracks ? 32 : 26, 26, 187, .95f);
+            else
+                badge(cracks ? 9 : 4, 0, 189, .74f);
+            badge(event == 2 ? 29 : 7, 0, 279, event == 2 ? 1.f : .8f);
+        } else {
+            badge(event == 1 ? 68 : event == 11 ? 19 : 36 + (event - 3) * 4, 0, 212, 1);
+        }
+        if (age < .45f)
+            badge(15, (age / .45f - .5f) * 240, 260, .72f);
+    }
     void status(const Pawn &p, int replaceSeconds, int quickDelay, const std::string &opponent,
                 bool died, float elapsed) {
         float cx = width * .5f;

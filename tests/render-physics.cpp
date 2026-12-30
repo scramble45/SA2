@@ -81,6 +81,27 @@ int main() {
         q.character = 6;
         p.pos.y -= 69;
         q.pos.y += 69;
+        {
+            Hud hud;
+            for (int gun : {M4A1, USP45}) {
+                Pawn remote = p;
+                remote.weapon = gun;
+                for (bool crouch : {false, true}) {
+                    remote.duck = crouch;
+                    remote.vel = crouch ? Vec{120, 0, 0} : Vec{};
+                    view.scene(camera, referenceAspect, 0);
+                    view.actor(remote, .035f, .035f);
+                    auto &fire = view.body(remote.character).fire[gun];
+                    assert(fire.weight == 1 && !fire.data.empty());
+                    hud.begin(referenceAspect);
+                    hud.killEvent(gun == M4A1 ? 2 : 3, .35f);
+                    saveScreen("fire-" + std::to_string(gun) + "-" + std::to_string(crouch));
+                    view.scene(camera, referenceAspect, 0);
+                    view.actor(remote, .5f, .5f);
+                    assert(!fire.weight);
+                }
+            }
+        }
         assert(View::knifeFrame(true, true, 1.08f) == 71);
         assert(View::knifeFrame(false, false, 0) == 0);
         q.heavy = true;
