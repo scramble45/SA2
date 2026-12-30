@@ -162,6 +162,8 @@ check-hit-nodes: | build
 	$(CXX) $(FLAGS) tests/hit-nodes.cpp -o build/test-hit-nodes
 	build/test-hit-nodes
 check-hosting: package-server build/map-routes build/routes check-hit-nodes check-movement
+	$(CXX) $(FLAGS) tests/lobby.cpp -o build/test-lobby
+	build/test-lobby
 	$(CXX) $(FLAGS) tests/bomb_match.cpp -o build/test-bomb-match
 	build/test-bomb-match
 	$(CXX) $(FLAGS) tests/grenade.cpp -o build/test-grenade

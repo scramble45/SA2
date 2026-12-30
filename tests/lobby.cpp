@@ -40,6 +40,26 @@ int main() {
         m.advance();
     assert(m.loaded.empty() && m.battle == 0 &&
            m.notifications.find("SN_EndBattle 0") != std::string::npos);
+    m.rotation = {1, 3};
+    a.mp5 = true;
+    b.magnum = true;
+    a.kills = 10;
+    a.route.push_back(b.pos);
+    World duo("build/assets/maps/Duo/warehouse.txt");
+    Navigation duoNav("build/assets/maps/Duo/navigation.txt");
+    Room rotated(duo, duoNav, 1, 4, m.roomID, 3);
+    rotated.inheritRoster(m);
+    assert(rotated.rotation == std::vector<int>({3, 1}));
+    assert(rotated.captain == 1 && rotated.players.size() == 4);
+    assert(rotated.players.at(1).team == a.team && rotated.players.at(2).team == b.team);
+    assert(rotated.players.at(1).mp5 && rotated.players.at(2).magnum);
+    assert(rotated.players.at(1).route.empty() && !rotated.players.at(1).kills);
+    assert(!rotated.battle && rotated.loaded.empty() && rotated.ready.empty());
+    for (const auto &[id, p] : rotated.players) {
+        assert(p.active == p.bot && p.ammo == p.item().capacity);
+        const auto &starts = duo.starts[p.team];
+        assert(std::any_of(starts.begin(), starts.end(), [&](auto s) { return (p.pos-s.pos).len() < .01f; }));
+    }
     m.depart(1);
     assert(m.captain == 2);
     request(2, "CQ_StartBattle");

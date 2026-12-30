@@ -36,6 +36,14 @@ A lobby connection sends `SA2R4 <name>` then `CQ_ListRooms`. The server replies 
 
 Selecting a public room sends `CQ_JoinRoom <id> <family>` on the game connection. The master looks up the active room by ID without creating a new one. Closed rooms return a failure. The named creation and private room flows still use the create/reserve reply before joining. `CQ_RoomList <name>` returns the named roster. No roster, code or direct public join is available on a locked server without the matching code.
 
+### R1 room rotation
+
+In the supplied SA2Game scripts, `SA2GFxLobby_WaitingRoom.TryChangeRoomOption` passes a map ID to `CQ_ModifyRoom`. `SA2ServerImp.SN_ModifyRoom` updates the lobby and `SA2RoomSystem.UpdateRoomOption` refreshes map data. Automatic playlists and the following transport are extensions of this project. The scripts alone establish no automatic rotation policy.
+
+When the welcome advertises R1, send `CQ_R1 <loaded-map> [ordered map IDs]` before creating or joining a room. Directory requests use `CQ_R1 0`. Omitting the list creates a fixed room. A playlist starts with the loaded map, contains two or more unique installed map IDs and is set when the room is created. Bomb playlists require B2 and objectives on every map. Older clients only see fixed rooms. A stale directory join fails if its loaded map differs from the current map.
+
+After the final intermission, `SN_EndBattle` precedes `SN_ModifyRoom <next-map>`. The server keeps the room ID, captain, human IDs, teams, characters and loadouts. Both sides discard transient match state. Each client keeps the same transport and sends `CQ_MapLoaded <next-map>` after loading the new scene. The server ignores stale game input while loading, allows 60 seconds of inactivity, then supplies the new site brushes for Bomb Mission and repeats `SA_JoinRoom` to resume normal readiness. The next battle gets a new serial.
+
 ### Primary rifle selection
 
 A client choosing the AK47 sends `CQ_Primary AK47` after its greeting and before creating or joining a room. The server accepts M4A1, AK47 or M16 outside a room. M4A1 remains the default. Leaving clears the choice. Slot zero remains the primary slot.

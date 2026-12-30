@@ -6,6 +6,36 @@ namespace sa {
 // revival transport. All identifiers below belong to this process only.
 struct Room : Match {
     int mapID;
+    std::vector<int> rotation;
+    // Rebuild world-bound state only after the complete series. Carry no
+    // scores, pending shots, bot routes, poses or objective timers across maps.
+    void inheritRoster(const Room &old) {
+        if (old.rotation.size() < 2 || old.rotation.front() != old.mapID || old.rotation[1] != mapID)
+            throw std::logic_error("Mismatched room rotation");
+        rotation = old.rotation;
+        std::rotate(rotation.begin(), rotation.begin() + 1, rotation.end());
+        captain = old.captain;
+        hitTables = old.hitTables;
+        for (const auto &[id, source] : old.players) {
+            if (source.bot)
+                continue;
+            auto &p = players[id];
+            p.id = id;
+            p.name = source.name;
+            p.team = source.team;
+            p.character = source.character;
+            p.ak47 = source.ak47;
+            p.m16 = source.m16;
+            p.mp5 = source.mp5;
+            p.trg = source.trg;
+            p.magnum = source.magnum;
+            p.pistol = source.pistol;
+            p.sight = source.sight;
+            p.active = false;
+            spawn(p);
+        }
+        adjustBots();
+    }
     int roomID, captain = 0, battle = 0;
     std::set<int> ready, loaded;
     std::string notifications;

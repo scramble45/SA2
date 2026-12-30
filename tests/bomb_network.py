@@ -66,6 +66,46 @@ with ExitStack() as stack:
         multi.write(b'CQ_LeaveRoom\n')
         expect(multi, 'SA_LeaveRoom')
     print('All seven Bomb Mission maps replicate exact site tables and isolate B1 clients')
+    # Opt-in playlists must not admit clients that cannot reload maps in place.
+    rotating = connect('Rotating', False)
+    rotating.write(b'CQ_Bomb1 2\nCQ_R1 4 4 1\nCQ_CreateRoom Tour 4 -1\n')
+    assert expect(rotating, 'SA_CreateRoom')[2] == '-1'
+    rotating.write(b'CQ_R1 4 4 3\nCQ_CreateRoom Tour 4 -1\n')
+    tour = expect(rotating, 'SA_CreateRoom')[1]
+    rotating.write(f'CQ_JoinRoom {tour}\n'.encode())
+    joined = expect(rotating, 'SA_JoinRoom')
+    assert joined[2] == '0'
+    legacy.write(f'CQ_ListRooms\nCQ_JoinRoom {tour} -1\n'.encode())
+    assert expect(legacy, 'SA_ListRooms')[1] == '0'
+    assert expect(legacy, 'SA_JoinRoom')[2] == '-1'
+    for first, second, code in [(4, 3, 'Duo'), (3, 4, '3Supply')]:
+        visitor = connect('Visitor', False)
+        visitor.write(f'CQ_Bomb1 2\nCQ_R1 {first}\nCQ_JoinRoom {tour} -1\n'.encode())
+        assert expect(visitor, 'SA_JoinRoom')[2] == '0'
+        visitor.write(b'CQ_ChangePlayerState Ready\n')
+        expect(visitor, 'SN_ChangePlayerOption')
+        rotating.write(b'CQ_StartBattle\n')
+        start = expect(rotating, 'SN_StartBattle')
+        for peer in (rotating, visitor):
+            peer.write(f'CQ_ReadyBattleSuccess {start[2]}\n'.encode())
+            assert expect(peer, 'SA_ReadyBattleSuccess')[1] == '0'
+        expect(rotating, 'B1')
+        visitor.write(b'CQ_LeaveRoom\n')
+        expect(visitor, 'SA_LeaveRoom')
+        expect(rotating, 'SN_EndBattle')
+        assert expect(rotating, 'SN_ModifyRoom')[1] == str(second)
+        rotating.write(f'CQ_RoomCurrent\nCQ_MapLoaded {second}\n'.encode())
+        rows = Path(f'build/objectives/{code}.txt').read_text().splitlines()
+        actual = sorted([float(x) for x in expect(rotating, 'SN_BombSite')[1:]] for _ in rows)
+        expected = sorted([float(x) for x in row.split()] for row in rows)
+        assert all(abs(x-y) < .001 for a, b in zip(actual, expected, strict=True)
+                   for x, y in zip(a, b, strict=True))
+        assert expect(rotating, 'SA_JoinRoom') == joined
+        visitor.write(b'CQ_R1 0\nCQ_ListRooms\n')
+        assert expect(visitor, 'SA_ListRooms')[1:5] == ['1', tour, 'Tour', str(second)]
+    rotating.write(b'CQ_LeaveRoom\n')
+    expect(rotating, 'SA_LeaveRoom')
+    print('Bomb rotation, site reload, legacy isolation and playlist wrap passed')
     host = connect('Red')
     host.write(b'CQ_CreateRoom Objective 4 -1\n')
     room = expect(host, 'SA_CreateRoom')[1]

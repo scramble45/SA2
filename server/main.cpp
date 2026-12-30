@@ -10,7 +10,22 @@ struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
     bool sendSight = false, sendSignals = false, bomb = false, mapSites = false;
+    bool supportsRotation = false, loadingMap = false;
+    int expectedMap = 0;
+    std::vector<int> playlist;
+    void sendSites(const Room &m) {
+        if (mapSites) {
+            std::ostringstream out;
+            out << std::setprecision(9);
+            for (int site : {0, 1})
+                for (const Box &box : m.sites->zones[site])
+                    out << "SN_BombSite " << site << ' ' << box.lo << ' ' << box.hi << '\n';
+            output += out.str();
+        }
+    }
     bool visible(const Room &room) const {
+        if (!room.rotation.empty() && (!supportsRotation || (bomb && !mapSites)))
+            return false;
         return room.sites.has_value() == bomb && (!bomb || mapSites || room.mapID == 4);
     }
     bool mp5 = false, sendMP5 = false;
@@ -186,7 +201,7 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1 PT1" +
+                    c.output += "W " + std::to_string(c.id) + " SP1 R1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1 PT1" +
                                 (!objectives.empty() ? " B1 B2" : "") + (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
@@ -271,6 +286,23 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 if (c.room.empty()) {
+                    if (tag == "CQ_R1") {
+                        // Zero is for directory requests. The first playlist entry
+                        // must match the map the creator has already loaded.
+                        if (!c.requested.empty() || !(in >> c.expectedMap) ||
+                            (c.expectedMap && !levels.count(c.expectedMap)))
+                            return false;
+                        c.supportsRotation = true;
+                        c.playlist.clear();
+                        while (in >> std::ws && !in.eof()) {
+                            int map;
+                            if (!(in >> map) || !levels.count(map) ||
+                                std::find(c.playlist.begin(), c.playlist.end(), map) != c.playlist.end())
+                                return false;
+                            c.playlist.push_back(map);
+                        }
+                        return c.playlist.empty() || (c.playlist.size() >= 2 && c.playlist.front() == c.expectedMap);
+                    }
                     if (tag == "CQ_Bomb1") {
                         int enabled;
                         if (objectives.empty() || !(in >> enabled) || enabled < 0 || enabled > 2 ||
@@ -376,6 +408,14 @@ int main(int argc, char **argv) try {
                             c.requested.clear();
                             return true;
                         }
+                        if (!c.playlist.empty() &&
+                            (c.playlist.front() != c.mapID || (c.bomb && (!c.mapSites ||
+                             std::any_of(c.playlist.begin(), c.playlist.end(),
+                                         [&](int map) { return !objectives.count(map); }))))) {
+                            c.output += "SA_CreateRoom 0 -1 0\n";
+                            c.requested.clear();
+                            return true;
+                        }
                         if (it == rooms.end() && !reserved.count(c.requested))
                             reserved.emplace(c.requested, ++roomSerial);
                         int room = it == rooms.end() ? reserved.at(c.requested) : it->second.roomID;
@@ -407,11 +447,18 @@ int main(int argc, char **argv) try {
                         (rooms.size() >= 16 || !reserved.count(c.requested) ||
                          reserved.at(c.requested) != number))
                         return false;
+                    if (c.expectedMap && c.expectedMap != c.mapID) {
+                        c.output += "SA_JoinRoom 0 -1 0 0\n";
+                        c.requested.clear();
+                        return true;
+                    }
                     auto &level = levels.at(c.mapID);
                     Room &m = rooms
                                   .try_emplace(c.requested, level.world, level.nav, goal,
                                                c.bomb || level.nav.nodes.empty() ? 0 : fill, number, c.mapID)
                                   .first->second;
+                    if (m.players.empty())
+                        m.rotation = c.playlist;
                     if (m.players.empty() && c.bomb)
                         m.enableBomb(objectives.at(c.mapID));
                     if (!c.visible(m) || (c.bomb && m.battle)) {
@@ -426,14 +473,7 @@ int main(int argc, char **argv) try {
                     auto &joined = m.players.at(c.id);
                     joined.magnum = c.magnum;
                     joined.pistol = c.pistol;
-                    if (c.mapSites) {
-                        std::ostringstream out;
-                        out << std::setprecision(9);
-                        for (int site : {0, 1})
-                            for (const Box &box : m.sites->zones[site])
-                                out << "SN_BombSite " << site << ' ' << box.lo << ' ' << box.hi << '\n';
-                        c.output += out.str();
-                    }
+                    c.sendSites(m);
                     joined.magazines[USP45] = joined.item(USP45).capacity;
                     joined.spares[USP45] = joined.item(USP45).reserve;
                     joined.trg = c.trg;
@@ -449,6 +489,18 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 auto &room = rooms.at(c.room);
+                if (tag == "CQ_MapLoaded") {
+                    int map;
+                    if (!c.loadingMap || !(in >> map) || in >> extra || map != room.mapID)
+                        return false;
+                    c.loadingMap = false;
+                    c.sendSites(room);
+                    c.output += "SA_JoinRoom " + std::to_string(room.roomID) + " 0 " +
+                                std::to_string(room.captain) + " 0\n";
+                    return true;
+                }
+                if (c.loadingMap && tag != "CQ_LeaveRoom")
+                    return true;
                 if (tag == "CQ_ADS1") {
                     int mode;
                     if (!(in >> mode) || in >> extra || mode < 0 || mode > 2)
@@ -490,6 +542,9 @@ int main(int argc, char **argv) try {
                     c.mp5 = c.magnum = c.trg = c.m16 = c.ak47 = false;
                     c.requested.clear();
                     c.room.clear();
+                    c.playlist.clear();
+                    c.loadingMap = false;
+                    c.expectedMap = 0;
                     c.resetInput();
                     c.output += "SA_LeaveRoom 0\n";
                     return true;
@@ -511,7 +566,7 @@ int main(int argc, char **argv) try {
                 return true;
             };
             if (!c.flush() || !c.receive(160, parse) ||
-                now - c.last > std::chrono::seconds(c.room.empty() ? 8 : 20)) {
+                now - c.last > std::chrono::seconds(c.loadingMap ? 60 : c.room.empty() ? 8 : 20)) {
                 if (!c.room.empty()) {
                     Room &m = rooms.at(c.room);
                     m.depart(c.id);
@@ -532,9 +587,12 @@ int main(int argc, char **argv) try {
             }
             ++it;
         }
+        std::vector<std::string> changes;
         for (auto &[key, room] : rooms) {
             bool wasPlaying = room.battle != 0;
             room.advance();
+            if (wasPlaying && !room.battle && room.rotation.size() > 1)
+                changes.push_back(key);
             unsigned m16Mask = 0;
             auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot(&m16Mask) : "";
             unsigned scopedShots = 0;
@@ -650,6 +708,24 @@ int main(int argc, char **argv) try {
             room.notifications.clear();
             if (frame == 0)
                 room.events.clear();
+        }
+        for (const auto &key : changes) {
+            auto node = rooms.extract(key);
+            auto &old = node.mapped();
+            int map = old.rotation[1];
+            auto &level = levels.at(map);
+            Room &nextRoom = rooms.try_emplace(key, level.world, level.nav, goal,
+                old.sites || level.nav.nodes.empty() ? 0 : fill, old.roomID, map).first->second;
+            if (old.sites)
+                nextRoom.enableBomb(objectives.at(map));
+            nextRoom.inheritRoster(old);
+            for (auto &[id, c] : peers) {
+                if (c.room != key)
+                    continue;
+                c.mapID = map;
+                c.loadingMap = true;
+                c.output += "SN_ModifyRoom " + std::to_string(map) + "\n";
+            }
         }
         frame = (frame + 1) % 3;
         secondsFrame = (secondsFrame + 1) % 60;
