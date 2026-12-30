@@ -2,7 +2,7 @@
 
 In the isolated Proton tests below, build 00052 stopped at a CodeMon error before the local lobby accepted any connection. Native Windows behavior and retail protocol compatibility remain open questions.
 
-* REA identified the launcher PE resources as `ev_c28712d8c3f373bb89b0689f3114550d3e929c6b1d42c2487e518d4e79e43921`. See [archive evidence](archives.md) for digests. The game PE resource reader rejected an incompletely file-backed resource range. The Hopper provider exited with code 72 on this host. No native decompilation result is claimed.
+* REA identified the launcher PE resources as `ev_c28712d8c3f373bb89b0689f3114550d3e929c6b1d42c2487e518d4e79e43921`. See [archive evidence](archives.md) for digests. The game PE resource reader rejected an incompletely file-backed resource range. The Hopper provider exited with code 72 on this host. Later Ghidra runs covered the [launcher](#launcher-and-game-failures) and [both game executables](#decompiling-the-two-game-executables).
 * Local UTF-16LE string inspection plus `objdump -d -M intel` shows the launcher referencing the command-line strings `-LobbyServerIP=`, `-LobbyServerPort=` and `-MessengerServerDomain=` at instructions 0x4081b5, 0x4081d4 and 0x4081f3. The script packages describe separate lobby, messenger and match flows. This does not establish the lobby wire format.
 * In an isolated virtual desktop with only loopback, Proton 10.0-4b using WineD3D reached a CodeMon Error dialog displaying 0x70020000 on both builds. The Win64 test used Warehouse team play and Win32 used the F5min campaign. No successful lobby or gameplay was observed. GE-Proton11-20 also showed the CodeMon error with no arguments on Win64. The failure did not require a custom map argument. The test cannot distinguish a missing service from runtime incompatibility. Native Windows was not tested.
 * The isolated GE launcher opened its own window. Running the 32-bit game under GE also logged Vulkan initialization failure in the virtual desktop. Neither run established gameplay. No CodeMon service or response is emulated. None of the original executables have been patched.
@@ -105,7 +105,7 @@ All four screenshots show the same dialog value `0x70020000`. The Windows child 
 
 ## Launcher and game failures
 
-REA 6.5.0 with Ghidra 12.1.4 analyzed the supplied 32-bit `SuddenAttack2.exe`. This analysis covers the launcher. The game results below come from process observations and Proton logs.
+REA 6.5.0 with Ghidra 12.1.4 analyzed the supplied 32-bit `SuddenAttack2.exe`. This section covers the launcher and compares its behavior with the game processes observed in Proton.
 
 * The launcher passes its input to `CommandLineToArgvW` and checks for three parsed elements. A bad count can lead directly to a message box titled SuddenAttack2 showing the input text. This explains the empty dialog in the no-argument GE-Proton run. The loader log showed the launcher and its runtime DLL, with no SA2.exe child observed.
 * The launcher checks a build value using `SuddenAttack2.ver`. The local file contains `00052`. A file alone cannot establish what the unavailable service would have supplied.
@@ -121,6 +121,30 @@ In five Win64 runs (default, win7, win8 and both directory comparisons), the unh
 | Launch input and error dialog | `ev_8a290536baea155b26b0c35c565b5c025353978971e0f462a4c759b158d0b003` |
 | Build file lookup | `ev_6fc72a8c9cb2a5a9f686e9197161193a8df419d2b0431e584a8102c50ff56786` |
 | Child architecture, service options and working directory | `ev_6eaaf93694876a7a06bb4bcbbaa7e520716acb7f8618c1e89233976e620be0d9` |
+
+## Decompiling the two game executables
+
+Both `Binaries/Win32/SA2.exe` and `Binaries/Win64/SA2.exe` matched the [build 00052 digests](archives.md). REA with Ghidra identified 21 procedures and 53 strings in the Win32 game, compared with 1,118 procedures and 637 strings in the separate launcher. A case-insensitive search of the Win32 procedure names found no matches for `WinMain`, `GuardedMain`, `FEngineLoop`, `SA2GameRoot`, `SA2Server` or `FirstLobbyServer`. Those counts describe Ghidra's inventory only. Both the Win64 overview and the Win64 GFx decompilation request timed out during REA’s automatic analysis after 330 seconds each.
+
+Each game lists 24 named exports. REA returned a bad-instruction warning when decompiling the Win32 Scaleform GFx initializer. To check both builds independently, a read-only Ghidra pass imported each PE without automatic analysis, selected the following exports by name and attempted to disassemble and decompile each one.
+
+| Export | Win32 | Win64 |
+| --- | --- | --- |
+| `Scaleform::GFx::System::Init` and `Scaleform::System::Init` | Bad instruction data in both | Bad instruction data in both |
+| `GetOutermost` and `PIBGetInterface` | Bad instruction data in both | Bad instruction data in both |
+| `GetStackOwnerClass` | No file bytes at exported location | No file bytes at exported location |
+
+These are static analysis limitations. The output does not identify a runtime fault in Scaleform or an instruction to fix. The two ordinary import tables list `kernel32.dll` and `comctl32.dll`. Neither PE has file bytes covering its declared delay import directory. In the clean C: tests with redistributables, Proton recorded both ordinary DLLs loading in each game's process along with Direct3D 9, X3DAudio, PhysX Extensions and the VC++ 2010 and 2013 runtimes. No missing import was identified.
+
+The earliest observed failure remains the CodeMon dialog on both architectures. Win32 reproduced it without the later Win64 access violation. The decompilation yielded no reliable game startup or native lobby implementation. The [script declarations](scripts.md#network-boundaries) leave packet framing and the handshake unresolved.
+
+| Inspection | REA evidence |
+| --- | --- |
+| Win32 file identity | `ev_bd065f10025e324bc14ecaf79959c462721f7b12a898253c94d89e36ab132018` |
+| Win64 file identity | `ev_9ab60fd4a4e3f971880bcdb6d5c944fdedf31b99a2eba6fadf0ca5f2b0593365` |
+| Win32 Ghidra overview | `ev_3e6493fab73ad94f748ef02b57e968c16fdcd3c6c2949ffc7ec52a4b402c9ac9` |
+| Win32 startup procedure search | `ev_65f02b4ac81edf5909a14f5c15d9dd772afb3c011045feda61e0a847374b9ecd` |
+| Win32 GFx initializer | `ev_e423007a78a4455559dd4b9b4fde5c356a28e682ae58647309be68c5875b7be2` |
 
 ## Clean Proton install and legacy runtimes
 
