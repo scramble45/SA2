@@ -16,6 +16,10 @@ void saveScreen(const std::string &name) {
         out.write(pixels.data() + i * 960 * 3, 960 * 3);
 }
 int main() {
+    for (float aspect : {referenceAspect, 2560.f / 1080, 3440.f / 1440, 32.f / 9})
+        for (float fov : {75.f, 85.f, 90.f})
+            assert(std::abs(horizontalTangent(fov, aspect) / aspect -
+                            horizontalTangent(fov, referenceAspect) / referenceAspect) < .00001f);
     assert(SDL_Init(SDL_INIT_VIDEO) == 0);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_Window *win = SDL_CreateWindow("Physics test", 0, 0, 960, 540, SDL_WINDOW_OPENGL);

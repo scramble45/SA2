@@ -314,7 +314,7 @@ struct View {
     static void lens(float fov, float aspect, float nearPlane) {
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
-        float side = nearPlane * std::tan(fov * pi / 360);
+        float side = nearPlane * horizontalTangent(fov, aspect);
         glFrustum(-side, side, -side / aspect, side / aspect, nearPlane, 1000000);
         glMatrixMode(GL_MODELVIEW);
         // UE uses +X forward, +Y right and +Z up.

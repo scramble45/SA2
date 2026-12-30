@@ -185,6 +185,20 @@ struct Lobby {
         if (press(key, a + 130, b, w - 130, 43))
             setField(n);
     }
+    // Keep all Scaleform hit rectangles in the original centered 1920x1080
+    // coordinate system. The background and 3D scene fill any extra width.
+    int canvasWidth = 1920;
+    float margin = 0;
+    float stageAspect() const { return float(canvasWidth) / std::max(1, viewH); }
+    void stage() {
+        glViewport(0, bottom, canvasWidth, viewH);
+        ui.begin(stageAspect());
+        glTranslatef(margin, 0, 0);
+    }
+    void background(Sprite &image) {
+        float w = 1920 + 2 * margin, h = w * image.h / image.w;
+        image.fit(-margin, (1080 - h) / 2, w, h);
+    }
     void viewport(bool clear = true) {
         int w, h, winW, winH, mx, my;
         SDL_GL_GetDrawableSize(window, &w, &h);
@@ -197,11 +211,12 @@ struct Lobby {
         bottom = (h - viewH) / 2;
         x = (mx * float(w) / std::max(1, winW) - left) / scale;
         y = (my * float(h) / std::max(1, winH) - bottom) / scale;
-        glViewport(left, bottom, viewW, viewH);
+        canvasWidth = w;
+        margin = (1080 * stageAspect() - 1920) / 2;
         glClearColor(.018, .021, .025, 1);
         if (clear)
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        ui.begin(16.f / 9);
+        stage();
     }
     void hero(int center) {
         if (lastModel != character) {
@@ -227,8 +242,7 @@ struct Lobby {
         glRotatef(rotation, 0, 0, 1);
         for (auto &part : preview)
             drawBatch(part);
-        glViewport(left, bottom, viewW, viewH);
-        ui.begin(16.f / 9);
+        stage();
         auto &f = families[character];
         labelAt(center, 850, 55, f.name, paper, .5);
         labelAt(center, 912, 28, f.team ? "BLUE TEAM    /    M4A1" : "RED TEAM    /    M4A1",
@@ -371,7 +385,7 @@ struct Lobby {
         }
         cam.pos.z -= 108;
         auto initial = cam;
-        ui.rect(0, 0, 1920, 1080, 0, .72f);
+        ui.rect(-margin, 0, 1920 + 2 * margin, 1080, 0, .72f);
         labelAt(960, 494, 45, "Loading " + scene.title, paper, .5);
         SDL_GL_SwapWindow(window);
         View view(scene);
@@ -404,9 +418,9 @@ struct Lobby {
                       look(cam.yaw + pi * .5f) * (speed * (k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A]));
             cam.pos.z += speed * (k[SDL_SCANCODE_SPACE] - k[SDL_SCANCODE_LCTRL]);
             viewport();
-            view.scene(cam, 16.f / 9, 0);
+            view.scene(cam, stageAspect(), 0);
             previewPost.apply(&view.env);
-            ui.begin(16.f / 9);
+            stage();
             labelAt(960, 33, 40, scene.title, paper, .5);
             labelAt(960, 995, 29,
                     "WASD   FLY       SPACE / CTRL   HEIGHT       R   RESET       ESC   BACK", paper,
@@ -500,7 +514,7 @@ struct Lobby {
             category = (category + 1) % 7;
     }
     void settings() {
-        ui.rect(0, 0, 1920, 1080, 0, .46);
+        ui.rect(-margin, 0, 1920 + 2 * margin, 1080, 0, .46);
         if (confirming) {
             auto elapsed = SDL_GetTicks() - promptStart;
             if (elapsed >= 15000) {
@@ -768,8 +782,8 @@ struct Lobby {
                         s = candidate;
                 }
             }
-            image(page == Characters ? "customize" : page == Maps ? "earth" : "lobby").draw(0, 0);
-            image("vignette").draw(0, 0);
+            background(image(page == Characters ? "customize" : page == Maps ? "earth" : "lobby"));
+            image("vignette").fit(-margin, 0, 1920 + 2 * margin, 1080);
             if (page == Room)
                 mainRoom();
             else if (page == Characters)

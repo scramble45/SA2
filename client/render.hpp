@@ -2,6 +2,12 @@
 #include "options.hpp"
 #include <SDL_opengl.h>
 namespace sa {
+constexpr float referenceAspect = 16.f / 9;
+// FOV is authored horizontally for 16:9. Wider displays reveal the sides,
+// preserving vertical scale and the screen-space alignment of world labels.
+inline float horizontalTangent(float degrees, float aspect) {
+    return std::tan(degrees * pi / 360) * std::max(1.f, aspect / referenceAspect);
+}
 struct Environment {
     int kind = 0;
     float start, density, height, falloff, opacity;
@@ -79,7 +85,14 @@ struct Canvas {
         SDL_GL_GetDrawableSize(win, &screenW, &screenH);
         screenW = std::max(screenW, 1);
         screenH = std::max(screenH, 1);
-        scaled = prefs.mode == 0 && (prefs.width != screenW || prefs.height != screenH);
+        // Borderless is displayed at the desktop aspect, even when a lower
+        // render resolution was selected. Fit its pixel budget without stretching.
+        int targetW = prefs.width, targetH = prefs.height;
+        if (screenW * targetH > screenH * targetW)
+            targetH = std::max(1, int(std::lround(float(targetW) * screenH / screenW)));
+        else
+            targetW = std::max(1, int(std::lround(float(targetH) * screenW / screenH)));
+        scaled = prefs.mode == 0 && (targetW != screenW || targetH != screenH);
         if (!scaled) {
             glViewport(0, 0, screenW, screenH);
             return;
@@ -87,9 +100,9 @@ struct Canvas {
         if (!fbo)
             GenFramebuffers(1, &fbo);
         BindFramebuffer(GL_FRAMEBUFFER, fbo);
-        if (prefs.width != w || prefs.height != h) {
-            w = prefs.width;
-            h = prefs.height;
+        if (targetW != w || targetH != h) {
+            w = targetW;
+            h = targetH;
             auto attach = [&](GLuint &id, GLenum which, GLenum format, GLenum external) {
                 if (!id)
                     glGenTextures(1, &id);

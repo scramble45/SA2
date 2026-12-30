@@ -396,7 +396,7 @@ struct Game {
         hud.begin(ratio);
         bool enemy = false;
         Vec forward = look(yaw, pitch), right = look(yaw + pi * .5f), up = cross(forward, right);
-        float f = hud.width * .5f / std::tan((prefs.fov ? 90 : 85) * pi / 360);
+        float f = hud.width * .5f / horizontalTangent(prefs.fov ? 90 : 85, ratio);
         for (auto &[n, p] : pawns) {
             if (n == id || !p.hp || !self.hp)
                 continue;

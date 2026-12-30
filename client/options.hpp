@@ -269,6 +269,13 @@ inline std::vector<Size> resolutions(SDL_Window *window) {
             m.h <= 8192 && std::find(list.begin(), list.end(), Size{m.w, m.h}) == list.end())
             list.emplace_back(m.w, m.h);
     }
+    SDL_DisplayMode desktop;
+    if (SDL_GetDesktopDisplayMode(display, &desktop) == 0) {
+        for (auto choice : {Size{2560, 1080}, Size{3440, 1440}, Size{3840, 1600}, Size{5120, 1440}})
+            if (choice.first <= desktop.w && choice.second <= desktop.h &&
+                std::find(list.begin(), list.end(), choice) == list.end())
+                list.push_back(choice);
+    }
     return list;
 }
 inline bool displayMode(SDL_Window *win, const Options &o) {

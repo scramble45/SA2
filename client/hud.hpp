@@ -93,6 +93,10 @@ struct Hud {
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
         begin(aspect);
+        if (width > loading.w) {
+            float h = loading.h * width / loading.w;
+            loading.fit(0, (1080 - h) * .5f, width, h, 1, 0x505050);
+        }
         loading.draw((width - loading.w) / 2, 0);
     }
     void radar(const Pawn &p, const std::map<int, Pawn> &all) {
