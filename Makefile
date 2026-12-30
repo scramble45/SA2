@@ -44,7 +44,7 @@ data:
 	python3 tools/map_art.py
 	python3 tools/map_collision.py
 	python3 tools/surfaces.py
-check: native
+check: native fly.toml
 	python3 tools/server_contract.py
 	python3 tests/test_lighting.py
 	python3 tests/test_blood.py
@@ -92,7 +92,9 @@ build/server-static: $(SERVER) $(SHARED) | build
 .PHONY: gamefiles package-server
 gamefiles:
 	python3 tools/gamefiles.py
-package-server: build/server-static
+fly.toml:
+	cp -n fly.example.toml $@
+package-server: build/server-static fly.toml
 	python3 tools/package_server.py
 .PHONY: check-hosting
 check-hosting: package-server

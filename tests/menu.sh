@@ -11,7 +11,7 @@ export SA2_SETTINGS="captures/menu-$$.ini"
 export SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1
 "$programs/sa2-server" --fill 0 --port 28614 > captures/menu-server.log &
 server=$!
-"$programs/sa2-client" --port 28614 > captures/menu.log 2>&1 &
+"$programs/sa2-client" --host 127.0.0.1 --port 28614 > captures/menu.log 2>&1 &
 game=$!
 trap 'kill "$game" "$server" 2>/dev/null || true' EXIT
 sleep 1

@@ -39,11 +39,17 @@ This host is both the master directory and the match simulation. There is no sep
 
 A host that explicitly sets `SA2_ROOM` runs a private single room instead. In that mode, the directory is closed and players need the configured name to enter. Leave that variable unset for the public master. If it was set on a previous deployment, remove it with `fly secrets unset SA2_ROOM -a YOUR_APP` when ready to reopen the server. This restarts the app.
 
+## Private app configuration
+
+The repository tracks `fly.example.toml`. The `make package-server` command copies it to `fly.toml` if the local file is missing. To use the CLI without an app flag, add `app = "YOUR_APP"` at the top of your local `fly.toml`. Keep your app identity out of Git. GitHub Actions supplies the name through `FLY_APP`.
+
 ## Deploy from GitHub Actions
+
+Skip the seed command if your app already has a `sa2-tables-v1` image in the registry. A new app needs its own seeded image. Fly marked Chicago (`ord`) deprecated during the first release, although the machine started there successfully. Check availability before creating another host.
 
 The [workflow](../.github/workflows/deploy-fly.yml) compiles the checked-out server code on Ubuntu x86-64. It gets only the collision and navigation tables from your app's private Fly registry. The original game, data archive, personal settings and compiled executables stay out of Git. GitHub needs no game download URL.
 
-1. Create the Fly app once, choose a primary region in the repository's `fly.toml` and sign in locally. The following seed command can run from the extracted server-only bundle, even without Docker on your machine. It uses a remote Fly builder and pushes an image to the Fly registry. It does not start the server. Re-run it if the map data change or the tag is no longer available.
+1. Create the Fly app once, choose a primary region in the repository's `fly.example.toml` and sign in locally. The following seed command can run from the extracted server-only bundle, even without Docker on your machine. It uses a remote Fly builder and pushes an image to the Fly registry. It does not start the server. Re-run it if the map data change or the tag is no longer available.
 2. Create an app-scoped token. The example expires after 30 days. Store the entire printed value including the prefix in the GitHub secret below. Keep it out of the project and chat.
 
 ```sh

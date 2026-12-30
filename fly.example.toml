@@ -1,4 +1,4 @@
-# Set the unique app name with fly deploy -a NAME --ha=false
+# Set the app name in a private fly.toml or pass --app YOUR_APP.
 primary_region = "ord"
 kill_signal = "SIGTERM"
 kill_timeout = "5s"

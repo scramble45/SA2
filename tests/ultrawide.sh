@@ -15,7 +15,7 @@ trap 'kill "$server" 2>/dev/null || true' EXIT
 for pair in 3440x1440 1920x1080; do
     w=${pair%x*}
     h=${pair#*x}
-    "$programs/sa2-client" --seconds 1 --width "$w" --height "$h" --port 28618 --capture "captures/play-$pair.ppm" > "captures/play-$pair.log"
+    "$programs/sa2-client" --host 127.0.0.1 --seconds 1 --width "$w" --height "$h" --port 28618 --capture "captures/play-$pair.ppm" > "captures/play-$pair.log"
     grep 'Final snapshot' "captures/play-$pair.log"
     test "$(magick identify -format %wx%h "captures/play-$pair.ppm")" = "$pair"
 done

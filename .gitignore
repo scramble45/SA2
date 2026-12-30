@@ -53,3 +53,6 @@ node_modules/
 
 # Per-player endpoint and private room code
 master.cfg
+
+# Local Fly app identity. The template is versioned.
+/fly.toml

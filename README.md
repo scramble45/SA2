@@ -43,13 +43,13 @@ Those are all 16 persistent levels under `SA-RE/Umap` in the [supplied build](do
 Edit `build/master.cfg` beside the client. The build creates a private copy of [master.example.cfg](master.example.cfg) once. Changes take effect on the next launch. Both clients and the launcher read it. Keep the file out of releases and Git. A room is optional. Public servers advertise matches by default. Use a separate optional `room=NAME` only to prefill a specific room.
 
 ```ini
-ip=YOUR_APP.fly.dev
+ip=137.xxx.xxx.xxx
 port=7443
 tls_name=YOUR_APP.fly.dev
 name=Alex
 ```
 
-For a dedicated Fly IPv4, replace only `ip` with that address and retain the DNS name in `tls_name` for certificate verification. TLS uses the Python relay in `play.py`, including when the native executable opens a TLS config. Launch Proton through `./play.sh --proton`. For a trusted LAN, set `ip` to the host, `port=7450` and leave `tls_name=` blank. Blank IP starts a private server via the launcher or connects directly to loopback from a standalone client. A blank port uses the transport default.
+Both addresses are placeholders. Use the IP and TLS hostname provided by your host. To connect by name, use that hostname for both fields. Keep port 7443. Save, run `./play.sh` on Linux or `play.cmd` on Windows and choose **Normal Battle**. For a different Fly server, replace `ip` with its address and use its DNS name in `tls_name` for certificate verification. TLS uses the Python relay in `play.py`, including when the native executable opens a TLS config. Launch Proton through `./play.sh --proton`. For a trusted LAN, set `ip` to the host, `port=7450` and leave `tls_name=` blank. Blank IP starts a private server via the launcher or connects directly to loopback from a standalone client. A blank port uses the transport default.
 
 Use `--local`, `--lan`, `--connect` or `--fly` to override the configured destination for one launch. Each also clears the private file's name and room for that launch. Otherwise explicit name, room and port flags override individual settings. The environment variable `SA2_ROOM` takes precedence over the file in the launcher.
 
@@ -88,7 +88,7 @@ Then run the client from the game directory. The launcher verifies the server ce
 ./play.sh --fly YOUR_APP --name Alex
 ```
 
-The packaged static server passed a local multiplayer test. A local TLS endpoint exercised certificate and hostname checks, reconnects and game traffic. The Docker daemon and an authenticated Fly session were unavailable on the build host, so the image build and a live Fly deployment remain unverified.
+The first deployment used Fly’s remote builder and a single Chicago machine. Run `python3 tests/live_master.py --hostname YOUR_APP.fly.dev` for a short live test of TLS, room discovery, joining, firing and cleanup. It briefly creates a public test room.
 
 ## Build and verify
 

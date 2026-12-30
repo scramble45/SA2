@@ -15,7 +15,7 @@ images=()
 for map in WareHouse CrossCounter Duo 3Supply ASupply CastleTown MGarden Mansion NigerDelta RadarSite Salvatore StormVill Waterfall; do
     echo "$map"
     images+=("captures/$map.jpg")
-    timeout 40 xvfb-run -a -s '-screen 0 1440x900x24' "$programs/sa2-client" --port "$port" --room "$map" --map "$map" --demo --seconds 1.75 --capture "captures/$map.ppm" > "captures/$map.log"
+    timeout 40 xvfb-run -a -s '-screen 0 1440x900x24' "$programs/sa2-client" --host 127.0.0.1 --port "$port" --room "$map" --map "$map" --demo --seconds 1.75 --capture "captures/$map.ppm" > "captures/$map.log"
     grep 'Final snapshot .* players 2 ammo 2[0-9] shots [1-9]' "captures/$map.log"
     magick "captures/$map.ppm" -resize 640x360 "captures/$map.jpg"
 done

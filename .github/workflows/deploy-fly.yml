@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'server/**'
-      - 'fly.toml'
+      - 'fly.example.toml'
       - 'Dockerfile'
       - '.dockerignore'
       - '.github/workflows/deploy-fly.yml'
