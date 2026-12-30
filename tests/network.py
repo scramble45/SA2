@@ -42,6 +42,8 @@ with ExitStack() as stack:
             raise RuntimeError('Server did not start')
         stream = stack.enter_context(sock.makefile('rb'))
         option = f'CQ_Primary {primary}\n' if primary else ''
+        if primary == 'MP5':
+            option = 'CQ_MP5\n' + option
         if secondary:
             option += f'CQ_MG1\nCQ_Secondary {secondary}\n'
         sock.sendall(f'SA2R4 {name}\n{option}CQ_CreateRoom {room} 1 -1\n'.encode())
@@ -72,6 +74,13 @@ with ExitStack() as stack:
                 return line.split()
         raise AssertionError('snapshot timeout')
 
+    smg, smg_stream = join('compact', 'SmgUser', primary='MP5', secondary='Magnum')
+    ready = expect(smg_stream, b'S')
+    assert ready[21:23] == [b'30', b'120'] and ready[-4:] == [b'MG1', b'1', b'MP5', b'1']
+    smg.sendall(b''.join(f'I {seq} 64 0 0\n'.encode() for seq in range(1, 7)))
+    until(smg_stream, lambda line: b'MP5 1' in line and int(line.split()[21]) <= 27)
+    smg.close()
+    smg_stream.close()
     s1, a = join('test', 'Alice', primary='AK47')
     until(a, lambda line: b'AI-1' in line)
     s2, b = join('test', 'Bob', primary='M16')

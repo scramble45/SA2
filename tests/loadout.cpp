@@ -178,6 +178,40 @@ static void testMagnum(const World &w, const Navigation &nav) {
     assert(p.ammo == 8 && p.reserve == 39);
 }
 
+static void testMP5(const World &w, const Navigation &nav) {
+    Match m(w, nav, 100, 0);
+    assert(m.join(1, "SMG"));
+    auto &p = m.players.at(1);
+    p.mp5 = true;
+    m.spawn(p);
+    assert(p.ammo == 30 && p.reserve == 120 && p.item().damage == 52 && p.item().reach == 6950);
+    assert(m.mp5State() == " MP5 1" && m.snapshot().find(" MP5 ") == std::string::npos);
+    p.action.keys = Fire;
+    for (int i = 0; i < 60; ++i) {
+        m.attack(p);
+        assert(p.shots == 1 + int(i * dt / .096f));
+    }
+    p.action.keys = 0;
+    for (int i = 0; i < 8; ++i)
+        m.attack(p);
+    for (int left : {19, 0}) {
+        assert(!left || p.ammo == left);
+        p.ammo = left;
+        p.action.keys = Reload;
+        m.attack(p);
+        p.action.keys = 0;
+        assert(p.reload == 2.52f);
+        for (int tick = 1; tick < (left ? 124 : 135); ++tick)
+            m.attack(p);
+        assert(p.ammo == left);
+        m.attack(p);
+        assert(p.ammo == 30 && p.reload > 0);
+        while (p.reload)
+            m.attack(p);
+    }
+    assert(p.reserve == 79);
+}
+
 static void testM16(const World &w, const Navigation &nav) {
     Match match(w, nav, 100, 0);
     assert(match.join(1, "M16"));
@@ -293,6 +327,7 @@ int main() {
     World w("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
     testMagnum(w, nav);
+    testMP5(w, nav);
     testM16(w, nav);
     testSniper(w, nav);
     testAK(w, nav);

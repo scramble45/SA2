@@ -37,6 +37,9 @@ inline constexpr Tuning ak47Tuning{
 // Multiplayer SA2Weapon_M16 #21, transfer times scaled to the three-second reload.
 inline constexpr Tuning m16Tuning{
     "M16", 30, 150, 64, 7430, .108f, 3.f, 1.221f, 2.541177f, 2.596238f, {.1f, .3f, .333f, 2.08f, 3, 70}};
+// Multiplayer SA2Weapon_MP5 #119. Reload markers are in weapon clips 74 and 73.
+inline constexpr Tuning mp5Tuning{
+    "MP5", 30, 120, 52, 6950, .096f, 2.52f, .935f, 2.059703f, 2.249101f, {.1f, .2f, .302f, 2.1f, 3, 1}};
 // SA2Weapon_TRG21 #117 and the two SA2AnimNotify_Reloaded markers.
 inline constexpr Tuning trgTuning{
     "TRG21", 5, 25, 320, 9870, 1.21f, 3.18f, .99492f, 2.862f, 2.862f, {2, 2, 1, 1.54f, 0, 20}};
@@ -113,13 +116,15 @@ constexpr float gravityZ = -1500, walkSpeed = 180;
 enum class Movement { Grounded, Falling, Climbing, Inactive };
 struct Pawn {
     int character = 0, weapon = M4A1;
-    bool ak47 = false, m16 = false, trg = false, magnum = false;
+    bool ak47 = false, m16 = false, trg = false, magnum = false, mp5 = false;
     int zoom = 0;
     int scopedShot = -1; // -1 when the peer lacks shot-time scope data
     bool sniper() const { return trg && weapon == M4A1; }
     const Tuning &item(int slot) const {
         if (slot == USP45 && magnum)
             return magnumTuning;
+        if (slot == M4A1 && mp5)
+            return mp5Tuning;
         if (slot == M4A1 && trg)
             return trgTuning;
         if (slot == M4A1 && m16)

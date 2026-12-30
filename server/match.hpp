@@ -802,16 +802,21 @@ struct Match {
         return rifle ? " SR1 " + std::to_string(rifle) + " " + std::to_string(low) + " " +
                            std::to_string(high) : "";
     }
-    std::string secondaryState() const {
+    std::string loadoutMask(const char *tag, bool Pawn::*flag) const {
         unsigned mask = 0, bit = 1;
         for (const auto &[id, p] : players) {
-            if (p.magnum)
+            if (p.*flag)
                 mask |= bit;
             bit <<= 1;
         }
-        return mask ? " MG1 " + std::to_string(mask) : "";
+        return mask ? std::string(tag) + std::to_string(mask) : "";
     }
-    std::string snapshot(unsigned *m16Mask = nullptr, bool includeM16 = false, bool includeSR = false, bool includeMG = false) const {
+    std::string secondaryState() const { return loadoutMask(" MG1 ", &Pawn::magnum); }
+    std::string mp5State() const {
+        return loadoutMask(" MP5 ", &Pawn::mp5);
+    }
+    std::string snapshot(unsigned *m16Mask = nullptr, bool includeM16 = false, bool includeSR = false, bool includeMG = false,
+                         bool includeMP5 = false) const {
         unsigned mask = 0;
         std::ostringstream out;
         out << std::fixed << std::setprecision(4) << "S " << ticks << ' ' << scores[0] << ' '
@@ -823,7 +828,7 @@ struct Match {
             if (p.ak47)
                 rifles |= 1u << index;
             ++index;
-            if ((p.ak47 || p.m16 || p.trg) && p.weapon == M4A1) {
+            if ((p.ak47 || p.m16 || p.trg || p.mp5) && p.weapon == M4A1) {
                 // Older clients validate timers against M4A1 limits.
                 Pawn wire = p;
                 wire.draw *= loadout[M4A1].swap / p.item().swap;
@@ -842,6 +847,8 @@ struct Match {
             out << sniperState();
         if (includeMG)
             out << secondaryState();
+        if (includeMP5)
+            out << mp5State();
         return out.str() + "\n";
     }
 };
