@@ -205,7 +205,7 @@ struct PrecisionAim {
         amount = ready ? std::clamp(amount + (active ? delta : -delta) / .2f, 0.f, 1.f) : 0;
         return before != active;
     }
-    float world(float base) const { return base + (38.f - base) * amount; }
+    float world(float base, bool cm901 = false) const { return base + ((cm901 ? 57.f : 38.f) - base) * amount; }
 };
 
 struct SpectatorAim {

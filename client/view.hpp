@@ -10,6 +10,7 @@
 #include "ragdoll.hpp"
 #include "render.hpp"
 #include "shared.hpp"
+#include "water.hpp"
 #include "weapon_fx.hpp"
 #include <SDL.h>
 #include <SDL_opengl.h>
@@ -19,7 +20,7 @@
 namespace sa {
 struct Batch {
     GLuint tex = 0, detail = 0;
-    bool masked = false, eye = false, metal = false;
+    bool masked = false, eye = false, metal = false, hair = false;
     std::shared_ptr<FaceProgram> shader;
     std::vector<Vertex> vertices;
     SmoothNormals smooth;
@@ -91,6 +92,34 @@ inline Model load(const std::string &name) {
         throw std::runtime_error("Invalid character material count");
     if (model.empty())
         throw std::runtime_error("Missing model " + name);
+    if (materialCount) {
+        for (const auto &family : families) {
+            if (name != family.prefix() + "soldier")
+                continue;
+            std::ifstream hair("assets/hair/" + family.key + ".bin", std::ios::binary);
+            if (!hair)
+                break; // Older packs retain their diffuse cutouts.
+            uint32_t header[2];
+            readBytes(hair, header, sizeof header);
+            if (header[0] != 0x31305248 || header[1] > materialCount)
+                throw std::runtime_error("Invalid hair materials for " + name);
+            for (uint32_t i = 0; i < header[1]; ++i) {
+                uint32_t info[3];
+                readBytes(hair, info, sizeof info);
+                auto [slot, w, h] = info;
+                if (slot >= materialCount || !model[slot].masked || model[slot].hair ||
+                    !w || !h || w > 2048 || h > 2048)
+                    throw std::runtime_error("Mismatched hair material for " + name);
+                auto &batch = model[slot];
+                std::vector<unsigned char> data(4 * w * h);
+                readBytes(hair, data.data(), data.size());
+                batch.detail = texture(w, h, GL_RGBA, data.data());
+                batch.hair = true;
+                batch.shader = shader;
+            }
+            break;
+        }
+    }
     return model;
 }
 inline void drawBatch(const Batch &b, const Vertex *v = nullptr) {
@@ -102,7 +131,7 @@ inline void drawBatch(const Batch &b, const Vertex *v = nullptr) {
     glTexCoordPointer(2, GL_FLOAT, sizeof(Vertex), &v->u);
     auto *shader = FaceProgram::environment ? FaceProgram::environment : b.shader.get();
     if (shader)
-        shader->begin(b.detail, b.eye, b.metal);
+        shader->begin(b.detail, b.eye, b.metal, b.hair);
     if (b.masked) {
         glPushAttrib(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glEnable(GL_ALPHA_TEST);
@@ -126,6 +155,25 @@ inline void drawBatch(const Batch &b, const Vertex *v = nullptr) {
     if (shader)
         shader->UseProgram(0);
 }
+// The model streams put loose Hair01 cards before their Hair00 backing.
+// Preserve the skinning order but draw the fringe last, so the scalp cannot
+// overwrite partially transparent strands that did not write depth.
+struct CharacterDraw {
+    const Batch *fringe = nullptr;
+    std::vector<Vertex> strands;
+    void draw(const Batch &batch, const std::vector<Vertex> &vertices) {
+        if (batch.hair && !fringe) {
+            fringe = &batch;
+            if (&vertices != &batch.vertices)
+                strands = vertices;
+        } else
+            drawBatch(batch, vertices.data());
+    }
+    void finish() {
+        if (fringe)
+            drawBatch(*fringe, strands.empty() ? nullptr : strands.data());
+    }
+};
 struct Transform {
     Vec pos, angles;
     void apply() const {
@@ -237,6 +285,7 @@ struct Flight {
 };
 struct LevelView {
     BakedLight baked;
+    Water water;
     Flight flight;
     Particles particles;
     LightVolume volume;
@@ -270,6 +319,7 @@ struct LevelView {
             throw std::runtime_error("Rebuild Warehouse map");
         surfaces.load(path, in);
         flight.read(path);
+        water.load(path);
         particles.load(path);
         layers = glGenLists(parts.size());
         int layer = -1;
@@ -301,7 +351,10 @@ struct LevelView {
                 }
             }
             textures.push_back(id);
-            parts[pass].push_back({id, std::move(v)});
+            if (pass == 1 || pass == 3)
+                water.capture(offset, v);
+            if (!v.empty())
+                parts[pass].push_back({id, std::move(v)});
         }
         for (auto &batches : parts) {
             layer++;
@@ -376,6 +429,7 @@ struct LevelView {
         glDisable(GL_TEXTURE_2D);
         active(GL_TEXTURE0);
         flight.draw(layers + 4, time);
+        water.draw(atlas, env.sun, time);
         particles.draw(time);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
@@ -569,19 +623,20 @@ struct Hands {
 // Collimated reticle. Only fragments of the rear lens can emit the dot,
 // and opaque geometry nearer to the camera still wins the depth test.
 struct ReflexGlass : Program {
-    GLint brightness;
+    GLint brightness, openLoc;
     ReflexGlass() {
         link(R"glsl(
 #version 120
 varying vec3 ray;
 varying vec3 local;
 uniform float powered;
+uniform bool openSight;
 void main() {
-    bool rear = local.x < -4.70;
+    bool rear = openSight || local.x < -4.70;
     float edge = smoothstep(1.05, 1.66, length(local.yz - vec2(0., 11.124)));
     float sampling = max(.00001, fwidth(ray.x / max(.01, -ray.z)));
     float angle = length(ray.xy) / max(.01, -ray.z);
-    float radius = max(.00062, .76 * sampling);
+    float radius = openSight ? max(.00088, 1.08 * sampling) : max(.00062, .76 * sampling);
     float core = 1. - smoothstep(radius - .5 * sampling, radius + .5 * sampling, angle);
     float halo = exp(-angle * angle / (radius * radius * 5.));
     float energy = rear ? powered * min(1., core + .24 * halo) : 0.;
@@ -601,8 +656,9 @@ void main() {
 }
 )glsl");
         brightness = GetUniformLocation(program, "powered");
+        openLoc = GetUniformLocation(program, "openSight");
     }
-    void draw(const Batch &glass, float amount) {
+    void draw(const Batch &glass, float amount, bool open = false) {
         glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glDisable(GL_LIGHTING);
         glDisable(GL_ALPHA_TEST);
@@ -610,6 +666,7 @@ void main() {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         UseProgram(program);
+        Uniform1i(openLoc, open);
         Uniform1f(brightness, std::clamp((amount - .7f) * 5.f, 0.f, 1.f));
         glVertexPointer(3, GL_FLOAT, sizeof(Vertex), &glass.vertices[0].pos);
         glDrawArrays(GL_TRIANGLES, 0, glass.vertices.size());
@@ -623,22 +680,27 @@ struct RifleSight {
     Model parts;
     Vec eye;
     int detail = -1;
-    RifleSight() {
-        std::ifstream in("assets/rifles/M4A1/sight.txt");
+    // The CM901 has the folded upper built in. The M4 replaces its
+    // receiver with the flip rail when the optional sight is mounted.
+    bool open;
+    explicit RifleSight(bool cm901 = false) : open(cm901) {
+        std::string dir = open ? "CM901/" : "rifles/M4A1/";
+        std::ifstream in("assets/" + dir + "sight.txt");
         if (!(in >> eye) || !std::isfinite(eye.len()) || eye.len() > 100)
-            throw std::runtime_error("Invalid M4A1 eye socket");
-        parts = load("rifles/M4A1/sight");
-        if (parts.size() != 5 || parts[4].vertices.size() != 486)
-            throw std::runtime_error("Invalid M4A1 sight geometry");
-        std::ifstream materials("assets/rifles/M4A1/metal.bin", std::ios::binary);
+            throw std::runtime_error("Invalid rifle eye socket");
+        parts = load(dir + "sight");
+        if (open ? parts.size() != 3 || parts[1].vertices.size() != 54
+                 : parts.size() != 5 || parts[4].vertices.size() != 486)
+            throw std::runtime_error("Invalid rifle sight geometry");
+        std::ifstream materials("assets/" + dir + "metal.bin", std::ios::binary);
         if (materials) {
             auto shader = std::make_shared<FaceProgram>();
-            for (int index : {0, 3}) {
+            for (int index = 0; index <= (open ? 0 : 3); index += 3) {
                 uint32_t size[2];
                 readBytes(materials, size, sizeof size);
                 auto [w, h] = size;
                 if (!w || !h || w > 2048 || h > 2048)
-                    throw std::runtime_error("Invalid M4A1 material dimensions");
+                    throw std::runtime_error("Invalid rifle material dimensions");
                 std::vector<unsigned char> data(w * h * 4);
                 readBytes(materials, data.data(), data.size());
                 parts[index].detail = texture(w, h, GL_RGBA, data.data());
@@ -651,6 +713,29 @@ struct RifleSight {
     void draw(float amount, bool firstPerson = false, Vec handle = {}) {
         modelDetail(parts, detail);
         drawBatch(parts[0]);
+        if (open) {
+            drawBatch(parts[2]);
+            if (!firstPerson)
+                glass.draw(parts[1], 0, true);
+            if (firstPerson && amount < .75f) {
+                // LaserSight_000_L0 at the receiver socket. Keep the short
+                // visible beam inside the view model pass.
+                glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
+                glDisable(GL_LIGHTING);
+                glDisable(GL_TEXTURE_2D);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+                glDepthMask(GL_FALSE);
+                glBegin(GL_LINES);
+                glColor4f(1, .09f, .05f, .95f);
+                glVertex3f(26.73387f, -1.98326f, 8.50910f);
+                glColor4f(1, .03f, .02f, 0);
+                glVertex3f(122, -1.98326f, 8.50910f);
+                glEnd();
+                glPopAttrib();
+            }
+            return;
+        }
         if (amount < .75f)
             drawBatch(parts[1]);
         glPushMatrix();
@@ -781,8 +866,10 @@ struct RiggedWeapon {
         for (auto &batch : gun) {
             if (optic && !index) {
                 optic->draw(aim, true, handleOffset(a, b, k));
-                index += batch.vertices.size();
-                continue;
+                if (!optic->open) {
+                    index += batch.vertices.size();
+                    continue;
+                }
             }
             auto copy = batch.vertices;
             for (auto &v : copy) {
@@ -800,9 +887,23 @@ struct RiggedWeapon {
     }
 };
 struct View {
-    std::unique_ptr<RiggedWeapon> ak, m16, mp5, trg, m4, grenade;
+    std::unique_ptr<RiggedWeapon> ak, m16, mp5, cm, trg, m4, grenade;
     bool fullAK = std::ifstream("assets/rifles/AK47/motion.txt").good();
-    std::unique_ptr<RifleSight> sight;
+    std::unique_ptr<RifleSight> sight, reflex;
+    static bool cmInstalled() {
+        for (auto file : {"weapon.bin", "motion.txt", "hands.frames", "joints.frames", "joints.bin",
+                          "sight.txt", "sight.bin", "metal.bin"})
+            if (!std::ifstream(std::string("assets/CM901/") + file))
+                return false;
+        return true;
+    }
+    bool hasCM = cmInstalled();
+    RifleSight *optic(const Pawn &p) {
+        auto &bank = p.cm901 ? reflex : sight;
+        if (!bank)
+            bank = std::make_unique<RifleSight>(p.cm901);
+        return bank.get();
+    }
     bool hasSight = std::ifstream("assets/rifles/M4A1/sight.bin").good() &&
                     std::ifstream("assets/rifles/M4A1/sight.txt").good();
     bool fullM4 = std::ifstream("assets/rifles/M4A1/motion.txt").good();
@@ -829,6 +930,11 @@ struct View {
                   std::ifstream("assets/weapon-fx/2901.rgba").good();
     bool hasM16 = std::ifstream("assets/M16/weapon.bin").good();
     RiggedWeapon &rifleRig(const Pawn &p) {
+        if (p.cm901 && hasCM) {
+            if (!cm)
+                cm = std::make_unique<RiggedWeapon>("CM901", 566, 8, 30003);
+            return *cm;
+        }
         if (p.trg && hasTRG) {
             if (!trg)
                 trg = std::make_unique<RiggedWeapon>("TRG21", 599, 10, 31218);
@@ -1155,6 +1261,7 @@ struct View {
             shadow(world, corpse.pos[j], j < 3 ? 30 : 18);
         ActorLighting lighting(*this, corpse.pos[1]);
         ActorFlashes flashes(level.baked, corpse.pos[1]);
+        CharacterDraw skin;
         size_t j = 0;
         std::vector<Vertex> temp;
         for (size_t i = 0; i + 4 < m.soldier.size(); ++i) {
@@ -1165,9 +1272,10 @@ struct View {
                 ++j;
             }
             batch.smooth.apply(temp);
-            drawBatch(batch, temp.data());
+            skin.draw(batch, temp);
             blood.body(p.id, time, temp, j - temp.size());
         }
+        skin.finish();
     }
     // Irregular samples keep both fast swing contacts from the original clips.
     static float knifeFrame(bool heavy, bool crouch, float age) {
@@ -1280,7 +1388,7 @@ struct View {
         bool swap = p.hp && (animated || p.weapon != M4A1);
         bool throwing = animated && grenadeStage >= 0 && hasG400;
         bool custom = !throwing && animated && p.weapon == M4A1 &&
-                      ((p.mp5 && hasMP5) || (p.ak47 && hasAK) || (p.m16 && hasM16) || (p.trg && hasTRG));
+                      ((p.cm901 && hasCM) || (p.mp5 && hasMP5) || (p.ak47 && hasAK) || (p.m16 && hasM16) || (p.trg && hasTRG));
         bool mag = p.weapon == USP45 && p.magnum;
         int meshSlot = mag ? 3 : p.weapon;
         bool extra = animated && !throwing && p.weapon == USP45 && p.pistol != Pistol::Standard;
@@ -1363,12 +1471,13 @@ struct View {
         }
         Vec barrelKick{};
         float nearest = 1.e9f;
+        CharacterDraw skin;
         std::vector<Vertex> temp;
         size_t offset = 0;
         for (size_t i = 0; i < batches + (swap && (!throwing || inHand) ? attachment.size() : 0); i++) {
             auto &part = i < batches ? soldier[i] : attachment[i - batches];
             if (standing && !firing) {
-                drawBatch(part);
+                skin.draw(part, part.vertices);
             } else {
                 temp = part.vertices;
                 size_t index = offset;
@@ -1392,7 +1501,7 @@ struct View {
                         vertex.pos = vertex.pos + kick;
                         if (burst && !custom && !extra && i >= batches) {
                             auto local = part.vertices[index - offset - 1].pos;
-                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16, p.trg, mag, p.mp5, p.pistol);
+                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16, p.trg, mag, p.mp5, p.pistol, p.cm901);
                             if (d.dot(d) < nearest) {
                                 nearest = d.dot(d);
                                 barrelKick = kick;
@@ -1403,18 +1512,18 @@ struct View {
                 if (part.shader || (animated && i < batches))
                     part.smooth.apply(temp);
                 if (i == batches && animated && !throwing && p.weapon == M4A1 &&
-                    p.baseRifle() && p.sight && hasSight) {
-                    if (!sight)
-                        sight = std::make_unique<RifleSight>();
+                    ((p.baseRifle() && p.sight && hasSight) || (p.cm901 && hasCM))) {
                     const auto &m = weaponPose;
                     GLfloat matrix[] = {m[0], m[4], m[8], 0, m[1], m[5], m[9], 0,
                                         m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};
                     glPushMatrix();
                     glMultMatrixf(matrix);
-                    sight->draw(p.sight == 2 ? 1 : 0);
+                    optic(p)->draw(p.sight == 2 ? 1 : 0);
                     glPopMatrix();
+                    if (p.cm901)
+                        drawBatch(part, temp.data());
                 } else
-                    drawBatch(part, temp.data());
+                    skin.draw(part, temp);
             }
             const auto &vertices = standing && !firing ? part.vertices : temp;
             if (i + 4 < soldier.size())
@@ -1425,6 +1534,7 @@ struct View {
                         muzzle = vertex.pos;
             offset += part.vertices.size();
         }
+        skin.finish();
         if (burst) {
             const auto &m = weaponPose;
             GLfloat matrix[] = {m[0], m[4], m[8],  0, m[1], m[5], m[9],  0,
@@ -1453,6 +1563,7 @@ struct View {
         static const std::map<std::string, Rig> rigs = {
             {"M4A1", {205, 20, 30786, "rifles/M4A1", "rifle"}},
             {"AK47", {205, 13, 30669, "rifles/AK47", "AK47/weapon"}},
+            {"CM901", {210, 8, 30003, "CM901", ""}},
             {"MP5", {205, 10, 29925, "MP5", ""}},
             {"M16", {205, 5, 29721, "M16", ""}},
             {"TRG21", {215, 10, 31218, "TRG21", ""}},
@@ -1477,7 +1588,8 @@ struct View {
         float seconds = (bank->motion.clips.at(name).size() - 1) / 30.f;
         if (p.signalAge >= seconds)
             return false;
-        bank->draw(arms(p.character), p.character, name, p.signalAge / seconds, weaponFX, p, 100);
+        bank->draw(arms(p.character), p.character, name, p.signalAge / seconds, weaponFX, p, 100,
+                   true, p.cm901 && !throwing && p.weapon == M4A1 ? optic(p) : nullptr);
         return true;
     }
     void weapon(const Pawn &p, float aspect, float time, float shotAge,
@@ -1487,7 +1599,8 @@ struct View {
             return;
         glClear(GL_DEPTH_BUFFER_BIT);
         float pulse = std::sin(pi * std::clamp(shotAge / .10805f, 0.f, 1.f));
-        lens(75 + aim * (20 - 1.8f * pulse - 75), aspect, .5f);
+        float fov = p.cm901 ? 22 - 4.1f * pulse : 20 - 1.8f * pulse;
+        lens(75 + aim * (fov - 75), aspect, .5f);
         bob = bob * (1 - aim * .925f);
         glTranslatef(0, bob.y, bob.z);
         if (prefs.hand)
@@ -1534,7 +1647,7 @@ struct View {
                 weaponFX.draw(p, time, shotAge, true);
             return;
         }
-        if ((p.ak47 || p.m16 || p.mp5 || p.trg || fullM4) && p.weapon == M4A1) {
+        if ((!p.baseRifle() || fullM4) && p.weapon == M4A1) {
             const char *action = p.draw > 0                ? "select"
                                  : p.reload > 0            ? (p.emptyReload ? "reload" : "reload1")
                                  : shotAge < spec.interval ? "fire"
@@ -1545,23 +1658,25 @@ struct View {
                                                     : p.trg ? std::fmod(time, 10.f) / 10.f : std::fmod(time, 8.f) / 8.f;
             // FireAutomaticPostFire is interruptible by firing, drawing and reloading.
             float recovery = shotAge - spec.interval;
-            float duration = p.trg ? .98f : p.mp5 ? 1.32f : p.m16 ? 1.02f : p.ak47 ? 1.319f : 1.524f;
+            float duration = p.cm901 ? 1.506f : p.trg ? .98f : p.mp5 ? 1.32f : p.m16 ? 1.02f : p.ak47 ? 1.319f : 1.524f;
             auto &rig = rifleRig(p);
             if (!p.draw && !p.reload && recovery >= 0 && recovery < duration &&
                 rig.motion.clips.count("postfire")) {
                 action = "postfire";
                 phase = recovery / duration;
             }
-            if (equipped && !sight)
-                sight = std::make_unique<RifleSight>();
             if (aim > 0) {
                 action = "idle";
                 phase = 0;
             }
             rig.draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge,
-                     true, equipped ? sight.get() : nullptr, aim);
+                     true, equipped || p.cm901 ? optic(p) : nullptr, aim);
             if (weaponFX.installed())
-                weaponFX.draw(p, time, shotAge, true);
+                weaponFX.draw(p, time, shotAge, true, aim);
+            // The reticle is reflected by the lens in front of the camera.
+            // Composite it over the flash while respecting the housing depth.
+            if (p.cm901)
+                reflex->glass.draw(reflex->parts[1], aim, true);
             return;
         }
         if (mag && !revolverTrack) {

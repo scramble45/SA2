@@ -159,7 +159,7 @@ int main() {
             int eyes = 0, faces = 0, cutouts = 0;
             for (auto &b : preview.body) {
                 eyes += b.eye;
-                faces += b.shader && !b.eye;
+                faces += b.shader && !b.eye && !b.hair;
                 cutouts += b.masked;
             }
             assert(eyes == 1 && faces == 1);
@@ -210,6 +210,28 @@ int main() {
         checkPistol(Pistol::Anaconda);
         checkPistol(Pistol::DesertEagle);
         checkPistol(Pistol::B93R);
+        if (view.hasCM) {
+            Pawn rifle;
+            rifle.pos = level.starts[0].front().pos;
+            rifle.yaw = level.starts[0].front().yaw;
+            rifle.cm901 = true;
+            for (int stage = 0; stage < 6; ++stage) {
+                float age = stage == 2 ? .03f : 100.f;
+                rifle.draw = stage == 3 ? .4f : 0;
+                rifle.reload = stage > 3 ? 1.3f : 0;
+                rifle.emptyReload = stage == 5;
+                bool aiming = stage == 1 || stage == 2;
+                view.scene(rifle, referenceAspect, 0, 0, 0, aiming ? -28 : 0);
+                view.weapon(rifle, referenceAspect, 0, age, -1, 0, {}, true, aiming ? 1 : 0);
+                saveScreen("cm901-" + std::to_string(stage));
+                assert(view.cm && view.reflex && glGetError() == GL_NO_ERROR);
+                if (aiming) {
+                    unsigned char center[4];
+                    glReadPixels(480, 270, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, center);
+                    assert(center[0] > 190 && center[1] < 100 && center[2] < 100);
+                }
+            }
+        }
         if (view.fullM4 && view.hasSight) {
             Pawn rifle;
             rifle.pos = level.starts[0].front().pos;
@@ -968,9 +990,12 @@ int main() {
             }
         }
         if (std::ifstream("assets/signals/M4A1/motion.txt")) {
-            for (std::string key : {"M4A1", "M16", "AK47", "TRG21", "MP5", "USP45", "Magnum", "Gurkha", "G400"}) {
+            for (std::string key : {"M4A1", "M16", "AK47", "TRG21", "MP5", "CM901", "USP45", "Magnum", "Gurkha", "G400"}) {
                 Pawn caller = camera;
                 caller.ak47 = key == "AK47";
+                if (key == "CM901" && !view.hasCM)
+                    continue;
+                caller.cm901 = key == "CM901";
                 caller.m16 = key == "M16";
                 caller.mp5 = key == "MP5";
                 caller.trg = key == "TRG21";

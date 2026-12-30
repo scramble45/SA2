@@ -79,9 +79,11 @@ struct Game {
     }
     bool sendSight = false;
     int sentSight = -1;
+    bool sightMounted() const {
+        return self.cm901 ? view.hasCM : prefs.m4Sight && view.fullM4 && view.hasSight && self.baseRifle();
+    }
     bool sightEquipped() const {
-        return prefs.m4Sight && view.fullM4 && view.hasSight && self.weapon == M4A1 &&
-               self.baseRifle();
+        return self.weapon == M4A1 && sightMounted();
     }
     void aimSight(bool pressed, bool held, float delta, bool enabled) {
         bool ready = enabled && sightEquipped() && self.hp && !end && inBattle &&
@@ -89,7 +91,7 @@ struct Game {
                      !self.reload && !self.draw && (self.signalClip < 0 || self.signalAge >= 1.5f);
         if (precision.update(ready, prefs.input().hold, pressed, held, delta))
             sightSound(precision.active);
-        int mode = prefs.m4Sight && view.fullM4 && view.hasSight && self.baseRifle()
+        int mode = sightMounted()
                        ? (precision.active ? 2 : 1) : 0;
         if (sendSight && inBattle && mode != sentSight) {
             stream.output += "CQ_ADS1 " + std::to_string(mode) + "\n";
@@ -473,12 +475,18 @@ struct Game {
                     throw std::runtime_error("This Bomb Mission server only supports 3rd Supply Base");
                 stream.output += multi ? "CQ_Bomb1 2\n" : "CQ_Bomb1 1\n";
             }
+            // Request metadata before joining so the first snapshot already
+            // has the right rifle. Older installations keep the stock proxy.
+            if ((" " + in.str() + " ").find(" CM1 ") != std::string::npos && view.hasCM)
+                stream.output += "CQ_CM1\n";
+            else if (joinRequest.find("CQ_Primary CM901\n") != std::string::npos)
+                throw std::runtime_error("CM901 requires updated game files and server");
             stream.output += joinRequest;
             std::string capability;
             while (in >> capability)
                 if (capability == "SP1")
                     stream.output += "CQ_Spread\n";
-                else if (capability == "ADS1" && view.hasSight && view.fullM4)
+                else if (capability == "ADS1" && ((view.hasSight && view.fullM4) || view.hasCM))
                     sendSight = true;
                 else if (capability == "KA1") {
                     serverAwards = true;
@@ -747,6 +755,14 @@ struct Game {
             extension.clear();
             in >> extension;
         }
+        unsigned cmMask = 0;
+        if (extension == "CM1") {
+            if (!view.hasCM || !(in >> cmMask) || !cmMask || cmMask >= (1u << n) ||
+                (cmMask & (rifles | m16Mask | trgMask | mp5Mask)))
+                return false;
+            extension.clear();
+            in >> extension;
+        }
         if (extension == "PT1") {
             unsigned mask;
             if (!sound.extraSidearms || !(in >> mask) || (n < 16 && (mask >> (2 * n))))
@@ -800,6 +816,7 @@ struct Game {
                 p.reload < 0 || p.reload > reloadTime || p.hp < 0 || p.hp > 100 || p.shots < 0)
                 return false;
             p.ak47 = rifles & (1u << i);
+            p.cm901 = cmMask & (1u << i);
             p.mp5 = mp5Mask & (1u << i);
             p.m16 = m16Mask & (1u << i);
             p.magnum = magnumMask & (1u << i);
@@ -809,7 +826,7 @@ struct Game {
                 p.scopedShot = (scopedShots >> i) & 1u;
             if ((p.zoom || p.scopedShot == 1) && (!p.sniper() || !p.hp))
                 return false;
-            if ((p.ak47 || p.mp5 || p.m16 || p.trg) && p.weapon == M4A1) {
+            if (!p.baseRifle() && p.weapon == M4A1) {
                 p.reload *= p.item().reload / reloadTime;
                 p.draw *= p.item().swap / loadout[M4A1].swap;
             }
@@ -819,7 +836,7 @@ struct Game {
                 auto &old = pawns.at(p.id);
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(listener(), p.eye(), 40, 1250);
-                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47 && p.mp5 == old.mp5 && p.m16 == old.m16 && p.trg == old.trg;
+                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.cm901 == old.cm901 && p.ak47 == old.ak47 && p.mp5 == old.mp5 && p.m16 == old.m16 && p.trg == old.trg;
                 if (p.id == id && scope.receive(p, clock, continuous && !newRound, p.shots > old.shots))
                     sound.play(scope.level ? "trg-in" : "trg-out", .55f);
                 if (!continuous || p.shots < old.shots) {
@@ -837,6 +854,7 @@ struct Game {
                     if (p.draw > 0)
                         sound.play(p.weapon == Gurkha ? "knife-equip"
                                    : p.sniper() ? "trg-equip"
+                                   : p.weapon == M4A1 && p.cm901 ? "cm901-equip"
                                    : p.weapon == M4A1 && p.mp5 ? "mp5-equip"
                                    : p.weapon == M4A1 && p.m16 ? "m16-equip"
                                    : p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-equip")
@@ -866,6 +884,8 @@ struct Game {
                                           : (p.emptyReload ? "reload" : "tactical");
                     if (p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-reload"))
                         cue = p.emptyReload ? "ak-empty-reload" : "ak-reload";
+                    if (p.weapon == M4A1 && p.cm901)
+                        cue = p.emptyReload ? "cm901-empty-reload" : "cm901-reload";
                     if (p.weapon == M4A1 && p.mp5)
                         cue = p.emptyReload ? "mp5-empty-reload" : "mp5-reload";
                     if (p.weapon == M4A1 && p.m16)
@@ -1201,8 +1221,8 @@ struct Game {
         view.blood.update(clock);
         post.beginScene();
         float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
-        bool mounted = watching ? view.fullM4 && view.hasSight && camera.sight &&
-                                      camera.weapon == M4A1 && camera.baseRifle()
+        bool mounted = watching ? camera.weapon == M4A1 && camera.sight &&
+                                      (camera.cm901 ? view.hasCM : view.fullM4 && view.hasSight && camera.baseRifle())
                                 : sightEquipped();
         auto hand = grenades.hand(watching ? watching : id);
         bool ready = mounted && camera.hp && !camera.draw && !camera.reload && hand.stage < 0;
@@ -1211,7 +1231,7 @@ struct Game {
         float ads = watching ? observedAim.aim.amount : self.hp && mounted ? precision.amount : 0;
         if (ads > 0) {
             float base = prefs.fov ? 90.f : 85.f;
-            widening = (38 - base) * ads;
+            widening = ((camera.cm901 ? 57 : 38) - base) * ads;
         }
         bool sniper = self.hp && self.sniper();
         bool scoped = watching ? camera.sniper() && camera.zoom : sniper && (scope.level || scope.camera.keep(clock));
@@ -1434,7 +1454,7 @@ int main(int argc, char **argv) try {
     std::string rotation;
     std::vector<int> playlist;
     int pistolCard = USP45;
-    bool demo = false, quick = false, mp5 = false, ak47 = false, m16 = false, trg = false, magnum = false;
+    bool demo = false, quick = false, cm901 = false, mp5 = false, ak47 = false, m16 = false, trg = false, magnum = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
         if (opt == "--check-server")
@@ -1485,9 +1505,10 @@ int main(int argc, char **argv) try {
                 throw std::runtime_error("Expected --secondary USP45, Magnum, DesertEagle, Anaconda or B93R");
             magnum = val == "Magnum";
         } else if (opt == "--primary") {
-            if (val != "M4A1" && val != "AK47" && val != "M16" && val != "TRG21" && val != "MP5")
-                throw std::runtime_error("Expected --primary M4A1, AK47, M16, TRG21 or MP5");
+            if (val != "M4A1" && val != "CM901" && val != "AK47" && val != "M16" && val != "TRG21" && val != "MP5")
+                throw std::runtime_error("Expected --primary M4A1, AK47, M16, CM901, TRG21 or MP5");
             trg = val == "TRG21";
+            cm901 = val == "CM901";
             mp5 = val == "MP5";
             m16 = val == "M16";
             ak47 = val == "AK47";
@@ -1637,6 +1658,11 @@ int main(int argc, char **argv) try {
             if (!lobby.trgAvailable)
                 throw std::runtime_error("Missing TRG21 game data");
             lobby.primary = Lobby::trgCard;
+        }
+        if (cm901) {
+            if (!lobby.cmAvailable)
+                throw std::runtime_error("CM901 needs the current game data update");
+            lobby.primary = Lobby::cmCard;
         }
         if (mp5) {
             if (!lobby.mp5Available)
@@ -1788,6 +1814,8 @@ int main(int argc, char **argv) try {
                             !g.self.reserve && !g.grenadeSelected && !attacks.waitFire) {
                             if (g.self.sniper())
                                 audio.play("trg-dry");
+                            else if (g.self.weapon == M4A1 && g.self.cm901)
+                                audio.play("cm901-dry");
                             else if (g.self.weapon == M4A1 && g.self.mp5)
                                 audio.play("mp5-dry");
                             else if (g.self.weapon == USP45)
@@ -1839,7 +1867,7 @@ int main(int argc, char **argv) try {
                                 speed /= 1.f + 3.f * g.scope.level; // SA2PlayerInput, sniper mode
                             if (g.precision.amount > 0) {
                                 float base = prefs.fov ? 90.f : 85.f;
-                                speed *= g.precision.world(base) / base;
+                                speed *= g.precision.world(base, g.self.cm901) / base;
                             }
                             if (ctrl.acceleration)
                                 speed *=

@@ -27,7 +27,7 @@ class WeaponFX {
     struct Shot {
         int slot, serial, tick;
         float start;
-        bool ak47, m16, trg, mp5, drawn = false;
+        bool ak47, m16, trg, mp5, cm901 = false, drawn = false;
     };
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
@@ -58,6 +58,9 @@ class WeaponFX {
     std::map<std::string, std::array<std::vector<Layer>, 8>> blasts;
     std::vector<Blast> active;
     static constexpr float boltDelay = .5354f;
+    static constexpr Vec cmSockets[3] = {{53.792278f, 0, 5.75f},
+                                         {6.307895f, 1.274582f, 6.25f},
+                                         {10.043382f, -6.508479f, 12.749999f}};
     Vec mp5Sockets[3]{};
     Vec trgSockets[3] = {{88.578323f, 0, 7}, {9.238319f, 1.055205f, 7.25f},
                          {17.75094f, -8.300469f, 13.75f}};
@@ -273,7 +276,7 @@ void main() {
         history.erase(std::remove_if(history.begin(), history.end(),
                                      [&](const Shot &s) {
                                          return now - s.start >= lifetime(p) || s.slot != p.weapon ||
-                                                s.ak47 != p.ak47 || s.mp5 != p.mp5 || s.m16 != p.m16 || s.trg != p.trg || now < s.start;
+                                                s.cm901 != p.cm901 || s.ak47 != p.ak47 || s.mp5 != p.mp5 || s.m16 != p.m16 || s.trg != p.trg || now < s.start;
                                      }),
                       history.end());
         return history;
@@ -527,7 +530,7 @@ void main() {
                 continue;
             if (history.size() >= 12)
                 history.erase(history.begin());
-            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47, p.m16, p.trg, p.mp5});
+            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47, p.m16, p.trg, p.mp5, p.cm901});
         }
     }
     ~WeaponFX() { glDeleteTextures(1, &sceneCopy); }
@@ -551,12 +554,14 @@ void main() {
         {{24.987488f, 0, 6.5f}, {}, {3.007255f, -4.248797f, 13}},
         {{18.566616f, 0, 5.25f}, {-.869858f, 1.235864f, 5.25f}, {0, -4.756424f, 8.5f}}};
     Vec socket(int slot, bool shell, bool ak47 = false, bool m16 = false, bool trg = false,
-               bool magnum = false, bool mp5 = false, Pistol pistol = Pistol::Standard) const {
+               bool magnum = false, bool mp5 = false, Pistol pistol = Pistol::Standard, bool cm901 = false) const {
         if (slot == USP45 && pistol != Pistol::Standard)
             return pistolSockets[unsigned(pistol) - 1][shell];
         // Pistol_Magnum L0, exports 4 and 5. No shell ejection during firing.
         if (slot == USP45 && magnum)
             return {33.008484f, 0, 7.75f};
+        if (cm901 && slot == M4A1)
+            return cmSockets[shell];
         if (trg && slot == M4A1)
             return trgSockets[shell];
         if (mp5 && slot == M4A1)
@@ -571,7 +576,7 @@ void main() {
             prefs.effect > 1 || age < 0 || age >= .1f || p.draw > 0)
             return false;
         auto v = p.weapon == USP45 && p.pistol != Pistol::Standard ? pistolSockets[unsigned(p.pistol) - 1][2]
-               : p.weapon == USP45 && p.magnum ? Vec{2.44299f, -6.042855f, 13.5f} : p.sniper() ? trgSockets[2] : p.mp5 && p.weapon == M4A1 ? mp5Sockets[2] : p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
+               : p.weapon == USP45 && p.magnum ? Vec{2.44299f, -6.042855f, 13.5f} : p.cm901 && p.weapon == M4A1 ? cmSockets[2] : p.sniper() ? trgSockets[2] : p.mp5 && p.weapon == M4A1 ? mp5Sockets[2] : p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
         float k = age / .1f, radius = 200 - 20 * k;
         float brightness = .5f + .5f * k;
         GLfloat color[] = {brightness, brightness, brightness * (1 - k * 33 / 255), 1};
@@ -584,7 +589,7 @@ void main() {
     }
     // Called in weapon coordinates. Billboards use the current camera's
     // projection, including the independent first-person view and left hand.
-    void draw(const Pawn &p, float now, float shotAge, bool first) {
+    void draw(const Pawn &p, float now, float shotAge, bool first, float aim = 0) {
         if (!installed() || !p.hp || p.weapon == Gurkha || shotAge < 0 || shotAge >= lifetime(p) ||
             (!prefs.flash && !prefs.shell))
             return;
@@ -627,10 +632,15 @@ void main() {
                     if (age >= layer.life || (smoke && prefs.effect >= 2) ||
                         (prefs.effect == 3 && !shell && layer.sheet != 2823 && layer.sheet != 2890))
                         continue;
-                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg, p.magnum, shot.mp5, p.pistol) + layer.offset +
+                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg, p.magnum, shot.mp5, p.pistol, shot.cm901) + layer.offset +
                                 layer.velocity * age + layer.acceleration * (.5f * age * age);
                     Vec center = origin + x * local.x + y * local.y + z * local.z;
-                    billboard(layer, center, age, scale, shell ? 2 : smoke ? 1 : 0);
+                    // Compensate for the narrower sight projection so the
+                    // first-person flash doesn't fill the reflex window.
+                    float size = scale;
+                    if (first && shot.cm901 && !shell && shot.slot == M4A1)
+                        size *= 1 - .69f * aim;
+                    billboard(layer, center, age, size, shell ? 2 : smoke ? 1 : 0);
                 }
             }
         }

@@ -2,7 +2,7 @@ CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/bomb_sites.hpp server/awards.hpp server/catalog.hpp server/shared.hpp server/net.hpp
-CLIENT = client/main.cpp client/footsteps.hpp server/hit_nodes.hpp client/grenades.hpp client/presentation.hpp client/connection.hpp client/master.hpp client/menu.hpp client/match_menu.hpp client/preview.hpp client/pose.hpp client/locomotion.hpp client/particles.hpp client/weapon_fx.hpp client/fractures.hpp client/blast_mesh.hpp client/metal_trails.hpp client/light_volume.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/impact.hpp client/blast_decals.hpp client/bullet_decals.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
+CLIENT = client/main.cpp client/footsteps.hpp server/hit_nodes.hpp client/grenades.hpp client/presentation.hpp client/connection.hpp client/master.hpp client/menu.hpp client/lobby_chat.hpp client/match_menu.hpp client/preview.hpp client/pose.hpp client/locomotion.hpp client/particles.hpp client/water.hpp client/weapon_fx.hpp client/fractures.hpp client/blast_mesh.hpp client/metal_trails.hpp client/light_volume.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/impact.hpp client/blast_decals.hpp client/bullet_decals.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/bomb_round.hpp server/hit_nodes.hpp client/locomotion.hpp client/pose.hpp client/dynamics.hpp client/ragdoll.hpp server/grenade.hpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
@@ -62,6 +62,7 @@ data:
 	python3 tools/radar.py
 	python3 tools/preview_cameras.py
 	python3 tools/map_art.py
+	python3 tools/water.py
 	python3 tools/particles.py
 	python3 tools/map_collision.py
 	python3 tools/penetration.py
@@ -102,6 +103,7 @@ check: native fly.toml
 	python3 tests/test_ak47.py
 	python3 tests/test_trg21.py
 	python3 tests/test_hand_signals.py
+	python3 tests/test_character_materials.py
 	python3 tests/test_magnum.py
 	python3 tests/test_kill_feed.py
 	python3 tests/test_weapon_catalog.py

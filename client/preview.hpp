@@ -6,7 +6,8 @@ namespace sa {
 struct Preview : PoseBank {
     Dynamics dynamics;
     Model body;
-    std::array<Model, 12> props;
+    std::array<Model, 13> props;
+    std::unique_ptr<RifleSight> reflex;
     std::vector<Matrix> current;
     std::vector<Vertex> output;
     int family = -1, weapon = -2;
@@ -37,7 +38,7 @@ struct Preview : PoseBank {
             weapon = slot;
         }
         const char *actions[] = {"idle", "rifle", "pistol", "knife", "kneel"};
-        std::string name = actions[slot == 7 || slot >= 9 ? 2 : slot >= 4 ? 1 : slot + 1];
+        std::string name = actions[slot == 7 || slot >= 10 ? 2 : slot >= 4 ? 1 : slot + 1];
         float t = seconds - began;
         if (slot >= 0 && slot != 3) {
             auto select = name + "Select";
@@ -54,6 +55,7 @@ struct Preview : PoseBank {
         }
         sample(clip, std::fmod(t, clip.seconds) / clip.seconds, current);
         dynamics.update(current, seconds, yaw * pi / 180);
+        CharacterDraw character;
         size_t index = 0;
         for (size_t i = 0; i + 4 < body.size(); i++) {
             auto &batch = body[i];
@@ -61,12 +63,13 @@ struct Preview : PoseBank {
             for (auto &v : output)
                 v.pos = skin(current, index++);
             batch.smooth.apply(output);
-            drawBatch(batch, output.data());
+            character.draw(batch, output);
         }
+        character.finish();
         if (slot < 0)
             return;
         static const char *models[] = {"rifle", "USP45/weapon", "Gurkha/weapon", "preview/ak47",
-                                       "AK47/weapon", "M16/weapon", "TRG21/weapon", "Magnum/weapon", "MP5/held",
+                                       "AK47/weapon", "M16/weapon", "TRG21/weapon", "Magnum/weapon", "MP5/held", "CM901/weapon",
                                        "pistols/DesertEagle/held", "pistols/Anaconda/held", "pistols/B93R/held"};
         if (props[slot].empty())
             props[slot] = load(models[slot]);
@@ -77,6 +80,11 @@ struct Preview : PoseBank {
         glMultMatrixf(pose);
         for (auto &batch : props[slot])
             drawBatch(batch);
+        if (slot == 9) {
+            if (!reflex)
+                reflex = std::make_unique<RifleSight>(true);
+            reflex->draw(0);
+        }
         if (slot == 3 && prefs.flash) {
             float burst = family >= 6 ? .270f : .198f, single = family >= 6 ? .857f : .784f;
             if ((t >= burst && t < burst + .35f && std::fmod(t - burst, .1f) < .052f) ||

@@ -433,6 +433,7 @@ struct Sound {
         }
         bool pistol = p.weapon == USP45;
         bool mp5 = p.mp5 && !pistol && clips.count("mp5-shot");
+        bool cm = p.cm901 && !pistol && clips.count("cm901-shot");
         bool m16 = p.m16 && !pistol && clips.count("m16-shot");
         bool ak = p.ak47 && !pistol && clips.count("ak-shot1");
         if (pistol && (p.pistol != Pistol::Standard || (p.magnum && clips.count("magnum-shot")))) {
@@ -456,11 +457,12 @@ struct Sound {
         } else if (prefs.gunStyle) {
             bool local = listener.id == p.id;
             auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
-            play(std::string(pistol ? "sa1-usp-" : mp5 ? "sa1-mp5-" : "sa1-") + (local ? "shot" : "near"),
+            play(std::string(pistol ? "sa1-usp-" : mp5 ? "sa1-mp5-" : cm && clips.count("sa1-cm901-shot") ? "sa1-cm901-" : "sa1-") + (local ? "shot" : "near"),
                  gain * (local && !pistol ? .74f : .57f), pan, -age);
         } else if (listener.id == p.id)
             play(pistol      ? "usp-shot"
                  : mp5       ? "mp5-shot"
+                 : cm        ? "cm901-shot"
                  : m16       ? "m16-shot"
                  : ak        ? (rng() % 2 ? "ak-shot1" : "ak-shot2")
                  : rng() % 2 ? "shot1"
@@ -468,8 +470,8 @@ struct Sound {
                  .57f, 0, -age);
         else {
             auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
-            play(pistol ? "usp-near" : mp5 ? "mp5-near" : m16 ? "m16-near" : ak ? variant("ak-near") : "near", .58f * gain * gain, pan, -age);
-            play(pistol ? "usp-far" : mp5 ? "mp5-far" : m16 ? "m16-far" : ak ? "ak-far" : "far", .4f * gain * (1 - gain), pan, .15f - age);
+            play(pistol ? "usp-near" : mp5 ? "mp5-near" : cm ? "cm901-near" : m16 ? "m16-near" : ak ? variant("ak-near") : "near", .58f * gain * gain, pan, -age);
+            play(pistol ? "usp-far" : mp5 ? "mp5-far" : cm ? "cm901-far" : m16 ? "m16-far" : ak ? "ak-far" : "far", .4f * gain * (1 - gain), pan, .15f - age);
         }
         if (serverImpacts)
             return;

@@ -1,5 +1,5 @@
 #pragma once
-#include "connection.hpp"
+#include "lobby_chat.hpp"
 #include "hud.hpp"
 #include "preview.hpp"
 #include "sound.hpp"
@@ -366,7 +366,7 @@ struct Lobby {
     };
     std::optional<Scenery> scenery;
     Preview heroModel;
-    static constexpr int akCard = 3, m16Card = 4, trgCard = 5, magnumCard = 6, mp5Card = 7, firstPistol = 8;
+    static constexpr int akCard = 3, m16Card = 4, trgCard = 5, magnumCard = 6, mp5Card = 7, cmCard = 8, firstPistol = 9;
     static int weaponCategory(int id) {
         return id >= firstPistol || id == magnumCard ? USP45 : id >= akCard ? M4A1 : id;
     }
@@ -382,12 +382,14 @@ struct Lobby {
                         std::ifstream("assets/audio/mp5-shot.wav").good() &&
                         std::ifstream("assets/weapon-fx/2901.rgba").good() &&
                         std::ifstream("assets/inventory/weapon-mp5.rgba").good();
+    bool cmAvailable = View::cmInstalled() && std::ifstream("assets/inventory/weapon-cm901.rgba").good() &&
+                       std::ifstream("assets/audio/cm901-shot.wav").good();
     bool m16Available = std::ifstream("assets/M16/weapon.bin").good() &&
                         std::ifstream("assets/inventory/weapon-m16.rgba").good();
     bool akAvailable = std::ifstream("assets/AK47/weapon.bin").good() &&
                        std::ifstream("assets/inventory/weapon-ak47.rgba").good();
     int primary = M4A1, secondary = USP45;
-    static const Tuning &card(int id) { return id >= firstPistol ? extraPistols[id - firstPistol] : id == mp5Card ? mp5Tuning : id == magnumCard ? magnumTuning : id == trgCard ? trgTuning : id == m16Card ? m16Tuning : id == akCard ? ak47Tuning : loadout[id]; }
+    static const Tuning &card(int id) { return id >= firstPistol ? extraPistols[id - firstPistol] : id == cmCard ? cm901Tuning : id == mp5Card ? mp5Tuning : id == magnumCard ? magnumTuning : id == trgCard ? trgTuning : id == m16Card ? m16Tuning : id == akCard ? ak47Tuning : loadout[id]; }
     int viewed = 0, inventoryTab = 1, filter = 0, firstRow = 0, previewWeapon = -1;
     int equipped[2] = {0, 1};
     bool slots = false, description = false;
@@ -448,7 +450,7 @@ struct Lobby {
         // Preview 3 is the separate cinematic prop for the lobby intro.
         heroModel.draw(storage ? viewed : character,
                        intro            ? 3
-                       : item >= firstPistol ? item + 1
+                       : item >= cmCard ? item + 1
                        : item == mp5Card ? 8
                        : item == magnumCard ? 7
                        : item == trgCard ? 6
@@ -485,7 +487,7 @@ struct Lobby {
         }
         if (!inventoryTab && !catalog && weaponCategory(previewWeapon) == M4A1) {
             primary = previewWeapon;
-            sound.play(primary == mp5Card ? "mp5-lobby" : primary == trgCard ? "trg-equip" : primary == m16Card ? "m16-equip" : primary == akCard && sound.clips.count("ak-equip") ? "ak-equip" : "equip", .45f);
+            sound.play(primary == cmCard ? "cm901-equip" : primary == mp5Card ? "mp5-lobby" : primary == trgCard ? "trg-equip" : primary == m16Card ? "m16-equip" : primary == akCard && sound.clips.count("ak-equip") ? "ak-equip" : "equip", .45f);
         }
         if (inventoryTab == 1 && !catalog) {
             character = viewed;
@@ -527,6 +529,87 @@ struct Lobby {
                 switchTo(Exit);
         }
     }
+    LobbyChat chat;
+    static constexpr int chatField = 3;
+    float textWidth(const std::string &s, float height) const {
+        float width = 0;
+        for (unsigned char c : s)
+            if (c >= 32 && c < 128)
+                width += ui.advance[c - 32] * (height / 44);
+        return width;
+    }
+    void chatPanel() {
+        // The room movie leaves the lower left corner for the channel tabs,
+        // translucent scrollback and a separate input strip.
+        float top = chat.folded ? 1040 : 747;
+        ui.rect(0, top, 546, 39, 0x0c121a, .94f);
+        const char *tabs[] = {"ALL", "LOBBY", "SYSTEM"};
+        for (int i = 0; i < 3; ++i) {
+            float x = i * 103;
+            bool active = i == chat.filter;
+            if (active || inside(x, top, 103, 39))
+                ui.rect(x, top, 102, 39, active ? 0x293339 : 0x202a34);
+            labelAt(x + 51, top + 8, 19, tabs[i], active ? gold : muted, .5f);
+            if (press(tabs[i], x, top, 103, 39)) {
+                chat.filter = i;
+                chat.scroll = 0;
+                chat.folded = false;
+            }
+        }
+        labelAt(488, top + 9, 18, chat.status, chat.users ? 0x69d8c0 : muted, 1);
+        if (button(501, top, 44, 37, chat.folded ? "+" : "-")) {
+            chat.folded = !chat.folded;
+            setField(0);
+            return;
+        }
+        if (chat.folded)
+            return;
+        ui.rect(0, 786, 546, 251, 0x020609, .68f);
+        struct Row { std::string text; int color; };
+        std::vector<Row> rows;
+        for (const auto &entry : chat.messages) {
+            bool system = entry.sender.empty();
+            if (chat.filter && chat.filter != (system ? 2 : 1))
+                continue;
+            int color = system ? 0x52d9c0 : entry.sender == player ? gold : paper;
+            auto line = system ? entry.text : entry.sender + "  >  " + entry.text;
+            while (!line.empty()) {
+                size_t end = 0;
+                float width = 0;
+                while (end < line.size() && (width += ui.advance[line[end] - 32] * (20.f / 44)) <= 515)
+                    ++end;
+                if (end < line.size()) {
+                    auto cut = line.rfind(' ', end);
+                    if (cut != std::string::npos && cut)
+                        end = cut + 1;
+                }
+                rows.push_back({line.substr(0, end), color});
+                line.erase(0, end);
+            }
+        }
+        int limit = std::max(0, int(rows.size()) - 10);
+        chat.scroll = std::clamp(chat.scroll, 0, limit);
+        for (int i = 0, j = limit - chat.scroll; i < 10 && j < int(rows.size()); ++i, ++j)
+            labelAt(10, 791 + 24 * i, 20, rows[j].text, rows[j].color);
+        if (limit) {
+            ui.rect(535, 790, 5, 242, black);
+            ui.rect(535, 790 + 209 * (limit - chat.scroll) / limit, 5, 33, gold);
+        }
+        bool active = field == chatField;
+        ui.rect(0, 1037, 546, 43, 0x10151c, .96f);
+        ui.rect(0, 1037, 546, 1, active ? gold : 0x52606a);
+        labelAt(10, 1046, 20, "LOBBY", gold);
+        auto line = chat.draft;
+        while (textWidth(line, 21) > 439)
+            line.erase(0, 1);
+        if (active && (SDL_GetTicks() / 500) % 2)
+            line += "|";
+        labelAt(87, 1045, 21, line.empty() && !active ? "Click to chat" : line, active ? paper : muted);
+        if (press("chat", 0, 1037, 546, 43))
+            setField(chatField);
+        else if (click && active && !inside(0, 747, 546, 333))
+            setField(0);
+    }
     void home() {
         hero(740);
         toolbar();
@@ -564,7 +647,7 @@ struct Lobby {
     void mainRoom() {
         image("logo").fit(40, 32, 380, 128);
         hero(460);
-        if (button(286, 967, 348, 62, "CHANGE CHARACTER"))
+        if (button(558, 967, 304, 62, "CHANGE CHARACTER"))
             openInventory(false);
         auto &m = arena(mapID);
         image("room").draw(889, 83);
@@ -674,11 +757,11 @@ struct Lobby {
                 if (!filter || families[id].team == filter - 1)
                     list.push_back(id);
         } else if (!inventoryTab) {
-            for (int id : {int(M4A1), akCard, m16Card, trgCard, mp5Card, int(USP45), magnumCard,
+            for (int id : {int(M4A1), akCard, m16Card, cmCard, trgCard, mp5Card, int(USP45), magnumCard,
                            firstPistol, firstPistol + 1, firstPistol + 2, int(Gurkha)}) {
                 if (id >= firstPistol && !sound.extraSidearms)
                     continue;
-                if ((id == mp5Card && !mp5Available) || (id == akCard && !akAvailable) || (id == m16Card && !m16Available) ||
+                if ((id == cmCard && !cmAvailable) || (id == mp5Card && !mp5Available) || (id == akCard && !akAvailable) || (id == m16Card && !m16Available) ||
                     (id == trgCard && !trgAvailable) || (id == magnumCard && !magnumAvailable))
                     continue;
                 if (!filter || filter == weaponCategory(id) + 1)
@@ -687,7 +770,7 @@ struct Lobby {
             if (std::find(list.begin(), list.end(), previewWeapon) == list.end())
                 previewWeapon = list.empty() ? -1 : list.front();
         }
-        const char *thumbs[] = {"weapon-m4a1", "weapon-usp45", "weapon-gurkha", "weapon-ak47", "weapon-m16", "weapon-trg21", "weapon-magnum", "weapon-mp5",
+        const char *thumbs[] = {"weapon-m4a1", "weapon-usp45", "weapon-gurkha", "weapon-ak47", "weapon-m16", "weapon-trg21", "weapon-magnum", "weapon-mp5", "weapon-cm901",
                                 "weapon-deserteagle", "weapon-anaconda", "weapon-b93r"};
         int scroll = std::max(0, (int(list.size()) + 2) / 3 - 3);
         if (scroll) {
@@ -1172,6 +1255,27 @@ struct Lobby {
     void key(SDL_Keycode code) {
         if (code == SDLK_F11)
             toggle();
+        bool enter = code == SDLK_RETURN || code == SDLK_KP_ENTER;
+        if (field == chatField) {
+            if (enter) {
+                chat.send();
+                setField(0);
+            } else if (code == SDLK_ESCAPE) {
+                chat.draft.clear();
+                setField(0);
+            } else if (code == SDLK_BACKSPACE && !chat.draft.empty()) {
+                if (SDL_GetModState() & KMOD_CTRL)
+                    chat.draft.clear();
+                else
+                    chat.draft.pop_back();
+            }
+            return;
+        }
+        if (enter && !field && page == Home) {
+            chat.folded = false;
+            setField(chatField);
+            return;
+        }
         if (code == SDLK_ESCAPE) {
             if (field)
                 setField(0);
@@ -1188,9 +1292,7 @@ struct Lobby {
             else if (page == Characters) {
                 equip();
                 switchTo(returnPage);
-            } else if (page == Home)
-                browse();
-            else if (page == Room || (page == Players && !roster.empty()))
+            } else if (page == Room || (page == Players && !roster.empty()))
                 start();
             else
                 switchTo(Room);
@@ -1260,6 +1362,9 @@ struct Lobby {
                     if (page == Characters)
                         pan = std::clamp(pan + e.motion.yrel * .16f / zoom, -125.f, 45.f);
                 }
+                if (e.type == SDL_MOUSEWHEEL && (page == Home || page == Room) &&
+                    !chat.folded && inside(0, 747, 546, 333))
+                    chat.scroll += e.wheel.y * 3;
                 if (e.type == SDL_MOUSEWHEEL && page == Characters) {
                     if (x < 790) {
                         zoom = std::clamp(zoom * std::pow(1.2f, float(e.wheel.y)), .72f, 2.8f);
@@ -1268,14 +1373,19 @@ struct Lobby {
                     } else
                         firstRow = std::clamp(firstRow - e.wheel.y, 0, 3);
                 }
-                if (e.type == SDL_TEXTINPUT && field) {
+                if (e.type == SDL_TEXTINPUT && field == chatField) {
+                    auto candidate = chat.draft + e.text.text;
+                    if (messageText(candidate))
+                        chat.draft = candidate;
+                } else if (e.type == SDL_TEXTINPUT && field) {
                     auto &s = field == 1 ? player : room;
                     std::string candidate = s + e.text.text;
                     if (label(candidate, field == 1 ? 16 : 40))
                         s = candidate;
                 }
             }
-            if (page == Characters || page == Home)
+            chat.update(master, field == 1 ? chat.identity : player, SDL_GetTicks());
+            if (page == Characters || page == Home || page == Room)
                 road(page == Characters);
             else {
                 background(image(page == Maps ? "earth" : "lobby"));
@@ -1303,6 +1413,8 @@ struct Lobby {
                 if (button(981, 601, 208, 56, "CANCEL"))
                     switchTo(Home);
             }
+            if (page == Home || page == Room)
+                chatPanel();
             if (!hover.empty() && hover != lastHover)
                 sound.play("over", .22f);
             lastHover = hover;
@@ -1314,6 +1426,7 @@ struct Lobby {
         }
         setField(0);
         scenery.reset();
+        chat.close();
         return !quit;
     }
 };

@@ -48,7 +48,7 @@ def inventory(root=ROOT):
                      "USP45/weapon.frames", "USP45/motion.txt", "Magnum/weapon.bin",
                      "Magnum/weapon.frames", "Magnum/motion.txt"):
         add(filename)
-    for weapon in "G400 USP45 TRG21 AK47 MP5 M4A1 M16 Gurkha Magnum".split():
+    for weapon in "G400 USP45 TRG21 AK47 MP5 M4A1 M16 CM901 Gurkha Magnum".split():
         for file in ("motion.txt", "hands.frames", "joints.frames"):
             add(f"signals/{weapon}/{file}")
         if weapon in ("USP45", "Magnum", "Gurkha"):
@@ -57,7 +57,7 @@ def inventory(root=ROOT):
     for name in ("radar cone teammate teammate-up teammate-down teammate-dead radio-0 radio-1 radio-2 timer score ammo crosshair damage health-red health-blue "
                  "health-plain scoreboard row-red row-blue m4a1-icon").split():
         sprite(name)
-    for name in "G400 USP45 TRG21 AK47 MP5 M4A1 M16 Gurkha Magnum head wall".split():
+    for name in "G400 USP45 TRG21 AK47 MP5 M4A1 M16 CM901 Gurkha Magnum head wall".split():
         sprite("kill-" + name)
     for name in "wall0 wall1 wall2 wall3 floor body spray hit dot streak head spot".split():
         sprite("blood/" + name)
@@ -72,7 +72,7 @@ def inventory(root=ROOT):
         sprite("menu/" + name)
     for name in ("toolbar toolbar-storage toolbar-shop panel tab tab-first tab-first-on tab-on tab-hover "
                  "use use-hover delete info info-blue info-red info-side info-tab info-tab-on equipped "
-                 "filter-on filter-line weapon weapon-hover weapon-ak47 weapon-m16 weapon-trg21 weapon-mp5 weapon-m4a1 weapon-usp45 weapon-magnum weapon-gurkha "
+                 "filter-on filter-line weapon weapon-hover weapon-ak47 weapon-m16 weapon-cm901 weapon-trg21 weapon-mp5 weapon-m4a1 weapon-usp45 weapon-magnum weapon-gurkha "
                  "slots-open slots-open-hover slots-close slots slot slot-empty slot-on slot-hover").split():
         sprite("inventory/" + name)
     for name in ("esc-bg esc-dialog esc-fill esc-hover esc-leave-hover esc-thumb esc-track close close-hover "
@@ -118,18 +118,23 @@ def inventory(root=ROOT):
     for part in ("weapon.bin", "motion.txt", "hands.frames", "joints.frames", "joints.bin"):
         add("AK47/" + part)
         add("M16/" + part)
+        add("CM901/" + part)
         add("MP5/" + part)
         add("TRG21/" + part)
         add("G400/" + part)
     for rifle in ("AK47", "M4A1"):
         for part in ("motion.txt", "hands.frames", "joints.frames", "joints.bin"):
             add(f"rifles/{rifle}/{part}")
+    for part in ("sight.bin", "sight.txt", "metal.bin"):
+        add("CM901/" + part)
     add("rifles/M4A1/sight.bin")
     add("rifles/M4A1/sight.txt")
     add("rifles/M4A1/metal.bin")
     add("movement/contacts.txt")
     for player in players:
         add(f"AK47/{player}.rig")
+        if player not in ("m_blue01", "m_red02"):
+            add(f"hair/{player}.bin")
         prefix = {"m_blue01": "", "m_red01": "red-"}.get(player, f"characters/{player}/")
         sprite("menu/character-" + player)
         sprite("inventory/portrait-" + player)
@@ -150,6 +155,7 @@ def inventory(root=ROOT):
         for weapon in ("Gurkha", "USP45", "Magnum"):
             for part in ("arms", "soldier"):
                 add(f"{weapon}/{prefix}{part}.frames")
+    add("water.bin")
     for name in maps + list(SCENES):
         prefix = "" if name == maps[0] else "maps/" + name + "/"
         add(prefix + "warehouse.bin")
