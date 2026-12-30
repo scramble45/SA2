@@ -28,10 +28,14 @@ class WeaponFX {
         int slot, serial, tick;
         float start;
         bool ak47, m16, trg, mp5, cm901 = false, drawn = false;
+        unsigned primary = 0;
     };
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
-    std::array<std::array<std::vector<Layer>, 8>, 15> systems;
+    static constexpr int systemIDs[] = {21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569,
+                                        21564, 21565, 21572, 21573, 21562, 21563, 21560,
+                                        21555, 21556, 21570, 21571, 21554, 21506, 21507};
+    std::array<std::array<std::vector<Layer>, 8>, std::size(systemIDs)> systems;
     Fractures fractures;
     MetalTrails trails;
     BlastMesh blastMeshes;
@@ -83,10 +87,10 @@ class WeaponFX {
                 throw std::runtime_error("Invalid explosion delay");
             if (!(in >> p.emitter >> p.sheet >> p.grid >> p.life >> p.turn >> p.spin >> p.offset >>
                   p.velocity >> p.acceleration) ||
-                !(p.life > 0 && p.life <= (blast ? 7 : 1)) ||
+                !(p.life > 0 && p.life <= (blast ? 7 : 2)) ||
                 (p.grid != 1 && p.grid != 4 &&
                  !(blast && (p.grid == 2 || p.grid == 6 || p.grid == 8))) ||
-                p.sheet < 1 || p.sheet > 22548)
+                p.sheet < 1 || p.sheet > 22549)
                 throw std::runtime_error("Invalid weapon particle");
             for (auto &key : p.keys)
                 for (float &x : key)
@@ -105,12 +109,10 @@ class WeaponFX {
         for (Vec &v : sockets)
             if (!(in >> v) || !(v.len() < 100))
                 throw std::runtime_error("Invalid effect socket");
-        constexpr int ids[] = {21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569,
-                               21564, 21565, 21572, 21573, 21562, 21563, 21560};
         auto readSystem = [&](int type) {
             for (int k = 0; k < 8; ++k) {
                 int id, variant, n;
-                if (!(in >> id >> variant >> n) || ids[type] != id || variant != k || n < 1 || n > 12)
+                if (!(in >> id >> variant >> n) || systemIDs[type] != id || variant != k || n < 1 || n > 16)
                     throw std::runtime_error("Invalid firing burst");
                 auto &layers = systems[type][k];
                 layers.resize(n);
@@ -148,6 +150,12 @@ class WeaponFX {
             if (magic != "PistolBig")
                 throw std::runtime_error("Unknown pistol effects table");
             readSystem(14);
+        }
+        if (in >> magic) {
+            if (magic != "Primaries")
+                throw std::runtime_error("Unknown primary effects table");
+            for (size_t type = 15; type < systems.size(); ++type)
+                readSystem(type);
         }
         for (std::string surface : {"Stone", "Clay", "Metal", "Wood", "Water", "StagnantWater"}) {
             auto suffix = surface == "Stone" ? "" : "-" + surface;
@@ -275,7 +283,7 @@ void main() {
         auto &history = recent[p.id];
         history.erase(std::remove_if(history.begin(), history.end(),
                                      [&](const Shot &s) {
-                                         return now - s.start >= lifetime(p) || s.slot != p.weapon ||
+                                         return now - s.start >= lifetime(p) || s.slot != p.weapon || s.primary != p.primary ||
                                                 s.cm901 != p.cm901 || s.ak47 != p.ak47 || s.mp5 != p.mp5 || s.m16 != p.m16 || s.trg != p.trg || now < s.start;
                                      }),
                       history.end());
@@ -530,7 +538,8 @@ void main() {
                 continue;
             if (history.size() >= 12)
                 history.erase(history.begin());
-            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47, p.m16, p.trg, p.mp5, p.cm901});
+            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47, p.m16,
+                               p.trg, p.mp5, p.cm901, false, p.primary});
         }
     }
     ~WeaponFX() { glDeleteTextures(1, &sceneCopy); }
@@ -539,7 +548,53 @@ void main() {
         if (input)
             load(input);
     }
-    static float lifetime(const Pawn &p) { return p.sniper() ? 1 + boltDelay : 1; }
+    // Original L0 muzzle, casing and light sockets in receiver space.
+    // Delays are the fire clip's ShellEject notification on the weapon clock.
+    struct PrimarySockets {
+        Vec muzzle, casing, light;
+        float delay;
+    };
+    static constexpr PrimarySockets primarySockets[] = {
+        {{61, 0, 4}, {10.502f, 1.0552f, 6}, {10.0434f, -6.5085f, 12.75f}, 0},
+        {{87.25f, 0, 4}, {12.2237f, .5946f, 5.4448f}, {14.0943f, -9.0343f, 18.5f}, 0},
+        {{36.7052f, 0, 4.5f}, {-16.7183f, 2.1082f, 5}, {8.3425f, -7.6231f, 11}, 0},
+        {{40, 0, 9.5f}, {-20.251f, 0, 2.25f}, {9.5063f, -7.2795f, 17.75f}, .356657f},
+        {{53.5f, 0, 8.25f}, {7.3819f, 4.0452f, 9}, {14.46f, -10.6577f, 13}, 0},
+        {{72.2513f, 0, 6.25f}, {13.0261f, .7577f, 6.75f}, {13.9647f, -8.7854f, 14.75f}, .446642f},
+        {{21.5036f, 0, 3.75f}, {-19.8417f, 0, -5}, {11.0922f, -10.1463f, 15.75f}, 0},
+        {{80.2718f, 0, 6.5f}, {7.0213f, .3067f, 8}, {3.4691f, -12.3911f, 16.5f}, 0},
+        {{78.75f, 0, 6}, {7.7355f, 2.0561f, 6.25f}, {11.25f, -8.9059f, 13.5f}, .52038f},
+        {{63.4778f, 0, 8}, {9.1813f, 1.1353f, 5.25f}, {11.2601f, -9.1463f, 10.75f}, 0},
+        {{18.0156f, 0, 5.75f}, {}, {18.0156f, 0, 5.75f}, 0}};
+    static_assert(std::size(primarySockets) == std::size(primaries));
+    static float ejectDelay(const Pawn &p) {
+        if (p.weapon != M4A1)
+            return 0;
+        return p.primary ? primarySockets[p.primary - 1].delay : p.trg ? boltDelay : 0;
+    }
+    static float lifetime(const Pawn &p) {
+        // The local shotgun casing and the launcher backblast both last up to two seconds.
+        bool extended = p.pump() || (p.weapon == M4A1 && p.actionType() == FireAction::Launcher);
+        return (extended ? 2 : 1) + ejectDelay(p);
+    }
+    int effectType(const Pawn &p, bool first, bool shell) const {
+        if (p.weapon == USP45 && !shell)
+            return pistolFlash(p, first);
+        if (p.weapon == M4A1 && p.primary && !systems[15][0].empty()) {
+            if (p.pump())
+                return 15 + 2 * shell + !first;
+            // M249 uses the standard AR flash for other players and AR casings in both views.
+            if (p.primary == 5 && first && !shell)
+                return 19;
+            if (p.actionType() == FireAction::Launcher)
+                return 20 + !first;
+        }
+        if (p.movementGroup() == 4)
+            return (shell ? 6 : 12) + !first;
+        if (p.sniper() && sniperEffects())
+            return 8 + 2 * shell + !first;
+        return (shell ? 4 : 0) + 2 * p.weapon + !first;
+    }
     int pistolFlash(const Pawn &p, bool first) const {
         // Attachment templates differ from the local B93R archetype.
         bool big = p.magnum || p.pistol == Pistol::DesertEagle || p.pistol == Pistol::Anaconda ||
@@ -554,7 +609,12 @@ void main() {
         {{24.987488f, 0, 6.5f}, {}, {3.007255f, -4.248797f, 13}},
         {{18.566616f, 0, 5.25f}, {-.869858f, 1.235864f, 5.25f}, {0, -4.756424f, 8.5f}}};
     Vec socket(int slot, bool shell, bool ak47 = false, bool m16 = false, bool trg = false,
-               bool magnum = false, bool mp5 = false, Pistol pistol = Pistol::Standard, bool cm901 = false) const {
+               bool magnum = false, bool mp5 = false, Pistol pistol = Pistol::Standard, bool cm901 = false,
+               unsigned primary = 0) const {
+        if (slot == M4A1 && primary) {
+            const auto &part = primarySockets[primary - 1];
+            return shell ? part.casing : part.muzzle;
+        }
         if (slot == USP45 && pistol != Pistol::Standard)
             return pistolSockets[unsigned(pistol) - 1][shell];
         // Pistol_Magnum L0, exports 4 and 5. No shell ejection during firing.
@@ -575,7 +635,8 @@ void main() {
         if (!installed() || p.weapon == Gurkha || !prefs.flash || prefs.lighting > 1 ||
             prefs.effect > 1 || age < 0 || age >= .1f || p.draw > 0)
             return false;
-        auto v = p.weapon == USP45 && p.pistol != Pistol::Standard ? pistolSockets[unsigned(p.pistol) - 1][2]
+        auto v = p.weapon == M4A1 && p.primary ? primarySockets[p.primary - 1].light
+               : p.weapon == USP45 && p.pistol != Pistol::Standard ? pistolSockets[unsigned(p.pistol) - 1][2]
                : p.weapon == USP45 && p.magnum ? Vec{2.44299f, -6.042855f, 13.5f} : p.cm901 && p.weapon == M4A1 ? cmSockets[2] : p.sniper() ? trgSockets[2] : p.mp5 && p.weapon == M4A1 ? mp5Sockets[2] : p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
         float k = age / .1f, radius = 200 - 20 * k;
         float brightness = .5f + .5f * k;
@@ -618,21 +679,19 @@ void main() {
             for (bool shell : {false, true}) {
                 if (shell ? (!prefs.shell || (p.weapon == USP45 && (p.magnum || p.pistol == Pistol::Anaconda))) : !prefs.flash)
                     continue;
-                // FP_Prefire_TRG #57 ejects the case during bolt travel.
-                bool sniper = shot.trg && shot.slot == M4A1;
-                float age = now - shot.start - (shell && sniper ? boltDelay : 0);
+                if (shell && shot.slot == M4A1 && p.actionType() == FireAction::Launcher)
+                    continue;
+                float age = now - shot.start - (shell ? ejectDelay(p) : 0);
                 if (age < 0)
                     continue;
-                int type = shot.slot == USP45 && !shell ? pistolFlash(p, first)
-                           : shot.mp5 && shot.slot == M4A1 ? (shell ? 6 : 12) + !first
-                           : sniper && sniperEffects() ? 8 + 2 * shell + !first
-                                                     : (shell ? 4 : 0) + 2 * shot.slot + !first;
+                int type = effectType(p, first, shell);
                 for (auto &layer : systems[type][unsigned(shot.serial) % 8]) {
-                    bool smoke = layer.sheet == 2860;
+                    bool smoke = layer.sheet == 2860 || layer.sheet == 2907;
                     if (age >= layer.life || (smoke && prefs.effect >= 2) ||
                         (prefs.effect == 3 && !shell && layer.sheet != 2823 && layer.sheet != 2890))
                         continue;
-                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg, p.magnum, shot.mp5, p.pistol, shot.cm901) + layer.offset +
+                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg, p.magnum, shot.mp5,
+                                       p.pistol, shot.cm901, shot.primary) + layer.offset +
                                 layer.velocity * age + layer.acceleration * (.5f * age * age);
                     Vec center = origin + x * local.x + y * local.y + z * local.z;
                     // Compensate for the narrower sight projection so the

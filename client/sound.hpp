@@ -125,8 +125,34 @@ struct Sound {
                 return false;
         return true;
     }
+    void extendedBank() {
+        auto add = [&](const std::string &folder, const std::string &name, const char *effect) {
+            auto path = "assets/" + folder + "/" + name + "/" + effect + ".wav";
+            if (std::ifstream(path))
+                load(name + "-" + effect, path);
+        };
+        for (const auto &spec : primaries)
+            for (auto cue : {"shot", "shot2", "near", "far", "sa1-shot", "sa1-near", "dry", "equip",
+                             "reload", "empty-reload", "prereload", "postreload"})
+                add("primaries", spec.item.name, cue);
+        for (size_t i = 1; i < std::size(blades); ++i)
+            for (auto cue : {"equip", "slash1", "slash2", "slash3", "stab1", "stab2", "sa1-slash", "sa1-stab"})
+                add("melee", blades[i].item.name, cue);
+    }
+    void extendedSound(const Pawn &p, std::string cue, float gain = .65f, float pan = 0) {
+        if (cue == "reload") {
+            if (p.pump() && p.shell != Pawn::Insert)
+                cue = p.shell == Pawn::Open ? "prereload" : "postreload";
+            else if (p.emptyReload)
+                cue = "empty-reload";
+        }
+        auto key = std::string(p.item().name) + "-" + cue;
+        if (clips.count(key))
+            play(key, gain, pan);
+    }
     Sound() {
         extraSidearms = pistolBank();
+        extendedBank();
         for (auto name : {"clips", "surfaces", "loadout", "legacy"})
             readBank(name);
         if (std::ifstream("assets/audio/callouts.txt"))
@@ -421,6 +447,23 @@ struct Sound {
     }
     void shot(const Pawn &listener, const Pawn &p, const World &world, float age, bool serverImpacts) {
         if (p.weapon == Gurkha) {
+            if (p.melee) {
+                std::string key = std::string(p.item().name) + "-";
+                std::string move = p.heavy ? "stab" : "slash";
+                if (prefs.gunStyle) {
+                    // The remote Tiger Stripe uses the standard attachment's classic swings.
+                    key = p.melee == 2 && p.id != listener.id ? "sa1-knife-" : key + "sa1-";
+                    key += move;
+                } else {
+                    key += move;
+                    key += clips.count(key + "2") ? std::to_string(1 + rng() % (p.heavy ? 2 : 3)) : "1";
+                }
+                if (clips.count(key)) {
+                    auto [gain, pan] = spatial(listener, p.eye(), prefs.gunStyle ? 100 : 60, prefs.gunStyle ? 128 : 1000);
+                    play(key, gain * .72f, pan, -age);
+                    return;
+                }
+            }
             if (prefs.gunStyle) {
                 auto [gain, pan] = spatial(listener, p.eye(), 100, 128);
                 play(p.heavy ? "sa1-knife-stab" : "sa1-knife-slash", gain * .72f, pan, -age);
@@ -436,7 +479,24 @@ struct Sound {
         bool cm = p.cm901 && !pistol && clips.count("cm901-shot");
         bool m16 = p.m16 && !pistol && clips.count("m16-shot");
         bool ak = p.ak47 && !pistol && clips.count("ak-shot1");
-        if (pistol && (p.pistol != Pistol::Standard || (p.magnum && clips.count("magnum-shot")))) {
+        if (!pistol && p.primary) {
+            std::string base = std::string(p.item().name) + "-";
+            bool local = listener.id == p.id;
+            auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
+            std::string classic = base + (local ? "sa1-shot" : "sa1-near");
+            if (prefs.gunStyle && clips.count(classic))
+                play(classic, gain * (local ? .74f : .57f), pan, -age);
+            else if (local && clips.count(base + "shot"))
+                play(base + (clips.count(base + "shot2") && rng() % 2 ? "shot2" : "shot"), .57f, 0, -age);
+            else if (!local && clips.count(base + "near")) {
+                bool distant = clips.count(base + "far");
+                play(base + "near", .58f * gain * (distant ? gain : 1), pan, -age);
+                if (distant)
+                    play(base + "far", .4f * gain * (1 - gain), pan, .15f - age);
+            }
+            if (p.actionType() == FireAction::Launcher)
+                return;
+        } else if (pistol && (p.pistol != Pistol::Standard || (p.magnum && clips.count("magnum-shot")))) {
             std::string key = p.magnum ? "magnum" : p.item().name;
             if (listener.id == p.id)
                 play(key + "-shot", .57f, 0, -age);

@@ -166,6 +166,70 @@ int main() {
             sound.clear();
             sound.next = 0;
         };
+        for (unsigned id = 1; id <= std::size(primaries); ++id) {
+            Pawn shooter, observer;
+            shooter.primary = id;
+            observer.id = 19;
+            observer.pos.y = 500;
+            std::string key = std::string(shooter.item().name) + "-";
+            auto checkCue = [&](const char *action, const char *effect) {
+                reset();
+                sound.extendedSound(shooter, action);
+                assert(sound.next == 1 && sound.voices[1].sample == &sound.clips.at(key + effect));
+            };
+            checkCue("equip", "equip");
+            if (shooter.actionType() != FireAction::Launcher)
+                checkCue("dry", "dry");
+            checkCue("reload", "reload");
+            shooter.emptyReload = true;
+            checkCue("reload", "empty-reload");
+            if (shooter.pump()) {
+                shooter.shell = Pawn::Open;
+                checkCue("reload", "prereload");
+                shooter.shell = Pawn::Close;
+                checkCue("reload", "postreload");
+            }
+            for (bool legacy : {false, true}) {
+                prefs.gunStyle = legacy;
+                reset();
+                sound.shot(shooter, shooter, world, 0, true);
+                assert(sound.next == 1);
+                auto sample = sound.voices[1].sample;
+                if (legacy && sound.clips.count(key + "sa1-shot"))
+                    assert(sample == &sound.clips.at(key + "sa1-shot"));
+                else
+                    assert(sample == &sound.clips.at(key + "shot") || sample == &sound.clips.at(key + "shot2"));
+                reset();
+                sound.shot(observer, shooter, world, 0, true);
+                bool classic = legacy && sound.clips.count(key + "sa1-near");
+                assert(sound.voices[1].sample == &sound.clips.at(key + (classic ? "sa1-near" : "near")));
+                if (!classic && sound.clips.count(key + "far"))
+                    assert(sound.voices[2].sample == &sound.clips.at(key + "far"));
+            }
+        }
+        for (unsigned id = 1; id < std::size(blades); ++id) {
+            Pawn attacker;
+            attacker.weapon = Gurkha;
+            attacker.melee = id;
+            std::string key = std::string(attacker.item().name) + "-";
+            reset();
+            sound.extendedSound(attacker, "equip");
+            assert(sound.voices[1].sample == &sound.clips.at(key + "equip"));
+            for (bool heavy : {false, true}) {
+                attacker.heavy = heavy;
+                for (bool legacy : {false, true}) {
+                    prefs.gunStyle = legacy;
+                    reset();
+                    sound.shot(attacker, attacker, world, 0, true);
+                    assert(sound.next == 1);
+                    auto prefix = key + (legacy ? "sa1-" : "") + (heavy ? "stab" : "slash");
+                    bool matched = false;
+                    for (auto &[name, clip] : sound.clips)
+                        matched |= name.find(prefix) == 0 && sound.voices[1].sample == &clip;
+                    assert(matched);
+                }
+            }
+        }
         for (bool legacy : {false, true}) {
             prefs.gunStyle = legacy;
             for (int slot : {M4A1, USP45}) {

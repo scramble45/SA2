@@ -147,7 +147,7 @@ class WeaponFXTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             out = Path(d)
             wf.build(out=out)
-            self.assertEqual(len(list(out.glob('*.rgba'))), 39)
+            self.assertEqual(len(list(out.glob('*.rgba'))), 42)
             self.assertTrue((out/'2901.rgba').is_file())
             with (out/'g400-lods.txt').open() as stream:
                 self.assertEqual(stream.readline().split(), ['GL01', '6', '8'])
@@ -338,6 +338,22 @@ class WeaponFXTest(unittest.TestCase):
                         if system >= 21572:
                             self.assertEqual(size, 1)
                             self.assertEqual(data[0, 3], 1)
+                self.assertEqual(stream.readline().strip(), 'Primaries')
+                for system in wf.EXTENDED:
+                    for variant in range(8):
+                        code, n, size = map(int, stream.readline().split())
+                        self.assertEqual((code, n), (system, variant))
+                        self.assertTrue(1 <= size <= 16)
+                        data = np.asarray([stream.readline().split() for _ in range(size)], float)
+                        self.assertEqual(data.shape, (size, 106))
+                        self.assertTrue(np.isfinite(data).all())
+                        self.assertTrue(np.all((data[:, 3] > 0) & (data[:, 3] <= 2)))
+                        if system in (21570, 21571):
+                            self.assertEqual(size, 1)
+                            self.assertEqual(data[0, 1], 22549)
+                            self.assertEqual(data[0, 3], 2 if system == 21570 else 1)
+                        if system in (21506, 21507):
+                            self.assertEqual(sum(data[:, 1] == 2907), 3)
                 self.assertFalse(stream.read())
 
 

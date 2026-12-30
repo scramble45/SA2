@@ -18,8 +18,10 @@ SYSTEMS = (21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569)
 SMG = (21562, 21563)
 BIG_PISTOL = 21560
 SNIPER = (21564, 21565, 21572, 21573)
+EXTENDED = (21555, 21556, 21570, 21571, 21554, 21506, 21507)
 TEXTURES = {-258: 2786, -272: 2840, -273: 2841, -262: 2823, -277: 2860, -301: 2890,
-            -304: 2899, -305: 2900, -306: 2901, 13886: 22547, 13887: 22548}
+            -304: 2899, -305: 2900, -306: 2901, 13886: 22547, 13887: 22548,
+            -271: 2839, -286: 2874, -309: 2907, 13888: 22549}
 VARIANTS = 8
 
 
@@ -101,7 +103,7 @@ def bursts(pkg, index, explosion=False, level=0):
             burst = dict(Count=1, CountLow=1, times=times, variable=variable)
         else:
             burst, = loadout_audio.tagged(pkg, spawn, 'BurstList', array=True)
-            if burst['Time'] != 0 or burst['Count'] not in (1, 2, 3):
+            if burst['Time'] != 0 or not 1 <= burst['Count'] <= 6:
                 raise ValueError('Unsupported firing burst')
         fields = {}
         for module, in fx._array(lod['Modules'], 'i'):
@@ -152,7 +154,7 @@ def sample(layer, rng):
         else:
             keys[:, 6:7] = np.clip(get('SubImageIndex'), 0, grid*rows-1)
         data = np.r_[base, keys.ravel()]
-        if len(data) != 106 or not np.isfinite(data).all() or not 0 < base[3] <= (7 if explosion else 1):
+        if len(data) != 106 or not np.isfinite(data).all() or not 0 < base[3] <= (7 if explosion else 2):
             raise ValueError(f'Invalid layer {emitter}')
         yield ' '.join(f'{x:.8g}' for x in data)
 
@@ -467,6 +469,9 @@ def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
             write_system(system)
         print('PistolBig', file=table)
         write_system(BIG_PISTOL)
+        print('Primaries', file=table)
+        for system in EXTENDED:
+            write_system(system)
 
 
 if __name__ == '__main__':
