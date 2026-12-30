@@ -22,7 +22,25 @@ struct Lobby {
         std::string name;
     };
     std::vector<Listing> rooms;
-    bool bomb = false;
+    bool bomb = false, rotateMaps = false;
+    std::vector<int> playlist;
+    std::vector<int> roomRotation() const {
+        if (!rotateMaps || listedID)
+            return {};
+        auto maps = playlist;
+        if (maps.empty())
+            for (const auto &m : arenas)
+                if ((!bomb || m.hasSites()) && m.installed())
+                    maps.push_back(m.id);
+        for (int id : maps)
+            if ((bomb && !arena(id).hasSites()) || !arena(id).installed())
+                throw std::runtime_error("Unavailable rotation map " + arena(id).title);
+        auto start = std::find(maps.begin(), maps.end(), mapID);
+        if (maps.size() < 2 || start == maps.end())
+            throw std::runtime_error("Rotation needs the selected map and at least one other map");
+        std::rotate(maps.begin(), start, maps.end());
+        return maps;
+    }
     std::string mode() const { return bomb ? "BOMB MISSION" : "TEAM DEATHMATCH"; }
     int listedID = 0, directoryPage = 0;
     Uint32 refreshed = 0;
@@ -134,6 +152,8 @@ struct Lobby {
             std::string tag;
             in >> tag;
             if (tag == "W") {
+                if ((" " + s + " ").find(" R1 ") != std::string::npos)
+                    lookup->output += "CQ_R1 0\n";
                 if (bomb)
                     lookup->output += (" " + s + " ").find(" B2 ") != std::string::npos ?
                                       "CQ_Bomb1 2\n" : "CQ_Bomb1 1\n";
@@ -572,7 +592,10 @@ struct Lobby {
         ui.rect(918, 573, 894, 256, black, .94f);
         edit(1, 964, 598, 780, "PLAYER", player);
         edit(2, 964, 660, 780, "ROOM", room);
-        labelAt(966, 737, 26, "Choose a room name or browse the match list.", muted);
+        if (button(964, 720, 410, 48, rotateMaps ? "MAP ROTATION ON" : "MAP ROTATION OFF"))
+            rotateMaps = !rotateMaps;
+        labelAt(1400, 731, 24, rotateMaps ? (playlist.empty() ? "All available maps" : "Custom playlist")
+                                           : "Repeat selected map", muted);
         labelAt(966, 774, 26, bomb ? "First to five rounds. Both teams must join to start." : "Teams balance when players join.", muted);
         if (!error.empty())
             labelAt(946, 865, 30, error, ui.red);

@@ -52,6 +52,21 @@ Double-click **build/sa2-client.exe** or **play.cmd** on Windows. Run **./play.s
 
 If the client fails to start, check `build/sa2-client.log`. To test the configured server without loading a map, run `play.cmd --check-server` on Windows or `./play.sh --check-server` on Linux. A successful check writes `SA2R4 directory OK` to the log. For a trusted LAN, set `ip` to the server address, use port 7450 and leave `tls_name=` empty. Hosting requires a separate server executable.
 
+## Map rotation
+
+In **Create Room**, select a starting map and turn **Map Rotation** on. Leave it off to repeat the selected map. With a full install the room cycles through 13 Team Deathmatch maps or seven Bomb Mission maps in catalog order, starting on the selected map. Bomb Mission changes maps after the series ends. Individual rounds stay on the same map.
+
+For a custom order, add a comma-separated list to the launch command.
+
+```sh
+./sa2-client --quick --room Friday --rotation WareHouse,Duo,Salvatore
+./sa2-client --quick --room FridayBomb --bomb --rotation 3Supply,Mansion,Waterfall
+```
+
+Windows accepts the same flags after `sa2-client.exe`. Use `--rotation all` for the full set. A custom list needs at least two different maps. The first map starts the playlist unless you select another entry with `--map`. The list wraps after the last map.
+
+Everyone joining a rotating room needs v0.1.71 or later and the maps in the playlist. Friends can join from **Room List** without setting any flags. The room creator sets the order. Joining an existing room keeps that room's settings. Older clients can still play in fixed-map rooms.
+
 ## Primary weapon
 
 Open **Inventory → Weapons**, select **AK47**, **M4A1**, **M16**, **MP5** or **TRG21** and click **Equip** before joining. The selection lasts for this session. The default remains M4A1. A command-line selection such as `--primary TRG21` works with the same files.

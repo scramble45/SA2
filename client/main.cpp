@@ -11,6 +11,14 @@
 #include <thread>
 #include <set>
 using namespace sa;
+// Transport survives a level change. Every map-specific object (including
+// GL resources, prediction history and bomb brushes) belongs to one Game.
+struct RoomSession {
+    Connection stream;
+    int id = 0;
+    bool sight = false, awards = false, impacts = false, grenades = false;
+    explicit RoomSession(const Master &master) : stream(master) {}
+};
 struct Game {
     World world;
     View view;
@@ -90,7 +98,9 @@ struct Game {
     }
     bool newRound = true;
 
-    Connection stream;
+    Connection &stream;
+    int nextMap = 0;
+    std::string rotationRequest;
     std::map<int, Pawn> pawns;
     TeamSpectator spectator;
     DeathCamera deathCamera;
@@ -216,37 +226,46 @@ struct Game {
             }
         }
     }
-    std::string bombJoin;
+    std::string joinRequest;
     float rosterAt = 0;
     int previousSeconds = 140;
-    Game(Hud &ui, Sound &audio, const Master &master, const std::string &room, const std::string &name,
-         int character, int listedID, int primary, int secondary, bool bombMode)
+    Game(Hud &ui, Sound &audio, RoomSession &session, const std::string &room, const std::string &name,
+         int character, int listedID, int primary, int secondary, bool bombMode, const std::vector<int> &rotation)
         : world("assets/" + ui.level.directory() + "warehouse.txt"), view(ui.level), hud(ui),
-          sound(audio), stream(master) {
+          sound(audio), stream(session.stream) {
         bomb = bombMode;
-        stream.output = "SA2R4 " + name + "\n";
+        if (session.id) {
+            id = session.id;
+            sendSight = session.sight;
+            serverAwards = session.awards;
+            serverImpacts = session.impacts;
+            grenadeEnabled = session.grenades;
+            stream.output += "CQ_MapLoaded " + std::to_string(ui.level.id) + "\n";
+            return;
+        }
+        for (int map : rotation)
+            rotationRequest += " " + std::to_string(map);
         if (secondary >= Lobby::firstPistol)
-            stream.output += std::string("CQ_PT1\nCQ_Secondary ") + Lobby::card(secondary).name + "\n";
+            joinRequest += std::string("CQ_PT1\nCQ_Secondary ") + Lobby::card(secondary).name + "\n";
         if (secondary == Lobby::magnumCard)
-            stream.output += "CQ_MG1\nCQ_Secondary Magnum\n";
+            joinRequest += "CQ_MG1\nCQ_Secondary Magnum\n";
         if (primary == Lobby::mp5Card)
-            stream.output += "CQ_MP5\n";
+            joinRequest += "CQ_MP5\n";
         if (primary != M4A1)
-            stream.output += std::string("CQ_Primary ") + Lobby::card(primary).name + "\n";
+            joinRequest += std::string("CQ_Primary ") + Lobby::card(primary).name + "\n";
         if (listedID)
-            stream.output +=
+            joinRequest +=
                 "CQ_JoinRoom " + std::to_string(listedID) + " " + std::to_string(character) + "\n";
         else
-            stream.output += "CQ_CreateRoom " + room + " " + std::to_string(ui.level.id) + " " +
+            joinRequest += "CQ_CreateRoom " + room + " " + std::to_string(ui.level.id) + " " +
                              std::to_string(character) + "\n";
-        if (bomb) {
-            bombJoin = stream.output.substr(stream.output.find('\n') + 1);
-            stream.output = "SA2R4 " + name + "\n";
-        }
+        stream.output = "SA2R4 " + name + "\n";
     }
     ~Game() {
         if (typing)
             chat(false);
+        if (nextMap)
+            return;
         stream.output += "CQ_LeaveRoom\n";
         // Drain in-flight snapshots through the leave acknowledgement.
         const Uint32 leaving = SDL_GetTicks();
@@ -441,14 +460,19 @@ struct Game {
         if (kind == "W") {
             if (id || !(in >> id) || id <= 0)
                 return false;
+            if ((" " + in.str() + " ").find(" R1 ") != std::string::npos)
+                stream.output += "CQ_R1 " + std::to_string(hud.level.id) + rotationRequest + "\n";
+            else if (!rotationRequest.empty())
+                throw std::runtime_error("Server does not support map rotation");
             if (bomb) {
                 if ((" " + in.str() + " ").find(" B1 ") == std::string::npos)
                     throw std::runtime_error("This server does not offer Bomb Mission");
                 bool multi = (" " + in.str() + " ").find(" B2 ") != std::string::npos;
                 if (!multi && hud.level.id != 4)
                     throw std::runtime_error("This Bomb Mission server only supports 3rd Supply Base");
-                stream.output += (multi ? "CQ_Bomb1 2\n" : "CQ_Bomb1 1\n") + bombJoin;
+                stream.output += multi ? "CQ_Bomb1 2\n" : "CQ_Bomb1 1\n";
             }
+            stream.output += joinRequest;
             std::string capability;
             while (in >> capability)
                 if (capability == "SP1")
@@ -537,6 +561,16 @@ struct Game {
                 stream.output += "CQ_RoomCurrent\n";
             else if (!battle)
                 stream.output += captain == id ? "CQ_StartBattle\n" : "CQ_ChangePlayerState Ready\n";
+            return true;
+        }
+        if (kind == "SN_ModifyRoom") {
+            int map;
+            if (inBattle || !id || !(in >> map) || map < 1 || map > int(arenas.size()) ||
+                map == hud.level.id || (bomb && !arena(map).hasSites()))
+                return false;
+            if (!arena(map).installed())
+                throw std::runtime_error("Missing next map " + arena(map).title);
+            nextMap = map;
             return true;
         }
         if (kind == "SN_StartBattle") {
@@ -1388,6 +1422,8 @@ int main(int argc, char **argv) try {
     float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
     bool bombMode = false, explicitMap = false;
+    std::string rotation;
+    std::vector<int> playlist;
     int pistolCard = USP45;
     bool demo = false, quick = false, mp5 = false, ak47 = false, m16 = false, trg = false, magnum = false;
     for (int i = 1; !smoke && i < argc; i++) {
@@ -1419,7 +1455,11 @@ int main(int argc, char **argv) try {
         if (i + 1 >= argc)
             throw std::runtime_error("Missing value: " + opt);
         std::string val = argv[++i];
-        if (opt == "--map") {
+        if (opt == "--rotation") {
+            rotation = val;
+            if (val.empty() || val.back() == ',')
+                throw std::runtime_error("Use --rotation all or a comma-separated map list");
+        } else if (opt == "--map") {
             explicitMap = true;
             mapId = 0;
             for (auto &m : arenas)
@@ -1476,7 +1516,23 @@ int main(int argc, char **argv) try {
         else
             throw std::runtime_error("Unknown option " + opt);
     }
-    if (bombMode && !explicitMap)
+    if (!rotation.empty() && rotation != "all") {
+        std::istringstream list(rotation);
+        std::string item;
+        while (std::getline(list, item, ',')) {
+            auto it = std::find_if(arenas.begin(), arenas.end(), [&](const Arena &m) {
+                return item == m.code || item == m.slug() || item == std::to_string(m.id);
+            });
+            if (it == arenas.end() || (bombMode && !it->hasSites()) ||
+                std::find(playlist.begin(), playlist.end(), it->id) != playlist.end())
+                throw std::runtime_error("Invalid or repeated rotation map " + item);
+            playlist.push_back(it->id);
+        }
+        if (playlist.size() < 2)
+            throw std::runtime_error("Map rotation requires at least two maps");
+        if (!explicitMap)
+            mapId = playlist.front();
+    } else if (bombMode && !explicitMap)
         mapId = 4;
     if (bombMode && !arena(mapId).hasSites())
         throw std::runtime_error("No Bomb Mission sites on " + arena(mapId).title);
@@ -1556,6 +1612,8 @@ int main(int argc, char **argv) try {
         Hud labels;
         Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, server);
         lobby.bomb = bombMode;
+        lobby.rotateMaps = !rotation.empty();
+        lobby.playlist = playlist;
         if (pistolCard >= Lobby::firstPistol) {
             if (!audio.extraSidearms)
                 throw std::runtime_error("Missing pistol update assets");
@@ -1589,11 +1647,14 @@ int main(int argc, char **argv) try {
         std::string error;
         const bool automated = demo || seconds > 0;
         bool quit = false, idleReturn = false;
-        while (!quit && (quick || automated || lobby.run(error, idleReturn)))
+        std::unique_ptr<RoomSession> resume;
+        float played = 0;
+        while (!quit && (resume || quick || automated || lobby.run(error, idleReturn)))
             try {
                 quick = false;
                 idleReturn = false;
                 error.clear();
+                auto session = std::move(resume);
                 auto &level = arena(mapId);
                 SDL_SetWindowTitle(win, ("Sudden Attack 2   /   " + level.title).c_str());
                 SDL_GL_GetDrawableSize(win, &width, &height);
@@ -1603,8 +1664,11 @@ int main(int argc, char **argv) try {
                 Hud ui(level);
                 ui.loadingScreen(float(width) / height);
                 SDL_GL_SwapWindow(win);
-                Game g(ui, audio, server, room, name, character, lobby.listedID,
-                       lobby.primary, lobby.secondary, lobby.bomb);
+                auto maps = session ? std::vector<int>{} : lobby.roomRotation();
+                if (!session)
+                    session = std::make_unique<RoomSession>(server);
+                Game g(ui, audio, *session, room, name, character, lobby.listedID,
+                       lobby.primary, lobby.secondary, lobby.bomb, maps);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;
                 AttackButtons attacks;
@@ -1784,6 +1848,18 @@ int main(int argc, char **argv) try {
                         throw std::runtime_error(g.stream.error.empty()
                                                      ? "Server connection closed or timed out"
                                                      : g.stream.error);
+                    if (g.nextMap && playing && !quit) {
+                        session->id = g.id;
+                        session->sight = g.sendSight;
+                        session->awards = g.serverAwards;
+                        session->impacts = g.serverImpacts;
+                        session->grenades = g.grenadeEnabled;
+                        mapId = g.nextMap;
+                        std::cout << "Changing map to " << arena(mapId).code << std::endl;
+                        played += g.started < 0 ? 0 : g.clock - g.started;
+                        resume = std::move(session);
+                        break;
+                    }
                     if (g.bomb && g.id && !g.inBattle && g.clock >= g.rosterAt && g.captain) {
                         g.stream.output += "CQ_RoomCurrent\n";
                         g.rosterAt = g.clock + 1;
@@ -1881,7 +1957,7 @@ int main(int argc, char **argv) try {
                     canvas.finish();
                     if (paused)
                         respond(popup.draw(lobby, g));
-                    if (seconds > 0 && age >= seconds) {
+                    if (seconds > 0 && played + age >= seconds) {
                         if (!screen.empty())
                             capture(screen, width, height);
                         std::cout << "Final snapshot " << g.tick << " players " << g.pawns.size()
@@ -1892,7 +1968,7 @@ int main(int argc, char **argv) try {
                     SDL_GL_SwapWindow(win);
                     pace(before);
                 }
-                if (automated)
+                if (automated && !resume)
                     break;
             } catch (const std::exception &e) {
                 if (automated)
