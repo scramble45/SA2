@@ -14,6 +14,7 @@ on:
       - 'master.example.cfg'
       - 'docs/client-install.md'
       - 'tools/build_clients.sh'
+      - 'tools/linux_glibc.hpp'
       - 'tools/windows_tls.sh'
       - 'tests/client_release.sh'
       - 'tests/client_connection.py'
@@ -83,17 +84,30 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          sha256sum -c SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
           tag="$GITHUB_REF_NAME"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Use a vMAJOR.MINOR.PATCH tag'; exit 1; }
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --verify-tag \
               --title "SA2 clients $tag" \
-              --notes "Extract the client for your system. Keep your existing server configuration. Updated local game data enables directional movement, draw and reload animations, per-map lighting, fire, smoke and weapon effects. Choose Uncapped in Graphics to remove the frame limit. No Python installation required. On Windows, keep SDL2.dll beside sa2-client.exe and double-click the EXE. Linux requires SDL2, OpenGL and libcurl. See [installation and server setup](https://github.com/$GH_REPO/blob/$GITHUB_SHA/docs/client-install.md). Linux and Windows under Proton passed the startup and graphics checks." \
+              --notes "Extract the client for your system. Keep your existing server configuration. High and Medium lighting preserve detail on bright surfaces using floating-point scene colors and filmic tone mapping. Updated local game data enables directional movement, draw and reload animations, per-map lighting, fire, smoke and weapon effects. Choose Uncapped in Graphics to remove the frame limit. No Python installation required. On Windows, keep SDL2.dll beside sa2-client.exe and double-click the EXE. Linux requires SDL2, OpenGL and libcurl. See [installation and server setup](https://github.com/$GH_REPO/blob/$GITHUB_SHA/docs/client-install.md). Linux and Windows under Proton passed the startup and graphics checks." \
               SA2-Linux-x86_64.tar.gz SA2-Windows-x86_64.zip SHA256SUMS
           fi
           gh release view "$tag" --json isDraft,assets | jq -e '
             .isDraft == false and
-            ([.assets[] | select(.size > 0) | .name] | sort) ==
+            all(.assets[]; .size > 0) and
+            ([.assets[].name] | sort) ==
               ["SA2-Linux-x86_64.tar.gz", "SA2-Windows-x86_64.zip", "SHA256SUMS"]'
+          published=$(mktemp -d)
+          trap 'rm -rf "$published"' EXIT
+          gh release download "$tag" --dir "$published" \
+            --pattern SA2-Linux-x86_64.tar.gz --pattern SA2-Windows-x86_64.zip --pattern SHA256SUMS
+          # Only follow the manifest's filenames after it matches the trusted one.
+          for asset in SHA256SUMS SA2-Linux-x86_64.tar.gz SA2-Windows-x86_64.zip; do
+            if ! cmp "$asset" "$published/$asset"; then
+              echo "::error::Published $asset for $tag differs from the tested build. The release was left unchanged."
+              exit 1
+            fi
+          done
+          (cd "$published" && sha256sum --strict -c SHA256SUMS)
           echo "[Download the tested clients](https://github.com/$GH_REPO/releases/tag/$tag)" >> "$GITHUB_STEP_SUMMARY"
