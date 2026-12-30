@@ -49,8 +49,11 @@ int main() {
     assert(context);
     {
         {
-            WaterMesh splash;
-            assert(splash.systems.size() == 2 && splash.meshes.size() == 2);
+            BlastMesh splash;
+            assert(splash.systems.size() == 2 && splash.meshes.size() == 3);
+            assert(splash.chips.size() == 4 && splash.meshes.at(2762).size() == 102);
+            for (const auto &batch : splash.chips.at("Metal"))
+                assert(batch.size() >= 5 && batch.size() <= 6);
             auto &clean = splash.systems.at("Water");
             auto &stagnant = splash.systems.at("StagnantWater");
             assert(clean[2].delay == 0 && stagnant[2].delay == .1f);

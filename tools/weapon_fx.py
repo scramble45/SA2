@@ -195,6 +195,65 @@ def fractures(wp, out):
 WATER_MESHES = {'Water': (21223, 21215, 21225), 'StagnantWater': (21208, 21209, 21198)}
 
 
+CHIP_EMITTERS = {'Stone': (21178,), 'Metal': (21193, 21187), 'Wood': (21235,), 'StagnantWater': (21207,)}
+
+
+def mesh_particle(fields, rng):
+    def get(k):
+        return fx.draw(fields.get(k, {}), rng, {})
+    keys = np.empty((len(fx.SAMPLES), 7))
+    keys[:, :3] = get('StartSize') * get('LifeMultiplier')
+    keys[:, 3:6] = get('ColorOverLife')
+    keys[:, 6:7] = get('AlphaOverLife')
+    row = [float(get('Lifetime')), *np.broadcast_to(get('StartLocation'), (3,)),
+           *np.broadcast_to(get('StartVelocity'), (3,)), *np.broadcast_to(get('Acceleration'), (3,)),
+           *get('StartRotation'), *keys.ravel()]
+    if len(row) != 104 or not np.isfinite(row).all() or not np.any(keys[:, :3]):
+        raise ValueError('Invalid mesh particle')
+    return ' '.join(f'{v:.8g}' for v in row)
+
+
+def chips(wp, env, out):
+    props = lambda i: wp.properties(i)[0]
+    fx.save(out, '2909', fx.texture(env, env.exports[2909].name))
+    with (out/'chips.txt').open('w', encoding='ascii', newline='\n') as table:
+        (material, _, vertices), = geometry(env, 2762)
+        if material != env.path(133):
+            raise ValueError('Unexpected debris mesh')
+        print('CH01', VARIANTS, len(vertices), file=table)
+        np.savetxt(table, vertices[:, [0, 1, 2, 6, 7]], fmt='%.8g')
+        for surface, emitters in CHIP_EMITTERS.items():
+            variants = [[] for _ in range(VARIANTS)]
+            for emitter in emitters:
+                if (emitter,) not in fx._array(props(BLAST_SYSTEMS[surface])['Emitters'], 'i'):
+                    raise ValueError('Unexpected chip emitter')
+                lod = props(fx._array(props(emitter)['LODLevels'], 'i')[0][0])
+                req = props(lod['RequiredModule'])
+                burst, = loadout_audio.tagged(wp, lod['SpawnModule'], 'BurstList', array=True)
+                if (req.get('bUseLocalSpace') or burst['Time'] or req.get('EmitterDelay') or
+                        wp.path(req['Material']) != material or
+                        wp.path(props(lod['TypeDataModule'])['Mesh']) != env.path(2762)):
+                    raise ValueError('Unexpected debris settings')
+                fields = {}
+                for module, in fx._array(lod['Modules'], 'i'):
+                    d = props(module)
+                    if d.get('bEnabled', True):
+                        for k in fx.FIELDS.intersection(d):
+                            fields[k] = fx.distribution(wp, module, d[k])
+                # Engine.u export 18807, Default__ParticleModuleMeshRotation.
+                if fields['StartRotation'].keys() == {'bIsDirty'}:
+                    fields['StartRotation'] = {'Max': (1., 1., 1.)}
+                rng = np.random.default_rng(emitter)
+                for rows in variants:
+                    low, count = burst['CountLow'], burst['Count']
+                    if low > 0:
+                        count = rng.integers(low, count + 1)
+                    rows.extend(mesh_particle(fields, rng) for _ in range(count))
+            print(surface, file=table)
+            for rows in variants:
+                print(len(rows), *rows, sep='\n', file=table)
+
+
 def water_meshes(wp, env, out):
     props = lambda i: wp.properties(i)[0]
     for sheet in (2918, 2919, 2922):
@@ -231,24 +290,13 @@ def water_meshes(wp, env, out):
                 if fields['StartSize'].keys() == {'bIsDirty'}:
                     fields['StartSize'] = {'Constant': (1., 1., 1.)}
                 rng = np.random.default_rng(emitter)
-                def get(k):
-                    return fx.draw(fields.get(k, {}), rng, {})
                 print(surface, mesh, req.get('EmitterDelay', 0.), file=table)
                 for _ in range(VARIANTS):
-                    keys = np.empty((len(fx.SAMPLES), 7))
-                    keys[:, :3] = get('StartSize') * get('LifeMultiplier')
-                    keys[:, 3:6] = get('ColorOverLife')
-                    keys[:, 6:7] = get('AlphaOverLife')
-                    row = [float(get('Lifetime')), *get('StartLocation'),
-                           *np.broadcast_to(get('StartVelocity'), (3,)),
-                           *np.broadcast_to(get('Acceleration'), (3,)),
-                           *get('StartRotation'), *keys.ravel()]
-                    if len(row) != 104 or not np.isfinite(row).all() or not np.any(keys[:, :3]):
-                        raise ValueError('Invalid splash mesh')
-                    print(*(f'{v:.8g}' for v in row), file=table)
+                    print(mesh_particle(fields, rng), file=table)
 
 
 def explosion(wp, env, out):
+    chips(wp, env, out)
     water_meshes(wp, env, out)
     fractures(wp, out)
     for i in sorted(set(BLAST_TEXTURES.values()) - set(TEXTURES.values())):

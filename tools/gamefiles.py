@@ -72,6 +72,8 @@ def inventory(root=ROOT):
     for index in range(29):
         sprite(f"weapon-fx/bullet-{index}")
     add("weapon-fx/bursts.txt")
+    add("weapon-fx/chips.txt")
+    sprite("weapon-fx/2909")
     add("weapon-fx/water-mesh.txt")
     for sheet in (2918, 2919, 2922):
         sprite(f"weapon-fx/{sheet}")

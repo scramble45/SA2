@@ -89,6 +89,13 @@ class WeaponFXTest(unittest.TestCase):
         channels = fx.structs(pkg, 325, defaults['LightingChannels'])
         self.assertTrue(channels['Weapon1'] and channels['Character3'])
 
+    def test_chip_material(self):
+        env = fx.Package(fx.SOURCE/'FX/Env_FX/Env_FX_01.upk')
+        self.assertEqual(env.properties(1882)[0]['Texture'], 2909)
+        self.assertAlmostEqual(env.properties(669)[0]['R'], .8)
+        for k in ('A', 'B'):
+            self.assertTrue(fx.structs(env, 1627, env.properties(1627)[0][k])['MaskA'])
+
     def test_water_materials(self):
         env = fx.Package(fx.SOURCE/'FX/Env_FX/Env_FX_01.upk')
         for i, sheet in [(2459, 2919), (2460, 2918), (2462, 2922)]:
@@ -129,7 +136,28 @@ class WeaponFXTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             out = Path(d)
             wf.build(out=out)
-            self.assertEqual(len(list(out.glob('*.rgba'))), 34)
+            self.assertEqual(len(list(out.glob('*.rgba'))), 35)
+            with (out/'chips.txt').open() as stream:
+                self.assertEqual(stream.readline().strip(), 'CH01 8 102')
+                vertices = np.asarray([stream.readline().split() for _ in range(102)], float)
+                self.assertEqual(vertices.shape, (102, 5))
+                self.assertTrue(((vertices[:, 3:] >= 0) & (vertices[:, 3:] <= 1)).all())
+                for surface, lo, hi in [('Stone', 1, 2), ('Metal', 5, 6), ('Wood', 2, 2),
+                                        ('StagnantWater', 1, 2)]:
+                    self.assertEqual(stream.readline().strip(), surface)
+                    for _ in range(8):
+                        count = int(stream.readline())
+                        self.assertTrue(lo <= count <= hi)
+                        rows = np.asarray([stream.readline().split() for _ in range(count)], float)
+                        self.assertEqual(rows.shape, (count, 104))
+                        self.assertTrue(np.isfinite(rows).all())
+                        self.assertTrue(((rows[:, 9] >= -1000) & (rows[:, 9] <= -800)).all())
+                        if surface == 'Metal':
+                            self.assertTrue((rows[:-3, 4] <= 500).all())
+                            self.assertTrue((rows[-3:, 4] >= 600).all())
+                        if surface == 'Wood':
+                            self.assertTrue((rows[:, 10:13] <= 1).all())
+                self.assertFalse(stream.read())
             with (out/'water-mesh.txt').open() as stream:
                 self.assertEqual(stream.readline().strip(), 'WM01 8')
                 for mesh, count in [(22398, 432), (22399, 12)]:
