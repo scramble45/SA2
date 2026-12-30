@@ -1,4 +1,4 @@
-#include "match.hpp"
+#include "lobby.hpp"
 #include "net.hpp"
 #include <chrono>
 #include <cstdlib>
@@ -8,7 +8,8 @@ using namespace sa;
 using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
-    std::string room;
+    std::string room, name, requested;
+    int requests = 0;
     std::deque<Input> queue;
     Clock::time_point last = Clock::now();
     Peer(net::Socket fd, int id) : Stream(fd), id(id) {}
@@ -16,7 +17,7 @@ struct Peer : net::Stream {
 int main(int argc, char **argv) try {
     net::init();
     std::string bindIP = "127.0.0.1", assets = "assets";
-    int port = 7450, fill = 2, goal = 30;
+    int port = 7450, fill = 2, goal = 100;
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
         if (i + 1 >= argc)
@@ -57,8 +58,10 @@ int main(int argc, char **argv) try {
         bind(listener, (sockaddr *)&addr, sizeof addr) || listen(listener, 32))
         throw std::runtime_error("Cannot listen at " + bindIP + ":" + std::to_string(port));
     net::configure(listener);
-    std::map<std::string, Match> rooms;
+    std::map<std::string, Room> rooms;
+    int roomSerial = 0, battleSerial = 0;
     std::map<int, Peer> peers;
+    std::map<std::string, int> reserved;
     int nextID = 1;
     std::cout << "Warehouse listening on " << bindIP << ":" << port << ", fill " << fill << ", goal "
               << goal << std::endl;
@@ -66,6 +69,18 @@ int main(int argc, char **argv) try {
     int frame = 0;
     for (;;) {
         auto now = Clock::now();
+        if (frame == 0) {
+            for (auto it = reserved.begin(); it != reserved.end();) {
+                bool used = false;
+                for (auto &[id, p] : peers)
+                    if (p.requested == it->first)
+                        used = true;
+                if (!used)
+                    it = reserved.erase(it);
+                else
+                    ++it;
+            }
+        }
         auto fd = accept(listener, nullptr, nullptr);
         if (fd != net::invalid) {
             if (peers.size() >= 64)
@@ -80,29 +95,71 @@ int main(int argc, char **argv) try {
         }
         for (auto it = peers.begin(); it != peers.end();) {
             Peer &c = it->second;
+            if (frame == 0)
+                c.requests = 0;
             auto parse = [&](const std::string &line) {
                 std::istringstream in(line);
                 std::string tag, extra;
                 in >> tag;
                 c.last = now;
+                if (tag != "I" && ++c.requests > 64)
+                    return false;
+                if (c.name.empty()) {
+                    if (tag != "SA2R2" || !(in >> c.name) || in >> extra || !label(c.name, 16))
+                        return false;
+                    c.output += "W " + std::to_string(c.id) + "\n";
+                    return true;
+                }
                 if (c.room.empty()) {
-                    std::string room, name;
-                    if (tag != "SA2R1" || !(in >> room >> name) || in >> extra || !label(room, 40) ||
-                        !label(name, 16))
+                    if (tag == "CQ_CreateRoom") {
+                        int mapID;
+                        if (!(in >> c.requested >> mapID) || in >> extra || !label(c.requested, 40) ||
+                            mapID != 1 || (lock && c.requested != lock))
+                            return false;
+                        if (rooms.size() >= 16 && !rooms.count(c.requested))
+                            return false;
+                        auto it = rooms.find(c.requested);
+                        if (it == rooms.end()) {
+                            if (!reserved.count(c.requested))
+                                reserved.emplace(c.requested, ++roomSerial);
+                            c.output +=
+                                "SA_CreateRoom " + std::to_string(reserved.at(c.requested)) + " 0 1\n";
+                        } else
+                            c.output += "SA_CreateRoom " + std::to_string(it->second.roomID) + " 0 1\n";
+                        return true;
+                    }
+                    int number;
+                    if (tag != "CQ_JoinRoom" || !(in >> number) || in >> extra || c.requested.empty())
                         return false;
-                    if (lock && room != lock)
+                    if (!rooms.count(c.requested) &&
+                        (rooms.size() >= 16 || !reserved.count(c.requested) ||
+                         reserved.at(c.requested) != number))
                         return false;
-                    if (rooms.size() >= 16 && !rooms.count(room))
+                    Room &m =
+                        rooms.try_emplace(c.requested, world, nav, goal, fill, number).first->second;
+                    if (m.roomID != number || !m.enter(c.id, c.name, c.output))
                         return false;
-                    Match &m = rooms.try_emplace(room, world, nav, goal, fill).first->second;
-                    if (!m.join(c.id, name))
-                        return false;
-                    c.room = room;
-                    c.output = "W " + std::to_string(c.id) + "\n" + m.snapshot();
+                    reserved.erase(c.requested);
+                    c.room = c.requested;
                     std::cout << "Joined player " << c.id << " (" << m.players.size() << " in match)"
                               << std::endl;
                     return true;
                 }
+                auto &room = rooms.at(c.room);
+                if (tag == "CQ_LeaveRoom") {
+                    room.depart(c.id);
+                    if (room.players.empty())
+                        rooms.erase(c.room);
+                    c.requested.clear();
+                    c.room.clear();
+                    c.queue.clear();
+                    c.output += "SA_LeaveRoom 0\n";
+                    return true;
+                }
+                if (tag != "I")
+                    return room.command(c.id, tag, in, c.output, battleSerial);
+                if (!room.loaded.count(c.id))
+                    return true;
                 Input a;
                 if (tag != "I" || !(in >> a.seq >> a.keys >> a.yaw >> a.pitch) || in >> extra ||
                     a.seq <= c.sequence || a.keys < 0 || a.keys > 511 || !std::isfinite(a.yaw) ||
@@ -116,8 +173,8 @@ int main(int argc, char **argv) try {
             if (!c.flush() || !c.receive(160, parse) ||
                 now - c.last > std::chrono::seconds(c.room.empty() ? 8 : 20)) {
                 if (!c.room.empty()) {
-                    Match &m = rooms.at(c.room);
-                    m.remove(c.id);
+                    Room &m = rooms.at(c.room);
+                    m.depart(c.id);
                     if (m.players.empty())
                         rooms.erase(c.room);
                     std::cout << "Left player " << c.id << std::endl;
@@ -142,14 +199,17 @@ int main(int argc, char **argv) try {
             ++it;
         }
         for (auto &[key, room] : rooms) {
-            room.tick();
-            if (frame % 3 == 0) {
-                auto snap = room.events + room.snapshot();
-                room.events.clear();
-                for (auto &[id, c] : peers)
-                    if (c.room == key)
+            room.advance();
+            auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot() : "";
+            for (auto &[id, c] : peers)
+                if (c.room == key) {
+                    c.output += room.notifications;
+                    if (room.loaded.count(id))
                         c.output += snap;
-            }
+                }
+            room.notifications.clear();
+            if (frame == 0)
+                room.events.clear();
         }
         frame = (frame + 1) % 3;
         next += std::chrono::nanoseconds(16666667);

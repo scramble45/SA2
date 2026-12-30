@@ -5,13 +5,15 @@ import socket
 import subprocess
 import time
 import sys
+import os
 
 build = Path(__file__).resolve().parents[1] / 'build'
 with socket.socket() as reservation:
     reservation.bind(('127.0.0.1', 0))
     address = reservation.getsockname()
 with ExitStack() as stack:
-    server = subprocess.Popen([str(build / ('sa2-server.exe' if sys.platform == 'win32' else 'sa2-server')),
+    exe = os.environ.get("SA2_TEST_SERVER", "sa2-server.exe" if sys.platform=="win32" else "sa2-server")
+    server = subprocess.Popen([str(build / exe),
                                '--port', str(address[1])], cwd=build)
     stack.callback(server.wait, 5)
     stack.callback(server.terminate)
@@ -26,8 +28,26 @@ with ExitStack() as stack:
         else:
             raise RuntimeError('Server did not start')
         stream = stack.enter_context(sock.makefile('rb'))
-        sock.sendall(f'SA2R1 {room} {name}\n'.encode())
-        assert stream.readline().startswith(b'W ')
+        def expect(tag):
+            for _ in range(40):
+                row = stream.readline().split()
+                assert row, f'connection ended before {tag}'
+                if row[0]==tag:
+                    return row
+            raise AssertionError(tag)
+
+        sock.sendall(f'SA2R2 {name}\nCQ_CreateRoom {room} 1\n'.encode())
+        pid = expect(b'W')[1]
+        created = expect(b'SA_CreateRoom')
+        assert created[2:]==[b'0', b'1']
+        sock.sendall(b'CQ_JoinRoom '+created[1]+b'\n')
+        joined=expect(b'SA_JoinRoom')
+        if joined[3]==pid:
+            sock.sendall(b'CQ_StartBattle\n')
+        start=expect(b'SN_StartBattle')
+        assert start[4:]==[b'Final_WareHouse_P',b'SA2Game.SA2TeamGame',b'100',b'600']
+        sock.sendall(b'CQ_ReadyBattleSuccess '+start[2]+b'\n')
+        assert expect(b'SA_ReadyBattleSuccess')[1]==b'0'
         return sock, stream
 
     def until(stream, condition):

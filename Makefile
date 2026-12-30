@@ -3,7 +3,7 @@ WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/shared.hpp server/net.hpp
 CLIENT = client/main.cpp client/view.hpp client/hud.hpp client/sound.hpp
-SERVER = server/main.cpp server/match.hpp
+SERVER = server/main.cpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
 native: build/sa2-server build/sa2-client
@@ -28,6 +28,10 @@ data:
 	python3 tools/sfx.py
 	python3 tools/font.py
 check: native
+	python3 tools/server_contract.py
+	python3 tests/test_lighting.py
+	$(CXX) $(FLAGS) tests/lobby.cpp -o build/test-lobby
+	build/test-lobby
 	$(CXX) $(FLAGS) tests/routes.cpp -o build/routes
 	build/routes
 	$(CXX) $(FLAGS) tests/simulation.cpp -o build/test-match

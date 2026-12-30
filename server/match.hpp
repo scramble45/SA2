@@ -69,7 +69,7 @@ struct Navigation {
     }
 };
 struct Fighter : Pawn {
-    bool bot = false;
+    bool bot = false, active = true;
     Input action;
     int seen = 0;
     std::vector<Vec> route;
@@ -81,7 +81,7 @@ struct Match {
     int scores[2] = {}, ticks = 0, intermission = 0, limit, fill;
     std::mt19937 rng;
     std::string events;
-    Match(const World &w, const Navigation &n, int goal = 30, int bots = 2)
+    Match(const World &w, const Navigation &n, int goal = 100, int bots = 2)
         : world(w), nav(n), limit(goal), fill(bots), rng(1211) {}
     int balance() const {
         int delta = 0;
@@ -91,8 +91,10 @@ struct Match {
     }
     void spawn(Fighter &p) {
         auto &starts = world.starts[p.team];
-        auto s = starts[rng() % starts.size()];
-        for (auto candidate : starts) {
+        size_t first = rng() % starts.size();
+        auto s = starts[first];
+        for (size_t k = 0; k < starts.size(); ++k) {
+            auto candidate = starts[(first + k) % starts.size()];
             bool free = true;
             for (auto &[id, other] : players)
                 if (id != p.id && other.hp && (other.pos - candidate.pos).len() < 70)
@@ -112,7 +114,7 @@ struct Match {
         p.reserve = 150;
         p.hp = p.armor = 100;
         p.dead = p.reload = p.cool = 0;
-        p.shield = 1.5f;
+        p.shield = 4.f;
         p.action = {p.seq, 0, p.yaw, 0};
         p.route.clear();
         p.seen = 0;
@@ -169,7 +171,7 @@ struct Match {
         float best = 1e9;
         bool visible = false;
         for (auto &[id, t] : players) {
-            if (t.team == p.team || !t.hp)
+            if (!t.active || t.team == p.team || !t.hp)
                 continue;
             Vec d = t.eye() - Vec{0, 0, 16} - p.eye();
             float dist = d.len();
@@ -222,7 +224,7 @@ struct Match {
         Fighter *victim = nullptr;
         float weight = 0;
         for (auto &[id, t] : players) {
-            if (t.team == p.team || !t.hp || t.shield > 0)
+            if (!t.active || t.team == p.team || !t.hp || t.shield > 0)
                 continue;
             float h = t.height();
             auto zone = [&](float radius, float bottom, float top, float factor) {
@@ -251,7 +253,7 @@ struct Match {
         t.hp = std::max(0, t.hp - damage);
         p.hits++;
         if (!t.hp) {
-            t.dead = 3;
+            t.dead = 10;
             t.deaths++;
             p.kills++;
             scores[p.team]++;
@@ -273,6 +275,8 @@ struct Match {
             return;
         }
         for (auto &[id, p] : players) {
+            if (!p.active)
+                continue;
             if (!p.hp) {
                 p.dead -= dt;
                 if (p.dead <= 0)

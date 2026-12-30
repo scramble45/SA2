@@ -17,18 +17,83 @@ struct Game {
     float yaw = 0, pitch = 0, clock = 0, shot = -10, hurt = -10, hit = -10, step = -10, killTime = -10,
           started = -1, updated = 0;
     std::string kill;
+    int captain = 0;
+    bool inBattle = false;
     Game(const std::string &host, const std::string &port, const std::string &room,
          const std::string &name)
         : stream(net::dial(host, port)) {
-        stream.output = "SA2R1 " + room + " " + name + "\n";
+        stream.output = "SA2R2 " + name + "\nCQ_CreateRoom " + room + " 1\n";
     }
-    ~Game() { net::close(stream.fd); }
+    ~Game() {
+        stream.output += "CQ_LeaveRoom\n";
+        stream.flush();
+        net::close(stream.fd);
+    }
     bool message(const std::string &line) {
         std::istringstream in(line);
         std::string kind;
         in >> kind;
         if (kind == "W")
             return id == 0 && bool(in >> id) && id > 0;
+        if (kind == "SA_CreateRoom") {
+            int number, code, map;
+            if (!(in >> number >> code >> map) || code < 0 || map != 1)
+                return false;
+            stream.output += "CQ_JoinRoom " + std::to_string(number) + "\n";
+            return true;
+        }
+        if (kind == "SA_JoinRoom") {
+            int number, code, battle;
+            if (!(in >> number >> code >> captain >> battle) || code < 0)
+                return false;
+            if (!battle)
+                stream.output += captain == id ? "CQ_StartBattle\n" : "CQ_ChangePlayerState Ready\n";
+            return true;
+        }
+        if (kind == "SN_StartBattle") {
+            int battle;
+            if (!(in >> captain >> battle))
+                return false;
+            stream.output += "CQ_ReadyBattleSuccess " + std::to_string(battle) + "\n";
+            return true;
+        }
+        if (kind == "SA_ReadyBattleSuccess") {
+            int code;
+            if (!(in >> code) || code < 0)
+                return false;
+            inBattle = true;
+            return true;
+        }
+        if (kind == "SN_EndBattleBegin") {
+            stream.output += "CQ_EndBattle\n";
+            return true;
+        }
+        if (kind == "SN_EndBattle") {
+            inBattle = false;
+            pending.clear();
+            stream.output += "CQ_RoomCurrent\n";
+            return true;
+        }
+        if (kind == "SN_RoomCurrent") {
+            int battle;
+            if (!(in >> captain >> battle))
+                return false;
+            if (!inBattle && !battle)
+                stream.output += captain == id ? "CQ_StartBattle\n" : "CQ_ChangePlayerState Ready\n";
+            return true;
+        }
+        if (kind == "SA_StartBattleFail") {
+            int code;
+            if (!(in >> code))
+                return false;
+            if (code == -2)
+                stream.output += "CQ_RoomCurrent\n";
+            return true;
+        }
+        if (kind == "SN_LeaveRoomPlayer" && !inBattle)
+            stream.output += "CQ_RoomCurrent\n";
+        if (kind.rfind("SN_", 0) == 0 || kind.rfind("SA_", 0) == 0)
+            return true;
         if (kind == "K") {
             std::string killer, victim;
             int head;
@@ -251,7 +316,7 @@ int main(int argc, char **argv) try {
             auto mouse = SDL_GetMouseState(nullptr, nullptr);
             bool aim = !paused && (mouse & SDL_BUTTON_RMASK);
             float age = g.started < 0 ? 0 : g.clock - g.started;
-            if (g.started >= 0)
+            if (g.started >= 0 && g.inBattle)
                 accum += delta;
             while (accum >= dt) {
                 accum -= dt;

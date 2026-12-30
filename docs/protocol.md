@@ -1,0 +1,20 @@
+# What the server restores
+
+The supplied scripts define a client-facing service contract. Running `python3 tools/server_contract.py` records 477 single-line CQ, CN, SA and SN declarations from SA2Server export 39427 in `work/contract.json`. The original transport, numeric identifiers, wire field types, account service, packet ordering across services and native UE3 net driver behavior are not recovered. See [startup tests](startup.md) and [client evidence](scripts.md).
+
+The local client and server speak **SA2R2**, a replacement line protocol over TCP. It uses display names and room codes without original login credentials. They reconstruct a subset of the observed request/response and notification flow. The server simulates the match itself, so friends need only one connection. The original SA2RoomSystem also describes a host connecting through a separate Unreal listen server.
+
+| Evidence in SA2Game.u | Implemented behavior |
+| --- | --- |
+| SA2ServerDev #39429, InGameWare at line 186 | Map ID 1, Warehouse, 16 players, one round, 100 kills or 600 seconds. Weapon limit ID 1 appears in the preset. The current playable loadout is the M4A1. |
+| SA2ServerImp.SA_CreateRoom and SA_JoinRoom | A successful create triggers join. Here a room code finds or creates a room on one server. The first entrant is captain. |
+| SA2Server.CQ_ChangePlayerState, CQ_ChangeCaptain, CQ_SwapTeam and CQ_ChangeTeam | The server accepts ready/wait changes, captain transfer and pre-match team changes. A departing captain transfers ownership to a remaining human. The client starts automatically. |
+| SA2ServerImp.SN_StartBattle, SA2RoomSystem.StartAsHost and StartAsClient | A new battle has an ID and a Warehouse map/game pair. A late join receives the existing ID with the new-battle flag cleared. |
+| SA2ServerImp.SA_ReadyBattleSuccess | Match inputs wait for a positive ready acknowledgement tied to the current battle. |
+| SA2Server.SN_EndBattleBegin, CQ_EndBattle, SA_EndBattle, SN_EndBattle | The server sends results, waits six seconds and returns the players to the ready cycle for a rematch. The six-second period is a local choice. |
+| Default__SA2Game #3181 and Default__SA2PlayerController #6183 | Four seconds of spawn protection, ten-second network respawn. The standalone script path has a different three-second delay. |
+| Default__SA2Pawn #4716 and M4A1 #127 | Movement, collision dimensions and weapon tuning are reported in the [script notes](scripts.md). Box-based hit regions, gravity and movement integration approximate the engine. |
+
+The default client exchanges `SA2R2 <name>`, `CQ_CreateRoom <code> 1`, `CQ_JoinRoom <id>`, readiness or start, and `CQ_ReadyBattleSuccess <battle>`. The server replies with numeric result fields and notifications. The added `CQ_RoomCurrent` request returns the current roster. The `I` input carries sequence, button mask, yaw and pitch. `S` snapshots contain clock, scores, goal, intermission and pawn state including the acknowledged sequence. `K` reports a kill. Input simulation runs at 60 Hz, snapshots at 20 Hz. These rates and encodings are implementation choices. No client can submit its own position, damage or score. All rooms live in memory.
+
+Tests in `tests/lobby.cpp` and `tests/network.py` cover the flow between these programs. Passing them establishes no retail wire compatibility. A 2016 [Warehouse recording around 3:17](https://www.youtube.com/watch?v=opUf8ACVqbo&t=197s) shows a 120-kill room. Use `--goal 120` to select that variation. The shipped InGameWare preset remains the server default.
