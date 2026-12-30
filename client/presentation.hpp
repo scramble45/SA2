@@ -4,10 +4,67 @@
 #include <map>
 
 namespace sa {
+// SA2DeathCameraWork uses separate position and rotation clocks. Camera.ini
+// was not supplied, so the distances, speeds, pitch and exponents are estimates.
+struct DeathCamera {
+    Vec start, travel;
+    float yaw = 0, pitch = 0, turn = 0, tilt = 0, began = 0, duration = 0, rotation = 0;
+    static float ease(float age, float seconds, float exponent) {
+        // Core.Object.FInterpEaseOut, lines 811-814.
+        return seconds > 0 ? std::pow(std::clamp(age / seconds, 0.f, 1.f), 1.f / exponent) : 1.f;
+    }
+    void begin(const World &world, const Pawn &view, float now, const Vec *killer, bool fell) {
+        *this = {};
+        began = now;
+        start = view.eye();
+        yaw = view.yaw;
+        pitch = view.pitch;
+        if (!killer && !fell)
+            return;
+        Vec dir = fell ? look(yaw, -.43f) : *killer - start;
+        dir = dir.len() < .1f ? look(yaw, pitch) : dir.unit();
+        turn = std::remainder(std::atan2(dir.y, dir.x) - yaw, 2 * pi);
+        tilt = std::atan2(dir.z, std::sqrt(dir.x * dir.x + dir.y * dir.y)) - pitch;
+        float distance = world.trace(start, dir * -1, 180);
+        if (distance < 180)
+            distance = std::max(0.f, distance - 3);
+        travel = dir * -distance;
+        duration = distance / 400;
+        rotation = fell ? .4f : .3f;
+    }
+    void apply(Pawn &camera, float now) const {
+        float age = now - began;
+        Vec eye = start + travel * ease(age, duration, 2);
+        camera.pos = eye - Vec{0, 0, camera.height() - 20};
+        float t = ease(age, rotation, 2);
+        camera.yaw = yaw + turn * t;
+        camera.pitch = pitch + tilt * t;
+    }
+};
+
+struct DeathFrames {
+    std::map<int, float> since;
+    void receive(const std::map<int, Pawn> &players, float now) {
+        for (auto it = since.begin(); it != since.end();)
+            it = !players.count(it->first) || players.at(it->first).hp ? since.erase(it) : std::next(it);
+        for (auto &[id, p] : players)
+            if (!p.hp)
+                since.emplace(id, now);
+    }
+    float remaining(int id, float now) const {
+        return std::max(0.f, autoRespawnDelay - (now - since.at(id)));
+    }
+};
+
 // SA2SpectatorPlayerController starts in FirstPersonCam. Bomb rooms have
 // human players only. A dead player's team stays fixed until the next round.
 struct TeamSpectator {
-    int target = 0, deathTick = -1;
+    int target = 0, deathTick = -1, previous = 0, resume = 0;
+    void watchedDeath(int tick) {
+        previous = target;
+        target = 0;
+        resume = tick + 3 * 60;
+    }
     void update(const Pawn &self, const std::map<int, Pawn> &players, int tick, int direction = 0) {
         if (self.hp) {
             *this = {};
@@ -15,11 +72,17 @@ struct TeamSpectator {
         }
         if (deathTick < 0)
             deathTick = tick;
-        if (!target && tick - deathTick < 4 * 60 && direction <= 0)
+        if (previous && tick < resume && !direction)
+            return;
+        if (!previous && !target && tick - deathTick < 4 * 60 && direction <= 0)
             return;
         auto eligible = [&](const Pawn &p) {
             return p.id != self.id && p.hp && p.team == self.team;
         };
+        if (previous) {
+            target = previous;
+            previous = 0;
+        }
         auto current = players.find(target);
         if (!direction && current != players.end() && eligible(current->second))
             return;

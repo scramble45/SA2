@@ -89,4 +89,12 @@ The [sound notes](audio.md) describe the stereo mixer, room music, character sou
 
 In the supplied SA2Game.u, SA2TeamBombGame.CanSpectate (253–270) rejects fake players and restricts normal players to teammates. SA2SpectatorPlayerController initializes the next target with the first configured mode (159–163). Its serialized SpectatorModeInfo starts with FirstPersonCam. The four-second delay comes from lines 323–326. StartFire in Dead skips the delay (386–399). In Spectating the two fire bindings select next and previous (683–723).
 
-The replacement client selects living teammates in player ID order from authoritative snapshots. It follows their interpolated pose and weapon state. A disconnect or death selects the next eligible teammate immediately. The original watched-player death camera sequence, free camera fallback and exact target ordering are unresolved. The server still sends all player snapshots, so the teammate restriction is enforced by the client UI only.
+The replacement client selects living teammates in player ID order from authoritative snapshots. It follows their interpolated pose and weapon state. A disconnect selects the next eligible teammate immediately. A watched death starts a skippable camera transition first. The original free camera fallback and exact target ordering are unresolved. The server still sends all player snapshots, so the teammate restriction is enforced by the client UI only.
+
+## Death camera
+
+SA2PlayerController.ClientSetKiller (1342–1361) selects the grenade launch position, a dedicated fall response or the killer’s eye position. SA2SpectatorPlayerController (67–80, 460–476) forwards the cause to players watching the victim and selects DeathCam. We use the last rendered viewpoint, the latest known shooter pose and the G400 throw event position. Network timing can shift these points.
+
+SA2DeathCameraWork (28–64, 109–180) traces backward, scales movement time by distance, interpolates the shortest rotation and stays put without a cause. Core.u Object (811–814) defines ease-out as the normalized time raised to the reciprocal exponent. We trace static collision with three units of clearance. The supplied archives lack Camera.ini. The 180-unit retreat, 400 units per second, exponent two, 0.3-second turn, −0.43 radian fall pitch and 0.4-second fall turn are estimates. The watched-death hold uses the three-second DEATH_CAM_MOVABLE_TIME constant as an approximation for the missing ResetViewPlayerTime setting. Manual camera motion after the turn is unresolved.
+
+Bomb Mission keeps its server respawn countdown frozen. For animation the client measures elapsed time from the first dead snapshot, allowing the authored headshot sequence to hand off to the ragdoll even while respawning is disabled.

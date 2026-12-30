@@ -84,7 +84,7 @@ The previous game data still loads. To see the new player animations, light samp
 
 Under **Options → Graphics → Max FPS**, select **Uncapped** to remove the game's frame limit. A new profile starts at 62 FPS. The 84 and 120 FPS choices are still available. Use `--uncapped` for a single launch or `--max-graphics` for the highest preset with no cap. Graphics drivers and desktop compositors can still limit the display rate.
 
-### Bomb Mission preview (v0.1.60)
+### Bomb Mission preview (v0.1.61)
 
 Choose **Bomb Mission** in the room list or Create Room and select a map. The default is 3rd Supply Base. Have a friend join the waiting room in the same mode. Play starts automatically with both teams present. The first team to five rounds wins. To join by name, use `./play.sh --quick --bomb --room Supply` or `play.cmd --quick --bomb --room Supply` on a B1 server.
 
@@ -95,7 +95,7 @@ On a B2 server, use the same map on both clients, for example `./play.sh --quick
 | A | ASupply, Duo, Salvatore, Waterfall |
 | A and B | 3Supply, Mansion, RadarSite |
 
-Red can plant at a marked site. Crouch, stop moving, aim at the floor and hold **Use** (default **E**) for seven seconds. Blue can aim at the planted C4 and hold **Use** to defuse. Stay close and keep the device in sight. The fuse lasts 40 seconds. After dying, wait four seconds or press primary fire to watch a living teammate in first person. Use primary and alternate fire to cycle forward and backward. If no teammate survives, the camera stays at your death location until the round ends.
+Red can plant at a marked site. Crouch, stop moving, aim at the floor and hold **Use** (default **E**) for seven seconds. Blue can aim at the planted C4 and hold **Use** to defuse. Stay close and keep the device in sight. The fuse lasts 40 seconds. After dying, wait four seconds or press primary fire to watch a living teammate in first person. Use primary and alternate fire to cycle forward and backward. When the watched player dies, either fire button skips their death camera. If no teammate survives, the camera remains at the last death scene until the round ends.
 
 The preview uses a text HUD and site markers. First-person C4 handling, objective animations, halftime switching and additional camera modes are still missing. Rooms start without bots and close to new players once play begins. For now both teams use standard kits.
 

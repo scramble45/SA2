@@ -9,6 +9,7 @@
 #include <chrono>
 #include <deque>
 #include <thread>
+#include <set>
 using namespace sa;
 struct Game {
     World world;
@@ -66,6 +67,11 @@ struct Game {
     Connection stream;
     std::map<int, Pawn> pawns;
     TeamSpectator spectator;
+    DeathCamera deathCamera;
+    DeathFrames deathFrames;
+    Pawn lastCamera;
+    std::map<int, Vec> throwOrigins, deathSources;
+    std::set<int> fell;
     const Pawn &listener() const {
         return spectator.target ? pawns.at(spectator.target) : self;
     }
@@ -233,6 +239,10 @@ struct Game {
             fallback.revenge = lethalTarget == victimID && lethalFrom != id ? lethalFrom : -1;
         }
         auto from = pawns.find(lethalFrom), to = pawns.find(victimID);
+        if (killWeapon == 3 && throwOrigins.count(lethalFrom))
+            deathSources[victimID] = throwOrigins.at(lethalFrom);
+        else if (lethalTarget == victimID && from != pawns.end())
+            deathSources[victimID] = from->second.eye();
         killFeed.add(clock, killer, victim, killWeapon, head,
                      lethalTarget == victimID && from != pawns.end() ? &from->second : nullptr,
                      to != pawns.end() ? &to->second : nullptr, mine || victimID == id, wall);
@@ -288,6 +298,7 @@ struct Game {
             return false;
         auto [gain, pan] = Sound::spatial(listener(), e.pos, 80, e.kind == 2 ? 3000 : 1300);
         if (e.kind == 0) {
+            throwOrigins[e.owner] = e.pos;
             if (e.owner == id)
                 std::cout << "Threw G400 at tick " << e.tick << std::endl;
             sound.call("G400-throw", gain, pan);
@@ -364,6 +375,7 @@ struct Game {
             int sender, level;
             if (!(in >> sender >> level) || level < 1 || level > 3)
                 return false;
+            fell.insert(sender);
             if (sender == id) {
                 landing = {clock, sound.rng() % 2 ? 1.f : -1.f};
                 landingLevel = level;
@@ -841,6 +853,25 @@ struct Game {
                                    clock - updated);
             }
         bool spawn = newRound || (!self.hp && state[id].hp);
+        int viewed = spectator.target ? spectator.target : id;
+        if (state.count(viewed) && !state.at(viewed).hp &&
+            (newRound || !pawns.count(viewed) || pawns.at(viewed).hp)) {
+            auto source = deathSources.find(viewed);
+            const Pawn &start = !newRound && lastCamera.id == viewed ? lastCamera : state.at(viewed);
+            deathCamera.begin(world, start, clock,
+                              source == deathSources.end() ? nullptr : &source->second,
+                              fell.count(viewed) && source == deathSources.end());
+            if (spectator.target)
+                spectator.watchedDeath(tick);
+        }
+        deathSources.clear();
+        fell.clear();
+        if (newRound) {
+            throwOrigins.clear();
+            deathFrames = {};
+        }
+        if (bomb)
+            deathFrames.receive(state, clock);
         self = state[id];
         if (spawn || end)
             scope.receive(self, clock, false, false);
@@ -1069,11 +1100,8 @@ struct Game {
             camera = shown.at(watching).sample(listener(), clock - updated);
             age = firedAt.count(watching) ? clock - firedAt.at(watching) : 100;
         } else if (!self.hp) {
-            auto dir = look(self.yaw, -.43f);
-            auto target = self.pos + Vec{0, 0, 40};
-            float back = std::max(0.f, world.trace(target, dir * -1, 186) - 6);
-            camera.pos = target - dir * back - Vec{0, 0, camera.height() - 20};
-            camera.pitch = -.43f;
+            deathCamera.apply(camera, clock);
+            age = 100;
         }
         view.blood.update(clock);
         post.beginScene();
@@ -1091,12 +1119,19 @@ struct Game {
         if (watching && scoped)
             widening = (camera.zoom == 2 ? 7.f : 20.f) - (prefs.fov ? 90.f : 85.f);
         float kick = camera.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f;
+        lastCamera = camera;
+        lastCamera.pitch += kick;
         view.scene(camera, ratio, kick, tick * dt + clock - updated, clock, widening, roll);
         AimPick pick{camera.eye(), look(camera.yaw, camera.pitch + kick), self.team};
         float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
         for (auto &[pid, p] : pawns)
             if (!p.hp && p.dead >= 5) {
-                view.fallen(p, world, delta, clock);
+                if (bomb) {
+                    Pawn body = p;
+                    body.dead = deathFrames.remaining(pid, clock);
+                    view.fallen(body, world, delta, clock);
+                } else
+                    view.fallen(p, world, delta, clock);
             } else if (pid != id && pid != watching && p.hp) {
                 Pawn f = shown.at(pid).sample(p, clock - updated);
                 f.signalAge += std::clamp(clock - updated, 0.f, .05f);

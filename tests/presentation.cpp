@@ -22,6 +22,14 @@ int main() {
         camera.update(viewer, roster, 302, 1);
         assert(camera.target == 1);
         roster.at(1).hp = 0;
+        camera.watchedDeath(303);
+        camera.update(viewer, roster, 482);
+        assert(!camera.target);
+        auto skip = camera;
+        skip.update(viewer, roster, 310, -1);
+        assert(skip.target == 3);
+        camera.update(viewer, roster, 483);
+        assert(camera.target == 3);
         camera.update(viewer, roster, 303);
         assert(camera.target == 3);
         roster.erase(3);
@@ -264,6 +272,41 @@ int main() {
     }
     World world("build/assets/warehouse.txt");
     world.boxes = {{{-500, -500, -100}, {500, 500, 0}}};
+    {
+        Pawn victim, sample;
+        DeathCamera cam;
+        Vec killer = victim.eye() + Vec{100, 0, 0};
+        cam.begin(world, victim, 10, &killer, false);
+        cam.apply(sample, 10);
+        assert((sample.eye() - victim.eye()).len() < .001f);
+        cam.apply(sample, 10 + .45f / 4);
+        assert(std::abs(sample.eye().x + 90) < .001f);
+        cam.apply(sample, 11);
+        assert(std::abs(sample.eye().x + 180) < .001f);
+        world.boxes.push_back({{-60, -100, 0}, {-53, 100, 200}});
+        cam.begin(world, victim, 10, &killer, false);
+        cam.apply(sample, 11);
+        assert(std::abs(sample.eye().x + 50) < .001f);
+        world.boxes.pop_back();
+        victim.yaw = pi - .1f;
+        killer = victim.eye() + look(-pi + .1f) * 200;
+        cam.begin(world, victim, 10, &killer, false);
+        assert(std::abs(cam.turn - .2f) < .001f);
+        cam.begin(world, victim, 10, nullptr, true);
+        cam.apply(sample, 11);
+        assert(sample.eye().z > victim.eye().z && sample.pitch < 0);
+        cam.begin(world, victim, 10, nullptr, false);
+        cam.apply(sample, 11);
+        assert((sample.eye() - victim.eye()).len() < .001f);
+        DeathFrames frames;
+        victim.hp = 0;
+        frames.receive({{3, victim}}, 5);
+        frames.receive({{3, victim}}, 6);
+        assert(frames.remaining(3, 6.5f) == 8.5f);
+        victim.hp = 100;
+        frames.receive({{3, victim}}, 7);
+        assert(frames.since.empty());
+    }
     Pawn p;
     p.vel.x = groundSpeed;
     PredictedCamera camera;
