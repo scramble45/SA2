@@ -26,6 +26,8 @@ data:
 	python3 tools/warehouse.py
 	python3 tools/models.py
 	python3 tools/sfx.py
+	python3 tools/legacy_audio.py
+	python3 tools/settings_evidence.py --environment build/assets/environment.txt
 	python3 tools/ui.py
 	python3 tools/menu.py
 	python3 tools/characters.py
@@ -54,6 +56,7 @@ check: native
 	$(CXX) $(FLAGS) tests/simulation.cpp -o build/test-match
 	build/test-match
 	python3 tests/test_models.py
+	python3 tests/test_legacy_audio.py
 	python3 tests/test_sidearms.py
 	python3 tests/test_rig.py
 	$(CXX) $(FLAGS) -Iclient tests/physics.cpp -o build/test-physics
