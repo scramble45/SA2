@@ -84,6 +84,19 @@ int main() {
     {
         World level("assets/warehouse.txt");
         View view(arena(1));
+        auto wall = [&](Vec p, const char *expected) {
+            auto name = view.level.surfaces.lookup(view.level.receiver, p, {1, 0, 0});
+            assert(name && std::string(name) == expected);
+        };
+        wall({-1568.1398f, -113.99569f, 1262.4146f}, "Metal");
+        wall({-960.89386f, -469.33334f, 1225.1985f}, "Stone");
+        wall({1879.9508f, 487.70657f, 1464.4879f}, "Wood");
+        wall({2430.0244f, 376.64578f, 1389.6396f}, "Glass");
+        ImpactSurfaces mixed;
+        mixed.masks.push_back({2, 1, {3, 4}});
+        mixed.sections[400] = {3, -1, {0, 0, 1, 0, 0, 1}};
+        assert(std::string(mixed.sample({400, .2f, .1f})) == "Glass");
+        assert(std::string(mixed.sample({400, .8f, .1f})) == "Metal");
         Canvas canvas;
         Post post;
         Pawn camera;
@@ -580,6 +593,10 @@ int main() {
     for (const auto &map : arenas) {
         World world("assets/" + map.directory() + "warehouse.txt");
         View view(map);
+        assert(!view.level.surfaces.sections.empty());
+        for (auto &[offset, section] : view.level.surfaces.sections)
+            if (section.material)
+                assert(view.level.surfaces.sample({offset, .33f, .33f}));
         Post post;
         for (int team : {0, 1}) {
             assert(!world.starts[team].empty());

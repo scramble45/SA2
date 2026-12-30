@@ -2,7 +2,7 @@ CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/catalog.hpp server/shared.hpp server/net.hpp
-CLIENT = client/main.cpp server/hit_nodes.hpp client/grenades.hpp client/presentation.hpp client/connection.hpp client/master.hpp client/menu.hpp client/match_menu.hpp client/preview.hpp client/pose.hpp client/locomotion.hpp client/particles.hpp client/weapon_fx.hpp client/light_volume.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/blast_decals.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
+CLIENT = client/main.cpp server/hit_nodes.hpp client/grenades.hpp client/presentation.hpp client/connection.hpp client/master.hpp client/menu.hpp client/match_menu.hpp client/preview.hpp client/pose.hpp client/locomotion.hpp client/particles.hpp client/weapon_fx.hpp client/light_volume.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/impact.hpp client/blast_decals.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/hit_nodes.hpp client/locomotion.hpp client/pose.hpp client/dynamics.hpp client/ragdoll.hpp server/grenade.hpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
@@ -59,6 +59,7 @@ data:
 	python3 tools/particles.py
 	python3 tools/map_collision.py
 	python3 tools/surfaces.py
+	python3 tools/impact_surfaces.py
 check: native fly.toml
 	python3 tools/server_contract.py
 	python3 tests/test_lighting.py

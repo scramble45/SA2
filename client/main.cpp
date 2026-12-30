@@ -23,6 +23,7 @@ struct Game {
     BlastShake blastShake;
     FireCamera fireCamera;
     IdleTimer idle;
+    bool serverImpacts = false;
     TeamAnnouncements announcer;
     float briefingUntil = 0;
     LandingCamera landing;
@@ -286,6 +287,18 @@ struct Game {
         in >> kind;
         if (kind == "G4" || kind == "G4E")
             return grenadeMessage(in, kind == "G4E");
+        if (kind == "SN_BulletImpact") {
+            Vec point, dir;
+            float distance;
+            if (!(in >> point >> dir >> distance) || !std::isfinite(point.len()) ||
+                !std::isfinite(dir.len()) || std::abs(dir.len() - 1) > .001f ||
+                !std::isfinite(distance) || distance < 0 || distance > 1000000)
+                return false;
+            const auto &level = view.level;
+            auto material = level.surfaces.lookup(level.receiver, point, dir);
+            sound.bulletImpact(self, point, material, distance);
+            return true;
+        }
         if (kind == "SN_BulletWhip") {
             Vec offset;
             if (!(in >> offset) || !std::isfinite(offset.len()) || offset.len() > 100.01f)
@@ -336,7 +349,10 @@ struct Game {
             while (in >> capability)
                 if (capability == "SP1")
                     stream.output += "CQ_Spread\n";
-                else if (capability == "BW1" && sound.clips.count("call-Flyby-1"))
+                else if (capability == "BI1" && sound.clips.count("call-Bullet-Stone-1")) {
+                    serverImpacts = true;
+                    stream.output += "CQ_BulletImpact\n";
+                } else if (capability == "BW1" && sound.clips.count("call-Flyby-1"))
                     stream.output += "CQ_BulletWhip\n";
                 else if (capability == "M16" && view.hasM16)
                     stream.output += "CQ_M16\n";
@@ -1244,7 +1260,7 @@ int main(int argc, char **argv) try {
                         throw std::runtime_error(g.stream.error.empty()
                                                      ? "Server connection closed or timed out"
                                                      : g.stream.error);
-                    g.sound.flushShots(g.world);
+                    g.sound.flushShots(g.world, g.serverImpacts);
                     auto &ctrl = prefs.input();
                     attacks.release(ctrl.down(Shoot), ctrl.down(Special));
                     if (!g.self.hp)

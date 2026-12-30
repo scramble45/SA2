@@ -1,6 +1,7 @@
 #pragma once
 #include "blast_decals.hpp"
 #include "blood.hpp"
+#include "impact.hpp"
 #include "light_volume.hpp"
 #include "hit_nodes.hpp"
 #include "locomotion.hpp"
@@ -232,6 +233,7 @@ struct LevelView {
     Select active = (Select)SDL_GL_GetProcAddress("glActiveTexture");
     Select client = (Select)SDL_GL_GetProcAddress("glClientActiveTexture");
     Receiver receiver;
+    ImpactSurfaces surfaces;
     GLuint layers = 0, atlas = 0;
     int lastMip = -1, lastLight = -1;
     std::vector<GLuint> textures;
@@ -255,6 +257,7 @@ struct LevelView {
         readBytes(in, magic, 4);
         if (std::string(magic, 4) != "WH02")
             throw std::runtime_error("Rebuild Warehouse map");
+        surfaces.load(path, in);
         flight.read(path);
         particles.load(path);
         layers = glGenLists(parts.size());
@@ -271,9 +274,21 @@ struct LevelView {
             readBytes(in, pixels.data(), pixels.size());
             GLuint id = texture(w, h, GL_RGBA, pixels.data());
             std::vector<float> v(size_t(n) * 10);
+            unsigned offset = unsigned(in.tellg());
             readBytes(in, v.data(), v.size() * 4);
             if (pass == 1 && n % 3 == 0)
-                receiver.add(v);
+                receiver.add(v, offset);
+            if (pass == 2) {
+                // Include cutout walkways, excluding decorative foliage.
+                for (auto it = surfaces.sections.lower_bound(offset);
+                     it != surfaces.sections.end() && it->first < offset + n * 40; ++it) {
+                    auto first = (it->first - offset) / 4;
+                    auto last = first + it->second.count * 10;
+                    if (last > v.size())
+                        throw std::runtime_error("Invalid structural section");
+                    surfaces.structural.add({v.begin() + first, v.begin() + last}, it->first);
+                }
+            }
             textures.push_back(id);
             parts[pass].push_back({id, std::move(v)});
         }

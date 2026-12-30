@@ -139,6 +139,25 @@ int main() {
         assert(sound.next == 2 * reports + 1);
         assert(sound.voices[sound.next].delay == int(44100 * (7700.f / 34000)));
         reset();
+        sound.queueShot(listener, other, 100, 1);
+        sound.flushShots(world, true);
+        assert(sound.next == reports);
+        reset();
+        for (std::string material : {"Water", "Stone", "Metal", "Wood", "Snow", "Clay", "Fabric",
+                                     "Glass", "Ice", "Rubber", "Plastic", "StagnantWater"}) {
+            sound.bulletImpact(p, p.eye() + Vec{0, 100, 0}, material.c_str(), 340);
+            auto &v = sound.voices[sound.next];
+            assert(v.right > v.left && v.delay == 441);
+            bool matched = false;
+            for (auto &[name, clip] : sound.clips)
+                if (v.sample == &clip)
+                    matched = name.find("call-Bullet-" + material + "-") == 0;
+            assert(matched);
+        }
+        sound.bulletImpact(p, p.eye() + Vec{0, 350, 0}, "Metal", 0);
+        sound.bulletImpact(p, p.eye(), "Through", 0);
+        assert(sound.next == 12);
+        reset();
         sound.play("shot1", 1, 0, -100);
         assert(sound.next == 0);
         sound.queueShot(p, other, 80, 1);

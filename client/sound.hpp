@@ -316,20 +316,33 @@ struct Sound {
     }
     // Drain once after receiving the frame's snapshots. The latest report stays
     // immediate while earlier shots retain their elapsed tails and delayed echoes.
-    void flushShots(const World &world) {
+    void flushShots(const World &world, bool serverImpacts = false) {
         for (auto &[id, events] : pendingShots) {
             for (const auto &event : events) {
                 float age = std::max(0.f, (float(events.back().tick) - event.tick) * dt);
                 for (int i = event.count - 1; i >= 0; --i) {
                     float elapsed = age + i * event.shooter.item().interval;
                     if (elapsed < 1)
-                        shot(event.listener, event.shooter, world, elapsed);
+                        shot(event.listener, event.shooter, world, elapsed, serverImpacts);
                 }
             }
         }
         pendingShots.clear();
     }
-    void shot(const Pawn &listener, const Pawn &p, const World &world, float age) {
+    void bulletImpact(const Pawn &listener, Vec point, const char *material, float distance) {
+        auto [gain, pan] = spatial(listener, point, 120, 350);
+        if (gain <= 0)
+            return;
+        std::string type = material ? material : surface(point);
+        if (type == "Through")
+            return;
+        if (type == "StagWater")
+            type = "StagnantWater";
+        auto clip = voiceVariant("call-Bullet-" + type + "-");
+        if (!clip.empty())
+            play(clip, .35f * gain, pan, distance / 34000.f);
+    }
+    void shot(const Pawn &listener, const Pawn &p, const World &world, float age, bool serverImpacts) {
         if (p.weapon == Gurkha) {
             if (prefs.gunStyle) {
                 auto [gain, pan] = spatial(listener, p.eye(), 100, 128);
@@ -361,6 +374,8 @@ struct Sound {
             play(pistol ? "usp-near" : m16 ? "m16-near" : ak ? variant("ak-near") : "near", .58f * gain * gain, pan, -age);
             play(pistol ? "usp-far" : m16 ? "m16-far" : ak ? "ak-far" : "far", .4f * gain * (1 - gain), pan, .15f - age);
         }
+        if (serverImpacts)
+            return;
         auto dir = look(p.yaw, p.pitch);
         float dist = world.trace(p.eye(), dir, p.item().reach);
         if (dist < p.item().reach) {

@@ -11,12 +11,18 @@ struct Receiver {
     struct Group {
         Box box;
         size_t start, end;
+        unsigned offset;
+    };
+    struct Contact {
+        unsigned offset;
+        float u, v;
     };
     std::vector<Group> groups;
     std::vector<Vec> positions;
-    void add(const std::vector<float> &vertices) {
+    void add(const std::vector<float> &vertices, unsigned offset = 0) {
         for (size_t i = 0; i + 29 < vertices.size();) {
             size_t start = positions.size();
+            unsigned base = offset + i * sizeof(float);
             Vec lo{vertices[i], vertices[i + 1], vertices[i + 2]}, hi = lo;
             for (int n = 0; n < 96 * 3 && i + 9 < vertices.size(); n++, i += 10) {
                 Vec p{vertices[i], vertices[i + 1], vertices[i + 2]};
@@ -24,11 +30,11 @@ struct Receiver {
                 lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
                 hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
             }
-            groups.push_back({{lo, hi}, start, positions.size()});
+            groups.push_back({{lo, hi}, start, positions.size(), base});
         }
     }
     // Moller-Trumbore, both windings. Return a normal facing the hit.
-    bool trace(Vec origin, Vec dir, float range, Vec &point, Vec &normal) const {
+    bool trace(Vec origin, Vec dir, float range, Vec &point, Vec &normal, Contact *hit = nullptr) const {
         float best = range;
         for (auto &group : groups) {
             if (group.box.ray(origin, dir, best) >= best)
@@ -50,6 +56,8 @@ struct Receiver {
                 if (d <= .05f || d >= best)
                     continue;
                 best = d;
+                if (hit)
+                    *hit = {group.offset + unsigned(i - group.start) * 40, u, v};
                 point = origin + dir * d;
                 normal = cross(e, f).unit() * (det < 0 ? -1.f : 1.f);
             }

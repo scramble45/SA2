@@ -40,6 +40,18 @@ def team_voices(content):
 def sources(content):
     yield from team_voices(content)
     root = content / 'SA2_Snd/Snd_Original'
+    info = level.Package(next(content.rglob('ImpactInfos.upk')))
+    bank = level.Package(next(root.rglob('SA2_Weapon_ImpactEffect.upk')))
+    def bullets(index):
+        return {p['MaterialType']: info.path(p['Sound']).split('.')[-1]
+                for p in loadout_audio.tagged(info, index, 'ImpactEffects', array=True)
+                if p['Sound'] and p['MaterialType'] != 'MMO'}
+    rifle = bullets(2)
+    if rifle != bullets(9) or len(rifle) != 12:
+        raise ValueError('Rifle and pistol impact sets differ')
+    for material, cue in rifle.items():
+        for wave in loadout_audio.cue_waves(bank, bank.stem + '.' + cue):
+            yield 'Bullet-' + material, bank, wave
     flyby = level.Package(next(root.rglob('SA2_Weapon_Flyby.upk')))
     waves = loadout_audio.cue_waves(flyby, 'SA2_Weapon_Flyby.SA2_Weapon_Flyby_Random_Cue')
     if len(waves) != 19:

@@ -127,7 +127,7 @@ def inventory(root=ROOT):
             continue
         sprite("menu/banner-" + name.lower())
         sprite("menu/map-" + name.lower())
-        for suffix in ("warehouse.txt", "navigation.txt", "loading.rgba", "minimap.rgba"):
+        for suffix in ("impacts.bin", "warehouse.txt", "navigation.txt", "loading.rgba", "minimap.rgba"):
             add(prefix + suffix)
         if prefix:
             add(prefix + "radar.txt")
