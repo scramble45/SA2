@@ -205,7 +205,7 @@ static void exclusions(const Navigation &nav) {
     assert(ladder.top.z - ladder.foot.z > 310 && garden.water.empty());
     for (int i = 0; i < 180 && (i == 0 || !climber.ground); ++i)
         dry.tick();
-    assert((climber.pos - ladder.foot).len() < .01f && climber.hp == 100);
+    assert((climber.pos - ladder.foot).len() < .01f && climber.hp == 100 && !climber.landing);
 
     World storm("build/assets/maps/StormVill/warehouse.txt");
     Match m(storm, nav, 1, 0);
@@ -224,12 +224,12 @@ static void exclusions(const Navigation &nav) {
     p.action = {};
     for (int i = 0; i < 90 && (i == 0 || !p.ground); ++i)
         m.tick();
-    assert(storm.inWater(p) && p.pos.z == 120 && p.hp == 100);
+    assert(storm.inWater(p) && p.pos.z == 120 && p.hp == 100 && !p.landing);
     // Keep the same landing geometry just outside the actual water volume.
     p.pos = {-2700, 300, 820};
     for (int i = 0; i < 90 && (i == 0 || !p.ground); ++i)
         m.tick();
-    assert(!storm.inWater(p) && !p.hp && p.deaths == 1);
+    assert(!storm.inWater(p) && !p.hp && p.deaths == 1 && p.landing == 2);
 }
 
 int main() {
