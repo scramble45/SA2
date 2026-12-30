@@ -1014,18 +1014,26 @@ int main(int argc, char **argv) try {
                 MatchMenu popup;
                 bool quickTap = false;
                 lobby.switchTo(Lobby::Room);
+                bool deferCapture = false;
                 auto menu = [&](bool open) {
                     if (g.typing)
                         g.chat(false);
                     if (open == paused)
                         return;
+                    // Proton synthesizes button-up when restoring relative mode.
+                    // Delay capture until the grenade button is actually released.
+                    deferCapture = false;
+                    int key = prefs.input().keys[Shoot];
+                    if (!open && g.grenadePressed && key > mouseKey && key < scrollUp &&
+                        prefs.input().down(Shoot))
+                        deferCapture = true;
                     popup.finish(lobby);
                     popup.panel = MatchMenu::Main;
                     quickTap = false;
                     paused = open;
                     attacks = {};
                     jump = {};
-                    SDL_SetRelativeMouseMode(open || demo ? SDL_FALSE : SDL_TRUE);
+                    SDL_SetRelativeMouseMode(open || demo || deferCapture ? SDL_FALSE : SDL_TRUE);
                     if (open) {
                         int w, h;
                         SDL_GetWindowSize(win, &w, &h);
@@ -1196,6 +1204,10 @@ int main(int argc, char **argv) try {
                                     keys |= Fire;
                                 g.grenadePressed = keys & Fire;
                             }
+                        }
+                        if (deferCapture && !g.grenadePressed) {
+                            deferCapture = false;
+                            SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                         }
                         g.input(keys);
                     }
