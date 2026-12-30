@@ -46,6 +46,12 @@ class HitNodes(unittest.TestCase):
                     points = np.array([[*(origin[i] + inverse[i].T @ row['BoneOffset']), 1.]
                                        for i, row in zip(indices, rows)])
                     source = assets / 'movement' / sidearms.family_path(key, 'soldier')
+                    exported = [line.split() for line in source.with_suffix('.nodes').read_text().splitlines()]
+                    self.assertEqual([n[0] for n in exported], [n[0] for n in nodes], key)
+                    self.assertEqual([int(n[1]) for n in exported], indices, key)
+                    np.testing.assert_allclose(np.array([n[2:5] for n in exported], float),
+                                               points[:, :3], atol=1e-5, err_msg=key)
+                    self.assertEqual([n[5:] for n in exported], [n[5:] for n in nodes], key)
                     worst = 0
                     for (a, x), (b, y) in zip(server, centers(source.with_suffix('.pose'), indices, points), strict=True):
                         self.assertEqual(a, b)
