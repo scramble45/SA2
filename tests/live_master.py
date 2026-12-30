@@ -15,7 +15,7 @@ name = 'Check-' + uuid.uuid4().hex[:12]
 
 
 def expect(peer, tag, condition=lambda row: True):
-    for _ in range(100):
+    for _ in range(180):
         line = peer.readline(16384)
         if not line:
             raise RuntimeError('Unexpected server disconnect waiting for ' + tag)
@@ -37,8 +37,10 @@ def connect(stack, nick):
     stream = stack.enter_context(conn.makefile('rwb'))
     send(stream, 'SA2R4 '+nick)
     welcome = expect(stream, 'W')
-    if nick == 'CheckA' and 'SP1' in welcome:
+    if nick == 'CheckA':
+        assert 'G4' in welcome and 'SP1' in welcome
         send(stream, 'CQ_Spread')
+        send(stream, 'CQ_G400')
     return stream
 
 
@@ -71,6 +73,19 @@ with contextlib.ExitStack() as sessions:
     owner = expect(alice, 'S', lambda row: 'CheckB' in row and row[10] == '1')
     assert owner[-5] == 'SP1' and (float(owner[-3]) > 0 or owner[-2] == '1')
     print('Owner spread correction and legacy snapshot compatibility passed.')
+    send(alice, 'I 2 8256 0 -1.54')
+    held = expect(alice, 'G4', lambda row: row[5] == '3')
+    assert 0 <= int(held[6]) < 3
+    send(alice, 'I 3 8192 0 -1.54')
+    launch = expect(alice, 'G4E', lambda row: row[2] == '0')
+    flight = expect(alice, 'G4')
+    assert flight[1] == launch[1] and flight[5:7] == ['4', '9']
+    assert flight[11:14] == ['1', launch[3], '0']
+    blast = expect(alice, 'G4E', lambda row: row[2] == '2')
+    assert int(blast[1]) - int(launch[1]) == 121
+    cleared = expect(alice, 'G4')
+    assert cleared[1] == blast[1] and cleared[11] == '0'
+    print('G400 hand timing, launch, fuse and projectile removal passed.')
     for peer in (bob, alice):
         send(peer, 'CQ_LeaveRoom')
         expect(peer, 'SA_LeaveRoom')
