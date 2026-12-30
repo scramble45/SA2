@@ -139,7 +139,9 @@ def animate(archive, out, bones, pkg, clips, weighted, combined=False, blends=()
             locations = np.concatenate((locations[:, :1], locations[:, len(hands):]), axis=1)
         if omitted.intersection(weighted) or pkg.properties(arms)[0]['SequenceName'] != name:
             raise ValueError('Unmatched weapon tracks')
-        resample = name == 'FP_Reload2_MP5'
+        # Several weapon and hand clips use different sampling rates for
+        # the same action, e.g. 136 gun and 141 hand keys on the M249 belt.
+        resample = name in ('FP_Reload2_MP5', 'FP_Reload_M249', 'FP_Select_M249', 'FP_Fire_M249')
         length, hr, ht, _ = sidearms.sample_tracks(pkg, arms, name, rig if combined else hands, stride,
                                                   samples=len(rotations) if resample else None)
         hr, ht = hr[:, :len(hands)], ht[:, :len(hands)]

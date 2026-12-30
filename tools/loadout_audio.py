@@ -123,8 +123,13 @@ def timed_clip(anim, bank, action, *, export=None, resolve_bank=None):
         cue = anim.path(anim.properties(notify)[0]['SoundCue'])
         # The CM901's mechanical cues are interleaved with rattles from
         # the M4A1 and M16 banks on the same notification track.
-        source = resolve_bank(cue.split('.')[0]) if resolve_bank else bank
-        wave, = cue_waves(source, cue)
+        if resolve_bank:
+            # Some PSG1 notifications import individual Dragunov waves.
+            (package, wave), = cue_sources(resolve_bank(cue.split('.')[0]), cue)
+            source = resolve_bank(package)
+        else:
+            source = bank
+            wave, = cue_waves(source, cue)
         decoded = np.frombuffer(sfx.sound(source, wave), '<i2').reshape(-1, 2)
         start = round(when * sfx.RATE)
         frames = max(frames, start + len(decoded))
