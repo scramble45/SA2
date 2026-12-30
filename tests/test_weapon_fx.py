@@ -32,6 +32,25 @@ class WeaponFXTest(unittest.TestCase):
                 self.assertEqual(recovery['ArmAnimName'], 'FP_PostFire_M16')
                 self.assertAlmostEqual(recovery['Duration'], 1.02)
 
+    def test_distortion(self):
+        env = fx.Package(fx.SOURCE/'FX/Env_FX/Env_FX_01.upk')
+        wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
+        self.assertEqual(wp.path(-258), env.path(23))
+        def props(i):
+            return env.properties(i)[0]
+        def link(i, key):
+            return fx.structs(env, i, props(i)[key])
+        self.assertEqual(link(23, 'Distortion')['Expression'], 1123)
+        for i, a, b in [(1123, 1122, 2261), (1122, 1121, 1120), (1121, 439, 2590), (1120, 2262, 438)]:
+            self.assertEqual((link(i, 'A')['Expression'], link(i, 'B')['Expression']), (a, b))
+        self.assertTrue(link(1121, 'B')['MaskA'])
+        self.assertEqual(props(438)['R'] * props(439)['R'], 15)
+        self.assertEqual((props(2261)['Texture'], props(2262)['Texture']), (2786, 2860))
+        self.assertEqual(props(2786)['UnpackMin'], -1)
+        self.assertFalse(props(2786)['SRGB'])
+        self.assertEqual([s for s in wf.SYSTEMS + wf.SNIPER
+                          if any(l[1] == 2786 for l in wf.bursts(wp, s))], [21551, 21558, 21565])
+
     def test_sources(self):
         wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
         env = fx.Package(fx.SOURCE/'FX/Env_FX/Env_FX_01.upk')
@@ -58,7 +77,7 @@ class WeaponFXTest(unittest.TestCase):
             refs = {pkg.properties(i)[0].get('Texture') for i, e in pkg.exports.items()
                     if 'MaterialExpression' in e.kind and pkg.path(i).startswith(prefix)}
             self.assertIn(sheet, refs)
-        self.assertEqual([len(list(wf.bursts(wp, s))) for s in wf.SYSTEMS], [5, 4, 2, 3, 1, 1, 1, 1])
+        self.assertEqual([len(list(wf.bursts(wp, s))) for s in wf.SYSTEMS], [5, 5, 2, 4, 1, 1, 1, 1])
 
     @unittest.skipUnless(scripts.DEFAULT_PACKAGE.with_name('UDKBase.u').is_file(), 'Extract UDKBase')
     def test_explosion_channels(self):
@@ -103,7 +122,7 @@ class WeaponFXTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             out = Path(d)
             wf.build(out=out)
-            self.assertEqual(len(list(out.glob('*.rgba'))), 28)
+            self.assertEqual(len(list(out.glob('*.rgba'))), 29)
             mark = np.fromfile(out/'g400-scorch.rgba', 'u1', offset=8).reshape(512, 512, 4)
             self.assertFalse(mark[0, 0, :3].any())
             np.testing.assert_array_equal(mark[256, 256, :3], [188, 187, 188])

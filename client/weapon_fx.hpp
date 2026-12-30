@@ -51,7 +51,9 @@ class WeaponFX {
                         {10.502032f, 1.055205f, 5.999999f},
                         {10.043382f, -6.508479f, 12.749999f}};
     Program program;
-    GLint tint, alpha, kind, frameBlend;
+    GLint tint, alpha, kind, frameBlend, sceneRect, sceneSize;
+    GLuint sceneCopy = 0;
+    int copyWidth = 0, copyHeight = 0;
     void readLayers(std::istream &in, std::vector<Layer> &layers, bool blast) {
         for (Layer &p : layers) {
             if (blast && (!(in >> p.delay) || !(p.delay >= 0 && p.delay < 3)))
@@ -127,13 +129,24 @@ class WeaponFX {
         }
         program.link(R"glsl(
 #version 120
-uniform sampler2D image;
+uniform sampler2D image, scene, smokeMask;
+uniform vec3 sceneRect, sceneSize;
 uniform vec3 tint;
 uniform float alpha;
 uniform int kind;
 uniform vec3 frameBlend;
 void main() {
     vec4 sampleColor = texture2D(image, gl_TexCoord[0].xy);
+    if (kind == 4) {
+        // Env_FX_01.Distortion.M_Normal_01 uses signed XY, smoke RGB and vertex alpha.
+        vec2 mask = pow(texture2D(smokeMask, gl_TexCoord[0].xy).rg, vec2(2.2));
+        vec2 offset = (sampleColor.rg * 2.0 - 1.0) * mask * (15.0 * alpha);
+        offset.y = -offset.y;
+        vec2 pixel = clamp(gl_FragCoord.xy - sceneRect.xy + offset, vec2(.5), sceneSize.xy - .5);
+        vec2 uv = pixel * vec2(sceneRect.z, sceneSize.z);
+        gl_FragColor = vec4(texture2D(scene, uv).rgb, 1.0);
+        return;
+    }
     if (frameBlend.z > 0.0)
         sampleColor = mix(sampleColor, texture2D(image, gl_TexCoord[0].xy + frameBlend.xy), frameBlend.z);
     vec3 color = pow(max(tint, vec3(0)), vec3(1.0 / 2.2));
@@ -160,6 +173,10 @@ void main() {
         auto loc = [&](const char *key) { return program.GetUniformLocation(program.program, key); };
         program.UseProgram(program.program);
         program.Uniform1i(loc("image"), 0);
+        program.Uniform1i(loc("scene"), 1);
+        program.Uniform1i(loc("smokeMask"), 2);
+        sceneRect = loc("sceneRect");
+        sceneSize = loc("sceneSize");
         frameBlend = loc("frameBlend");
         tint = loc("tint");
         alpha = loc("alpha");
@@ -180,12 +197,62 @@ void main() {
         return history;
     }
 
+    bool copyBackground(Vec center, float radius) {
+        GLint viewport[4];
+        GLfloat projection[16];
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        glGetFloatv(GL_PROJECTION_MATRIX, projection);
+        float w = center.z * projection[11] + projection[15];
+        if (w <= 0 || !sheets.count(2860))
+            return false;
+        int origin[2], extent[2];
+        for (int i = 0; i < 2; ++i) {
+            float scale = .5f * viewport[i + 2] / w;
+            float axis = projection[i * 5];
+            float pixel = .5f * viewport[i + 2] + scale * (axis * (i ? center.y : center.x) +
+                          projection[8 + i] * center.z + projection[12 + i]);
+            float pad = std::abs(scale * axis) * radius + 32;
+            float limit = float(viewport[i + 2]);
+            int lo = int(std::clamp(pixel - pad, 0.f, limit));
+            int hi = int(std::ceil(std::clamp(pixel + pad, 0.f, limit)));
+            if (hi <= lo)
+                return false;
+            origin[i] = viewport[i] + lo;
+            extent[i] = hi - lo;
+        }
+        program.ActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, sheets.at(2860).tex);
+        program.ActiveTexture(GL_TEXTURE1);
+        if (!sceneCopy)
+            glGenTextures(1, &sceneCopy);
+        glBindTexture(GL_TEXTURE_2D, sceneCopy);
+        if (copyWidth < extent[0] || copyHeight < extent[1]) {
+            copyWidth = std::max(copyWidth, ((extent[0] + 127) / 128) * 128);
+            copyHeight = std::max(copyHeight, ((extent[1] + 127) / 128) * 128);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, copyWidth, copyHeight, 0, GL_RGBA, GL_FLOAT, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, origin[0], origin[1], extent[0], extent[1]);
+        program.Uniform3f(sceneRect, origin[0], origin[1], 1.f / copyWidth);
+        program.Uniform3f(sceneSize, extent[0], extent[1], 1.f / copyHeight);
+        program.ActiveTexture(GL_TEXTURE0);
+        return true;
+    }
+
     void billboard(const Layer &layer, Vec center, float age, float scale, int mode) {
         if (center.z >= 0)
             return;
         auto k = layer.at(age);
         if (k[5] <= 0)
             return;
+        if (layer.sheet == 2786) {
+            if (prefs.effect >= 2 || !copyBackground(center, .5f * scale * std::hypot(k[0], k[1])))
+                return;
+            mode = 4;
+        }
         const auto &image = sheets.at(layer.sheet);
         glBindTexture(GL_TEXTURE_2D, image.tex);
         program.Uniform3f(tint, k[2], k[3], k[4]);
@@ -318,6 +385,7 @@ void main() {
             history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47, p.m16, p.trg});
         }
     }
+    ~WeaponFX() { glDeleteTextures(1, &sceneCopy); }
     WeaponFX() {
         std::ifstream input("assets/weapon-fx/bursts.txt");
         if (input)

@@ -550,6 +550,58 @@ int main() {
             auto afterBolt = sniperFrame(.58f, false, false);
             assert(sniperFrame(.58f, false, true) != afterBolt);
             saveScreen("case-trg");
+
+            // At 200 ms the sniper flash has expired. Only the distortion
+            // and smoke remain. Test refraction against a striped backdrop.
+            auto heat = [&](int detail, bool flash) {
+                prefs.effect = detail;
+                prefs.flash = flash;
+                prefs.shell = 0;
+                fx.forget(shooter.id);
+                glPushAttrib(GL_ALL_ATTRIB_BITS);
+                glDisable(GL_DEPTH_TEST);
+                glDisable(GL_CULL_FACE);
+                glEnable(GL_SCISSOR_TEST);
+                for (int i = 0; i < 960; i += 4) {
+                    float v = (i / 4) % 2;
+                    glScissor(i, 0, 4, 540);
+                    glClearColor(v, v, v, 1);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                }
+                glDisable(GL_SCISSOR_TEST);
+                glMatrixMode(GL_PROJECTION);
+                glPushMatrix();
+                glLoadIdentity();
+                glOrtho(-160, 160, -90, 90, 1, 500);
+                glMatrixMode(GL_MODELVIEW);
+                glPushMatrix();
+                glLoadIdentity();
+                glTranslatef(-117, 0, -200);
+                fx.draw(shooter, 3.2f, .2f, false);
+                glPopMatrix();
+                glMatrixMode(GL_PROJECTION);
+                glPopMatrix();
+                glMatrixMode(GL_MODELVIEW);
+                glPopAttrib();
+                glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, fresh.data());
+                return fresh;
+            };
+            int detail = prefs.effect;
+            auto plain = heat(0, false);
+            assert(heat(2, true) == plain);
+            auto warped = heat(0, true);
+            // Refraction moves white into adjacent black edge pixels. Smoke
+            // alone also lightens stripe interiors, so count only sharp edges.
+            int displaced = 0;
+            for (int y = 0; y < 540; ++y)
+                for (int x = 0; x < 960; x += 8) {
+                    int i = 3 * (y * 960 + x);
+                    displaced += warped[i] > 150 && warped[i + 3] < 80;
+                    displaced += warped[i + 9] > 150 && warped[i + 6] < 80;
+                }
+            assert(displaced > 10);
+            saveScreen("trg-distortion");
+            prefs.effect = detail;
         }
         for (int slot : {M4A1, USP45}) {
             Pawn shooter = camera;

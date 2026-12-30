@@ -14,7 +14,7 @@ else:
 # First-person and remote flashes followed by first-person and remote casings.
 SYSTEMS = (21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569)
 SNIPER = (21564, 21565, 21572, 21573)
-TEXTURES = {-272: 2840, -273: 2841, -262: 2823, -277: 2860, -301: 2890,
+TEXTURES = {-258: 2786, -272: 2840, -273: 2841, -262: 2823, -277: 2860, -301: 2890,
             -304: 2899, -305: 2900, 13886: 22547, 13887: 22548}
 VARIANTS = 8
 
@@ -68,8 +68,8 @@ def bursts(pkg, index, explosion=False):
         lod = props(fx._array(props(emitter)['LODLevels'], 'i')[0][0])
         req = props(lod['RequiredModule'])
         material = req.get('Material')
-        if not lod.get('bEnabled', True) or lod.get('TypeDataModule') or material == -258:
-            continue  # mesh and refractive effects require separate renderers
+        if not lod.get('bEnabled', True) or lod.get('TypeDataModule') or (explosion and material == -258):
+            continue  # mesh effects and explosion distortion need separate handling
         sheet = (BLAST_TEXTURES if explosion else TEXTURES)[material]
         spawn = lod['SpawnModule']
         if explosion:
@@ -177,6 +177,7 @@ def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
     fx.save(out, 'g400-scorch', decal.point(lambda x: max(0, 240 - x)))
     explosion(wp, env, out)
     rng = np.random.default_rng(870109)
+    distortion_rng = np.random.default_rng(2786)
     with (out/'bursts.txt').open('w', encoding='ascii', newline='\n') as table:
         print('WF01', VARIANTS, file=table)
         for socket in sockets(content):
@@ -186,7 +187,10 @@ def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
             if not layers:
                 raise ValueError('Missing sprite layers for ' + str(system))
             for variant in range(VARIANTS):
-                rows = [row for layer in layers for row in sample(layer, rng)]
+                rows = [row for layer in layers if layer[1] != 2786 for row in sample(layer, rng)]
+                # Refract the background before drawing the translucent flash.
+                rows[:0] = [row for layer in layers if layer[1] == 2786
+                            for row in sample(layer, distortion_rng)]
                 print(system, variant, len(rows), file=table)
                 for row in rows:
                     print(row, file=table)
