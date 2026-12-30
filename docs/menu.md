@@ -65,3 +65,9 @@ teammateRotation = -yaw - 16634 * unit
 ```
 
 Projection checks covered all 186 non-clan `SA2TeamPlayerStart` exports across those twelve maps. Every spawn landed inside the respective minimap. The yaw bias rounds to one Unreal angle unit, including the −0.005° Monkey Garden adjustment.
+
+### Returning from an idle battle
+
+The original SA2PlayerInput resets NoInputTime on aim input or pressed keys. SA2PlayerController.PlayerWalking preserves the counter while out of that state and checks it once per second. CheckNoInputTime plays the character's Stay cue after seven seconds, warns after 50 and calls ExitRoom after 60. The client includes the eight-second boundary so a timer that starts in phase with the first input check still plays the prompt. Server snapshots and automatic weapon selection do not count as activity.
+
+The replacement client uses English warning text and the existing room setup screen, keeping the room name and map for rejoining. It releases the match slot through CQ_LeaveRoom. Other players keep playing and the next human inherits captain if needed. This is a client behavior, not a server-enforced timeout. The original room membership after GetOutWhilePlaying and exact Scaleform warning placement remain unverified.

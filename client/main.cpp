@@ -22,6 +22,7 @@ struct Game {
     GrenadeState grenades;
     BlastShake blastShake;
     FireCamera fireCamera;
+    IdleTimer idle;
     LandingCamera landing;
     int landingLevel = 0;
     void choose(int slot) {
@@ -606,6 +607,7 @@ struct Game {
         if (spawn) {
             reticle = {};
             if (newRound) {
+                idle = {};
                 revengeTarget = -1;
                 sound.scene(hud.level.code);
                 if (tick < 120)
@@ -774,6 +776,10 @@ struct Game {
                  clock - killTime < 4 ? kill : "", killWeapon, picked ? pawns.at(picked).name : "",
                  reticle.frame(), killRifle,
                  hand.stage >= 0 ? int(hand.available) : -1);
+        if (idle.remaining && !end && self.hp)
+            hud.text(hud.width / 2, 265, 30,
+                     "INACTIVE   /   RETURNING TO ROOM IN " + std::to_string(idle.remaining) + "s",
+                     hud.yellow, .5f);
         if (!paused && !tab && !end && self.hp && !died)
             hud.killEvent(award, clock - lastKill);
         if (!paused && !tab && !end)
@@ -1039,10 +1045,11 @@ int main(int argc, char **argv) try {
         }
         std::string error;
         const bool automated = demo || seconds > 0;
-        bool quit = false;
-        while (!quit && (quick || automated || lobby.run(error)))
+        bool quit = false, idleReturn = false;
+        while (!quit && (quick || automated || lobby.run(error, idleReturn)))
             try {
                 quick = false;
+                idleReturn = false;
                 error.clear();
                 auto &level = arena(mapId);
                 SDL_SetWindowTitle(win, ("Sudden Attack 2   /   " + level.title).c_str());
@@ -1102,10 +1109,16 @@ int main(int argc, char **argv) try {
                 while (playing) {
                     Uint64 before = SDL_GetPerformanceCounter();
                     g.clock = float(before - start) / SDL_GetPerformanceFrequency();
-                    float delta = std::min(.1f, g.clock - last);
+                    float frameTime = g.clock - last;
+                    float delta = std::min(.1f, frameTime);
+                    bool activity = false;
                     last = g.clock;
                     SDL_Event ev;
                     while (SDL_PollEvent(&ev)) {
+                        if (ev.type == SDL_KEYDOWN || ev.type == SDL_MOUSEBUTTONDOWN ||
+                            ev.type == SDL_MOUSEWHEEL ||
+                            (ev.type == SDL_MOUSEMOTION && (ev.motion.xrel || ev.motion.yrel)))
+                            activity = true;
                         if (ev.type == SDL_QUIT) {
                             playing = false;
                             quit = true;
@@ -1220,6 +1233,21 @@ int main(int argc, char **argv) try {
                                              -1.52f, 1.52f);
                     }
                     float age = g.started < 0 ? 0 : g.clock - g.started;
+                    int keyCount = 0;
+                    const auto *held = SDL_GetKeyboardState(&keyCount);
+                    activity = activity || SDL_GetMouseState(nullptr, nullptr) ||
+                               std::any_of(held, held + keyCount, [](Uint8 key) { return key != 0; });
+                    const bool walking = g.started >= 0 && g.inBattle && !g.end && g.self.hp;
+                    auto idleAction = g.idle.step(frameTime, walking, activity || (demo && age < 2.1f));
+                    if (idleAction == IdleTimer::Speak)
+                        g.sound.call(Sound::voice(g.self) + "Stay");
+                    if (idleAction == IdleTimer::Leave) {
+                        popup.finish(lobby);
+                        idleReturn = true;
+                        error = "Returned to room due to inactivity";
+                        std::cout << error << std::endl;
+                        break;
+                    }
                     if (g.started >= 0 && g.inBattle)
                         accum += delta;
                     while (accum >= dt) {

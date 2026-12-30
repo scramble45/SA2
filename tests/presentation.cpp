@@ -3,6 +3,26 @@
 #include <cassert>
 using namespace sa;
 int main() {
+    for (int fps : {30, 60, 144, 360}) {
+        IdleTimer timer;
+        int calls = 0;
+        for (int frame = 0; frame < 52 * fps; ++frame) {
+            auto action = timer.step(1. / fps, true, false);
+            calls += action == IdleTimer::Speak;
+            assert(action != IdleTimer::Leave);
+        }
+        assert(calls == 1 && timer.remaining >= 8 && timer.remaining <= 10);
+        timer.step(1, true, true);
+        assert(!timer.remaining && !timer.elapsed);
+        timer.step(6.5, true, false);
+        timer.step(25, false, false);
+        assert(timer.step(1, true, false) == IdleTimer::Speak);
+        timer.step(43, true, false);
+        assert(timer.remaining == 10);
+        timer.step(9, true, false);
+        assert(timer.remaining == 1);
+        assert(timer.step(1, true, false) == IdleTimer::Leave);
+    }
     {
         LandingCamera land{0, -1};
         float peak = 5 * pi / 180;

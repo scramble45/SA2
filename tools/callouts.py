@@ -19,7 +19,7 @@ def sources(content):
                     continue
                 key = re.sub(r'(_\d{2})?_cue$', '', e.name.split(sex+'_')[-1], flags=re.I)
                 if prefix == 'Char' and key not in ('Grenade', 'Smoke', 'Flash', 'Dead',
-                                                    'FallDamage', 'Jump', 'Damage'):
+                                                    'FallDamage', 'Jump', 'Damage', 'Stay'):
                     continue
                 for wave in loadout_audio.cue_waves(bank, bank.stem + '.' + e.name):
                     yield sex[0] + '-' + key, bank, wave

@@ -2,6 +2,41 @@
 #include "shared.hpp"
 
 namespace sa {
+// SA2PlayerInput.NoInputTime is retained outside PlayerWalking. The controller
+// polls once a second while walking, including jumps and falls.
+struct IdleTimer {
+    double elapsed = 0, poll = 0;
+    int remaining = 0;
+    bool prompted = false;
+    enum Result { NoneYet, Speak, Leave };
+    Result step(double seconds, bool walking, bool input) {
+        if (!walking) {
+            poll = 0;
+            remaining = 0;
+            return NoneYet;
+        }
+        elapsed = input ? 0 : elapsed + seconds;
+        if (input) {
+            remaining = 0;
+            prompted = false;
+        }
+        poll += seconds;
+        if (poll < 1)
+            return NoneYet;
+        poll = std::fmod(poll, 1.);
+        double sampled = elapsed - poll;
+        if (sampled > 60)
+            return Leave;
+        if (sampled > 50)
+            remaining = int(61 - sampled);
+        if (!prompted && sampled > 7 && sampled <= 8) {
+            prompted = true;
+            return Speak;
+        }
+        return NoneYet;
+    }
+};
+
 // SA2Pawn.TakeFallingDamage and SA2CameraOffsetMgr.WaveFn_SlowOff.
 struct LandingCamera {
     float began = -1, side = 1;

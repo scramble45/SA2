@@ -1146,8 +1146,8 @@ struct Lobby {
         previewPost.apply(nullptr, page == Settings ? draft.brightness : prefs.brightness);
         click = false;
     }
-    bool run(std::string reason) {
-        switchTo(Home);
+    bool run(std::string reason, bool returnToRoom = false) {
+        switchTo(returnToRoom ? Room : Home);
         error = reason;
         SDL_SetRelativeMouseMode(SDL_FALSE);
         joining = false;
