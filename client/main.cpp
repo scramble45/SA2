@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include "bomb_sites.hpp"
 #include "footsteps.hpp"
 #include "grenades.hpp"
 #include "master.hpp"
@@ -145,6 +146,7 @@ struct Game {
     }
     int captain = 0;
     bool inBattle = false, bomb = false;
+    BombSites sites;
     ObjectiveState objective;
     ObjectivePose pose;
     float fuseTime = 0;
@@ -194,7 +196,7 @@ struct Game {
             stream.output += "CQ_CreateRoom " + room + " " + std::to_string(ui.level.id) + " " +
                              std::to_string(character) + "\n";
         if (bomb) {
-            bombJoin = "CQ_Bomb1 1\n" + stream.output.substr(stream.output.find('\n') + 1);
+            bombJoin = stream.output.substr(stream.output.find('\n') + 1);
             stream.output = "SA2R4 " + name + "\n";
         }
     }
@@ -392,7 +394,10 @@ struct Game {
             if (bomb) {
                 if ((" " + in.str() + " ").find(" B1 ") == std::string::npos)
                     throw std::runtime_error("This server does not offer Bomb Mission");
-                stream.output += bombJoin;
+                bool multi = (" " + in.str() + " ").find(" B2 ") != std::string::npos;
+                if (!multi && hud.level.id != 4)
+                    throw std::runtime_error("This Bomb Mission server only supports 3rd Supply Base");
+                stream.output += (multi ? "CQ_Bomb1 2\n" : "CQ_Bomb1 1\n") + bombJoin;
             }
             std::string capability;
             while (in >> capability)
@@ -429,6 +434,8 @@ struct Game {
                 }
             return true;
         }
+        if (kind == "SN_BombSite")
+            return bomb && sites.readBrush(in);
         if (kind == "SN_BombPose")
             return bomb && pose.read(in);
         if (kind == "SN_DefuseStart" || kind == "SN_DefuseStop") {
@@ -976,7 +983,8 @@ struct Game {
         } else if (o.site != 2)
             title += o.site ? "    B PLANTED" : "    A PLANTED";
         else
-            title += self.team ? "    DEFEND A / B" : "    PLANT AT A / B";
+            title += std::string(self.team ? "    DEFEND A" : "    PLANT AT A") +
+                     (sites.zones[0].empty() || !sites.zones[1].empty() ? " / B" : "");
         hud.rect(cx - 225, 76, 450, 39, hud.dark, .8f);
         hud.text(cx, 81, 25, title, hud.yellow, .5f);
         if (o.result)
@@ -998,8 +1006,16 @@ struct Game {
             hud.text(x, y - 16, 27, name, hud.yellow, .5f);
         };
         if (o.site == 2) {
-            marker({2612, 1127, 145}, "A");
-            marker({-1482, 3215, 206}, "B");
+            if (sites.zones[0].empty()) {
+                if (hud.level.id == 4) { // Legacy B1 server
+                    marker({2612, 1127, 145}, "A");
+                    marker({-1482, 3215, 206}, "B");
+                }
+            } else {
+                marker(sites.marker(BombSites::A), "A");
+                if (!sites.zones[1].empty())
+                    marker(sites.marker(BombSites::B), "B");
+            }
         } else if (!pose.valid || view.plantedModel.empty() || (o.point - eye).len() >= 160)
             marker(o.point + Vec{0, 0, 18}, o.site ? "B" : "A");
         bool canUse = self.team ? o.site != 2 : o.site == 2;
@@ -1011,8 +1027,10 @@ struct Game {
             hud.rect(cx - 175, 780, 350 * std::min(1.f, o.progress / (self.team ? 405.f : 420.f)),
                      6, hud.yellow, 1);
         } else if ((self.team && (o.point - eye).len() < 155) ||
-                   (!self.team && ((self.pos - Vec{2612,1127,29}).len() < 340 ||
-                                   (self.pos - Vec{-1482,3215,90}).len() < 330))) {
+                   (!self.team && sites.locate(self) != BombSites::None) ||
+                   (!self.team && sites.zones[0].empty() && hud.level.id == 4 &&
+                    ((self.pos - Vec{2612,1127,29}).len() < 340 ||
+                     (self.pos - Vec{-1482,3215,90}).len() < 330))) {
             std::string key = Controls::name(prefs.input().keys[Use]);
             hud.text(cx, 768, 24, self.team ? "AIM AT C4 AND HOLD " + key :
                      "CROUCH, AIM AT THE FLOOR AND HOLD " + key, hud.yellow, .5f);
@@ -1242,7 +1260,7 @@ int main(int argc, char **argv) try {
     bool maximum = false, manual = false;
     float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
-    bool bombMode = false;
+    bool bombMode = false, explicitMap = false;
     bool demo = false, quick = false, mp5 = false, ak47 = false, m16 = false, trg = false, magnum = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
@@ -1274,6 +1292,7 @@ int main(int argc, char **argv) try {
             throw std::runtime_error("Missing value: " + opt);
         std::string val = argv[++i];
         if (opt == "--map") {
+            explicitMap = true;
             mapId = 0;
             for (auto &m : arenas)
                 if (val == m.code || val == m.slug() || val == std::to_string(m.id))
@@ -1325,7 +1344,10 @@ int main(int argc, char **argv) try {
         else
             throw std::runtime_error("Unknown option " + opt);
     }
-    if (bombMode) mapId = 4;
+    if (bombMode && !explicitMap)
+        mapId = 4;
+    if (bombMode && !arena(mapId).hasSites())
+        throw std::runtime_error("No Bomb Mission sites on " + arena(mapId).title);
     if (explicitHost && server.ip.empty())
         throw std::runtime_error("Missing server address");
     server.validate();

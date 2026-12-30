@@ -1,9 +1,9 @@
 CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
-SHARED = server/awards.hpp server/catalog.hpp server/shared.hpp server/net.hpp
+SHARED = server/bomb_sites.hpp server/awards.hpp server/catalog.hpp server/shared.hpp server/net.hpp
 CLIENT = client/main.cpp client/footsteps.hpp server/hit_nodes.hpp client/grenades.hpp client/presentation.hpp client/connection.hpp client/master.hpp client/menu.hpp client/match_menu.hpp client/preview.hpp client/pose.hpp client/locomotion.hpp client/particles.hpp client/weapon_fx.hpp client/fractures.hpp client/blast_mesh.hpp client/metal_trails.hpp client/light_volume.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/impact.hpp client/blast_decals.hpp client/bullet_decals.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
-SERVER = server/main.cpp server/bomb_sites.hpp server/bomb_round.hpp server/hit_nodes.hpp client/locomotion.hpp client/pose.hpp client/dynamics.hpp client/ragdoll.hpp server/grenade.hpp server/match.hpp server/lobby.hpp
+SERVER = server/main.cpp server/bomb_round.hpp server/hit_nodes.hpp client/locomotion.hpp client/pose.hpp client/dynamics.hpp client/ragdoll.hpp server/grenade.hpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
 native: build/master.cfg build/sa2-server build/sa2-client

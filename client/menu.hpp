@@ -41,7 +41,7 @@ struct Lobby {
         try {
             lookup.emplace(master);
             lookupStart = refreshed;
-            lookup->output = "SA2R4 " + player + (bomb ? "\nCQ_Bomb1 1" : "") + "\nCQ_ListRooms\n";
+            lookup->output = "SA2R4 " + player + "\n";
         } catch (const std::exception &e) {
             error = e.what();
         }
@@ -55,7 +55,7 @@ struct Lobby {
         labelAt(370, 203, 38, mode(), gold);
         if (button(835, 198, 290, 48, bomb ? "TEAM DEATHMATCH" : "BOMB MISSION")) {
             bomb = !bomb;
-            if (bomb)
+            if (bomb && !arena(mapID).hasSites())
                 mapID = 4;
             rooms.clear();
             browse();
@@ -119,7 +119,7 @@ struct Lobby {
         try {
             lookup.emplace(master);
             lookupStart = SDL_GetTicks();
-            lookup->output = "SA2R4 " + player + (bomb ? "\nCQ_Bomb1 1" : "") + "\nCQ_RoomList " + room + "\n";
+            lookup->output = "SA2R4 " + player + "\n";
         } catch (const std::exception &e) {
             error = e.what();
         }
@@ -133,8 +133,13 @@ struct Lobby {
             int map, n;
             std::string tag;
             in >> tag;
-            if (tag == "W")
+            if (tag == "W") {
+                if (bomb)
+                    lookup->output += (" " + s + " ").find(" B2 ") != std::string::npos ?
+                                      "CQ_Bomb1 2\n" : "CQ_Bomb1 1\n";
+                lookup->output += page == Directory ? "CQ_ListRooms\n" : "CQ_RoomList " + room + "\n";
                 return true;
+            }
             if (page == Directory) {
                 if (tag != "SA_ListRooms" || !(in >> n) || n < -1 || n > 16)
                     return false;
@@ -545,7 +550,7 @@ struct Lobby {
         labelAt(938, 111, 36, mode(), gold);
         if (button(1300, 105, 266, 47, bomb ? "TEAM DEATHMATCH" : "BOMB MISSION")) {
             bomb = !bomb;
-            if (bomb)
+            if (bomb && !arena(mapID).hasSites())
                 mapID = 4;
             return;
         }
@@ -775,14 +780,13 @@ struct Lobby {
         for (auto &m : arenas) {
             int n = m.id - 1, bx = 127 + 335 * (n % 5), by = 171 + (n / 5) * 266;
             bool hot = inside(bx, by, 322, 242);
-            bool installed = m.installed();
+            bool installed = m.installed() && (!bomb || m.hasSites());
             ui.rect(bx - 2, by - 2, 326, 246, hot || mapID == m.id ? gold : 0x374350);
             ui.rect(bx, by, 322, 242, black);
             image("map-" + m.slug()).fit(bx, by, 322, 182, installed ? 1 : .45);
             labelAt(bx + 161, by + 194, 32, m.title, mapID == m.id ? gold : paper, .5);
             if (installed && press(m.code, bx, by, 322, 242)) {
                 mapID = m.id;
-                if (mapID != 4) bomb = false;
                 switchTo(Room);
             }
         }

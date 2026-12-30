@@ -1,5 +1,6 @@
 """Opt-in 3Supply directory and round traffic on the local server."""
 from contextlib import ExitStack
+from pathlib import Path
 import os
 import socket
 import subprocess
@@ -40,6 +41,31 @@ with ExitStack() as stack:
             stream.write(b'CQ_Bomb1 1\n')
         return stream
 
+    multi = connect('Multi', False)
+    legacy = connect('Older')
+    multi.write(b'CQ_Bomb1 2\nCQ_CreateRoom Invalid 1 -1\n')
+    assert expect(multi, 'SA_CreateRoom')[2] == '-1'
+    for map_id, code in [(3, 'Duo'), (4, '3Supply'), (5, 'ASupply'), (8, 'Mansion'),
+                         (10, 'RadarSite'), (11, 'Salvatore'), (13, 'Waterfall')]:
+        multi.write(f'CQ_CreateRoom Map{map_id} {map_id} -1\n'.encode())
+        created = expect(multi, 'SA_CreateRoom')
+        assert created[2:] == ['0', str(map_id)]
+        number = created[1]
+        multi.write(f'CQ_JoinRoom {number}\n'.encode())
+        assert expect(multi, 'SA_JoinRoom')[2] == '0'
+        rows = Path(f'build/objectives/{code}.txt').read_text().splitlines()
+        expected = sorted([float(x) for x in row.split()] for row in rows)
+        actual = sorted([float(x) for x in expect(multi, 'SN_BombSite')[1:]] for _ in rows)
+        assert len(rows) and all(abs(x-y) < .001 for a, b in zip(actual, expected)
+                                 for x, y in zip(a, b, strict=True))
+        legacy.write(b'CQ_ListRooms\n')
+        assert expect(legacy, 'SA_ListRooms')[1] == ('1' if map_id == 4 else '0')
+        if map_id != 4:
+            legacy.write(f'CQ_JoinRoom {number} -1\n'.encode())
+            assert expect(legacy, 'SA_JoinRoom')[2] == '-1'
+        multi.write(b'CQ_LeaveRoom\n')
+        expect(multi, 'SA_LeaveRoom')
+    print('All seven Bomb Mission maps replicate exact site tables and isolate B1 clients')
     host = connect('Red')
     host.write(b'CQ_CreateRoom Objective 4 -1\n')
     room = expect(host, 'SA_CreateRoom')[1]

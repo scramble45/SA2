@@ -7,6 +7,7 @@ int main() {
     int count = 0, brushes = 0;
     for (auto &map : arenas) {
         BombSites sites("build/objectives/" + map.code + ".txt");
+        assert(map.hasSites() == !sites.zones[0].empty());
         auto root = "build/assets/" + map.directory();
         Navigation nav(root + "navigation.txt");
         World world(root + "warehouse.txt");
@@ -16,6 +17,9 @@ int main() {
         for (auto s : {BombSites::A, BombSites::B}) {
             if (sites.zones[s].empty())
                 continue;
+            auto marker = sites.marker(s);
+            p.pos = marker - Vec{0, 0, p.height() * .5f};
+            assert(sites.locate(p) == s);
             ++count;
             brushes += sites.zones[s].size();
             int inside = 0, supported = 0;

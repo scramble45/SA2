@@ -84,14 +84,21 @@ The previous game data still loads. To see the new player animations, light samp
 
 Under **Options → Graphics → Max FPS**, select **Uncapped** to remove the game's frame limit. A new profile starts at 62 FPS. The 84 and 120 FPS choices are still available. Use `--uncapped` for a single launch or `--max-graphics` for the highest preset with no cap. Graphics drivers and desktop compositors can still limit the display rate.
 
-### Bomb Mission preview (v0.1.56)
+### Bomb Mission preview (v0.1.59)
 
-Choose **Bomb Mission** in the room list or Create Room to switch to 3rd Supply Base. Have a friend join the waiting room in the same mode. Play starts automatically with both teams present. The first team to five rounds wins. To join by name, use `./play.sh --quick --bomb --room Supply` or `play.cmd --quick --bomb --room Supply` on a B1 server.
+Choose **Bomb Mission** in the room list or Create Room and select a map. The default is 3rd Supply Base. Have a friend join the waiting room in the same mode. Play starts automatically with both teams present. The first team to five rounds wins. To join by name, use `./play.sh --quick --bomb --room Supply` or `play.cmd --quick --bomb --room Supply` on a B1 server.
 
-Red can plant at A or B. Crouch, stop moving, aim at the floor and hold **Use** (default **E**) for seven seconds. Blue can aim at the planted marker and hold **Use** to defuse. Stay close and keep the marker in sight. The fuse lasts 40 seconds. After dying, wait for the next round.
+On a B2 server, use the same map on both clients, for example `./play.sh --quick --bomb --map Waterfall --room Falls` or `play.cmd --quick --bomb --map Waterfall --room Falls`.
 
-The preview uses a text HUD and site markers. The original C4 model, character animations, halftime switching and spectator controls are still missing. Rooms start without bots and close to new players once play begins. For now both teams use standard kits.
+| Sites | Map codes for `--map` |
+| --- | --- |
+| A | ASupply, Duo, Salvatore, Waterfall |
+| A and B | 3Supply, Mansion, RadarSite |
+
+Red can plant at a marked site. Crouch, stop moving, aim at the floor and hold **Use** (default **E**) for seven seconds. Blue can aim at the planted C4 and hold **Use** to defuse. Stay close and keep the device in sight. The fuse lasts 40 seconds. After dying, wait for the next round.
+
+The preview uses a text HUD and site markers. First-person C4 handling, character animations, halftime switching and spectator controls are still missing. Rooms start without bots and close to new players once play begins. For now both teams use standard kits.
 
 With v0.1.57, merge the Bomb Audio update into the game folder containing `build` on either platform. Check for `build/assets/audio/bomb.txt` and 39 `call-Bomb-*.wav` files. The updated full Windows archive already contains these. Older game data still loads with the new objective sounds disabled.
 
-For the planted C4 in 3rd Supply Base, include `build/assets/C4/planted.bin` and `build/assets/C4/digits.rgb`. Run `python3 tools/planted_model.py` from the project root with the original packages available to regenerate them. The display uses the original background and digits with reconstructed layout and lighting.
+For the planted C4 on all maps, include `build/assets/C4/planted.bin` and `build/assets/C4/digits.rgb`. Run `python3 tools/planted_model.py` from the project root with the original packages available to regenerate them. The display uses the original background and digits with reconstructed layout and lighting.

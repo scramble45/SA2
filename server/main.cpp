@@ -9,7 +9,10 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
-    bool sendSignals = false, bomb = false;
+    bool sendSignals = false, bomb = false, mapSites = false;
+    bool visible(const Room &room) const {
+        return room.sites.has_value() == bomb && (!bomb || mapSites || room.mapID == 4);
+    }
     bool mp5 = false, sendMP5 = false;
     bool magnum = false, sendMG = false;
     bool trg = false, sendSR = false, sendShotScope = false;
@@ -95,11 +98,20 @@ int main(int argc, char **argv) try {
         if (map.id == 1 || std::ifstream(path + "warehouse.txt").good())
             levels.try_emplace(map.id, path);
     }
-    std::optional<BombSites> supply;
+    std::map<int, BombSites> objectives;
     if (!bombPath.empty()) {
-        supply.emplace(bombPath + "/3Supply.txt");
-        if (!levels.count(4) || supply->zones[0].empty() || supply->zones[1].empty())
-            throw std::runtime_error("Missing 3Supply objective data");
+        for (const auto &map : arenas) {
+            if (!map.hasSites() || !levels.count(map.id))
+                continue;
+            auto path = bombPath + "/" + map.code + ".txt";
+            if (map.id != 4 && !std::ifstream(path))
+                continue; // Older installations have only 3Supply.
+            const auto &zones = objectives.try_emplace(map.id, path).first->second.zones;
+            if (zones[0].empty() || (map.id == 4 && zones[1].empty()))
+                throw std::runtime_error("Missing objective data for " + map.code);
+        }
+        if (objectives.empty())
+            throw std::runtime_error("No playable objective maps");
     }
     bool coverLoaded = std::all_of(levels.begin(), levels.end(), [](const auto &level) {
         return !level.second.world.cover.empty();
@@ -174,7 +186,7 @@ int main(int argc, char **argv) try {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
                     c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1" +
-                                (supply ? " B1" : "") + (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
+                                (!objectives.empty() ? " B1 B2" : "") + (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
                 if (tag == "CQ_KillAwards") {
@@ -254,10 +266,11 @@ int main(int argc, char **argv) try {
                 if (c.room.empty()) {
                     if (tag == "CQ_Bomb1") {
                         int enabled;
-                        if (!supply || !(in >> enabled) || (enabled != 0 && enabled != 1) ||
+                        if (objectives.empty() || !(in >> enabled) || enabled < 0 || enabled > 2 ||
                             in >> extra || !c.requested.empty())
                             return false;
-                        c.bomb = enabled;
+                        c.bomb = enabled != 0;
+                        c.mapSites = enabled == 2;
                         return true;
                     }
                     if (tag == "CQ_Secondary") {
@@ -290,9 +303,9 @@ int main(int argc, char **argv) try {
                         }
                         std::ostringstream list;
                         list << "SA_ListRooms " << std::count_if(rooms.begin(), rooms.end(),
-                            [&](const auto &r) { return r.second.sites.has_value() == c.bomb; });
+                            [&](const auto &r) { return c.visible(r.second); });
                         for (auto &[name, r] : rooms) {
-                            if (r.sites.has_value() != c.bomb)
+                            if (!c.visible(r))
                                 continue;
                             int humans = 0;
                             for (auto &[pid, p] : r.players)
@@ -316,7 +329,7 @@ int main(int argc, char **argv) try {
                             return true;
                         }
                         auto it = rooms.find(code);
-                        if (it == rooms.end() || it->second.sites.has_value() != c.bomb) {
+                        if (it == rooms.end() || !c.visible(it->second)) {
                             c.output += "SA_RoomList 0\n";
                             return true;
                         }
@@ -339,8 +352,8 @@ int main(int argc, char **argv) try {
                         if (rooms.size() >= 16 && !rooms.count(c.requested))
                             return false;
                         auto it = rooms.find(c.requested);
-                        if ((c.bomb && c.mapID != 4) ||
-                            (it != rooms.end() && it->second.sites.has_value() != c.bomb)) {
+                        if ((c.bomb && (!objectives.count(c.mapID) || (!c.mapSites && c.mapID != 4))) ||
+                            (it != rooms.end() && !c.visible(it->second))) {
                             c.output += "SA_CreateRoom 0 -1 0\n";
                             c.requested.clear();
                             return true;
@@ -364,7 +377,7 @@ int main(int argc, char **argv) try {
                             return false;
                         auto found = std::find_if(rooms.begin(), rooms.end(),
                                                   [&](auto &kv) { return kv.second.roomID == number; });
-                        if (lock || found == rooms.end() || found->second.sites.has_value() != c.bomb) {
+                        if (lock || found == rooms.end() || !c.visible(found->second)) {
                             c.output += "SA_JoinRoom 0 -1 0 0\n";
                             return true;
                         }
@@ -382,8 +395,8 @@ int main(int argc, char **argv) try {
                                                c.bomb || level.nav.nodes.empty() ? 0 : fill, number, c.mapID)
                                   .first->second;
                     if (m.players.empty() && c.bomb)
-                        m.enableBomb(*supply);
-                    if (m.sites.has_value() != c.bomb || (c.bomb && m.battle)) {
+                        m.enableBomb(objectives.at(c.mapID));
+                    if (!c.visible(m) || (c.bomb && m.battle)) {
                         c.output += "SA_JoinRoom 0 -1 0 0\n";
                         c.requested.clear();
                         return true;
@@ -394,6 +407,14 @@ int main(int argc, char **argv) try {
                         return false;
                     auto &joined = m.players.at(c.id);
                     joined.magnum = c.magnum;
+                    if (c.mapSites) {
+                        std::ostringstream out;
+                        out << std::setprecision(9);
+                        for (int site : {0, 1})
+                            for (const Box &box : m.sites->zones[site])
+                                out << "SN_BombSite " << site << ' ' << box.lo << ' ' << box.hi << '\n';
+                        c.output += out.str();
+                    }
                     joined.magazines[USP45] = joined.item(USP45).capacity;
                     joined.spares[USP45] = joined.item(USP45).reserve;
                     joined.trg = c.trg;

@@ -7,6 +7,29 @@ struct BombSites {
     enum Site { A, B, None };
     std::array<std::vector<Box>, 2> zones;
 
+    BombSites() = default;
+    bool readBrush(std::istream &row) {
+        int site;
+        Box b;
+        if (!(row >> site >> b.lo >> b.hi) || !(row >> std::ws).eof() ||
+            site < A || site > B || !std::isfinite(b.lo.len() + b.hi.len()) ||
+            b.lo.x >= b.hi.x || b.lo.y >= b.hi.y || b.lo.z >= b.hi.z || zones[site].size() >= 64)
+            return false;
+        zones[site].push_back(b);
+        return true;
+    }
+    // One marker per site, centered on its largest brush rather than a narrow extension.
+    Vec marker(Site site) const {
+        auto area = [](const Box &b) { return (b.hi.x - b.lo.x) * (b.hi.y - b.lo.y); };
+        const auto &boxes = zones.at(site);
+        if (boxes.empty())
+            throw std::logic_error("Missing site");
+        const Box &b = *std::max_element(boxes.begin(), boxes.end(),
+                                         [&](const Box &a, const Box &b) { return area(a) < area(b); });
+        Vec mid = (b.lo + b.hi) * .5f;
+        mid.z = std::min(mid.z, b.lo.z + 128);
+        return mid;
+    }
     explicit BombSites(const std::string &path) {
         std::ifstream in(path);
         if (!in)
@@ -14,12 +37,8 @@ struct BombSites {
         std::string line;
         while (std::getline(in, line)) {
             std::istringstream row(line);
-            int site;
-            Box b;
-            if (!(row >> site >> b.lo >> b.hi) || !(row >> std::ws).eof() ||
-                site < A || site > B || b.lo.x >= b.hi.x || b.lo.y >= b.hi.y || b.lo.z >= b.hi.z)
+            if (!readBrush(row))
                 throw std::runtime_error("Invalid site brush " + path);
-            zones[site].push_back(b);
         }
     }
 
