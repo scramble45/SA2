@@ -2,6 +2,7 @@
 #include "master.hpp"
 #include "match_menu.hpp"
 #include "net.hpp"
+#include "presentation.hpp"
 #include <chrono>
 #include <deque>
 #include <thread>
@@ -43,7 +44,8 @@ struct Game {
 
     Connection stream;
     std::map<int, Pawn> pawns;
-    std::map<int, Vec> shown;
+    std::map<int, RemotePose> shown;
+    PredictedCamera predicted;
     std::deque<Input> pending;
     Pawn self;
     int id = 0, tick = 0, a = 0, b = 0, goal = 0, end = 0, seq = 0;
@@ -422,8 +424,18 @@ struct Game {
         }
         if (!state.count(id))
             return false;
+        for (auto it = shown.begin(); it != shown.end();)
+            it = state.count(it->first) ? std::next(it) : shown.erase(it);
+        for (auto &[pid, p] : state)
+            if (pid != id) {
+                auto old = pawns.find(pid);
+                shown[pid].receive(p, newRound || old == pawns.end() ? nullptr : &old->second,
+                                   clock - updated);
+            }
         bool spawn = newRound || (!self.hp && state[id].hp);
         self = state[id];
+        if (spawn || end || !self.hp)
+            predicted.previous = self.eye();
         if (!beforeEnd && end) {
             sound.clear();
             sound.music(a == b ? "draw" : ((b > a) == bool(self.team) ? "win" : "lose"), false);
@@ -467,7 +479,7 @@ struct Game {
             pending.pop_front();
         if (!end)
             for (auto i : pending)
-                world.move(self, i);
+                predicted.step(world, self, i);
         for (auto it = view.corpses.begin(); it != view.corpses.end();)
             if (!state.count(it->first) || state.at(it->first).hp || state.at(it->first).dead < 5)
                 it = view.corpses.erase(it);
@@ -492,9 +504,9 @@ struct Game {
         if (pending.size() > 120)
             pending.pop_front();
         if (!end)
-            world.move(self, i);
+            predicted.step(world, self, i);
     }
-    void render(float ratio, float delta, bool tab, bool paused) {
+    void render(float ratio, float delta, bool tab, bool paused, float fraction) {
         if (started < 0) {
             hud.loadingScreen(ratio);
             return;
@@ -503,7 +515,7 @@ struct Game {
         self.yaw = yaw;
         self.pitch = pitch;
         float age = clock - shot;
-        Pawn camera = self;
+        Pawn camera = predicted.sample(self, fraction);
         if (!self.hp) {
             auto dir = look(self.yaw, -.43f);
             auto target = self.pos + Vec{0, 0, 40};
@@ -518,17 +530,14 @@ struct Game {
             if (!p.hp && p.dead >= 5) {
                 view.fallen(p, world, delta, clock);
             } else if (pid != id && p.hp) {
-                auto &xyz = shown[pid];
-                auto diff = p.pos - xyz;
-                xyz = diff.len() > 90 ? p.pos : xyz + diff * std::min(1.f, delta * 21);
-                Pawn f = p;
-                f.pos = xyz;
-                view.shadow(world, xyz, 40);
+                Pawn f = shown.at(pid).sample(p, clock - updated);
+                view.shadow(world, f.pos, 40);
                 view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100, &world);
             }
         view.blood.scene(view.level.receiver, camera, clock);
         post.apply(&view.env);
         Pawn gunner = self;
+        gunner.pos = camera.pos;
         gunner.reload = std::max(0.f, self.reload - (clock - updated));
         gunner.draw = std::max(0.f, self.draw - (clock - updated));
         view.weapon(gunner, ratio, clock, age);
@@ -539,7 +548,7 @@ struct Game {
         for (auto &[n, p] : pawns) {
             if (n == id || !p.hp || !self.hp)
                 continue;
-            Vec eye = self.eye();
+            Vec eye = camera.eye();
             if (p.team != self.team) {
                 if (!prefs.autoColor || enemy)
                     continue;
@@ -548,7 +557,8 @@ struct Game {
                 if (dist < 7600 && world.trace(eye, forward, dist) >= dist)
                     enemy = true;
             } else if (prefs.labels && !paused && !tab && !end) {
-                Vec d = p.pos + Vec{0, 0, p.height() + 12} - eye;
+                Vec pos = shown.at(n).sample(p, clock - updated).pos;
+                Vec d = pos + Vec{0, 0, p.height() + 12} - eye;
                 float z = d.dot(forward);
                 if (z <= 5 || world.trace(eye, d.unit(), d.len()) < d.len() - 2)
                     continue;
@@ -1015,7 +1025,8 @@ int main(int argc, char **argv) try {
                                                                         : g.stream.error);
                     SDL_GL_GetDrawableSize(win, &width, &height);
                     canvas.begin(win);
-                    g.render(canvas.aspect(), delta, !paused && !g.typing && ctrl.down(Score), paused);
+                    g.render(canvas.aspect(), delta, !paused && !g.typing && ctrl.down(Score), paused,
+                             accum / dt);
                     if (!paused || popup.panel != MatchMenu::Options)
                         g.post.apply(nullptr, prefs.brightness);
                     canvas.finish();

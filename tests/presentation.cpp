@@ -1,0 +1,58 @@
+#include "presentation.hpp"
+#include <cassert>
+using namespace sa;
+int main() {
+    World world("build/assets/warehouse.txt");
+    world.boxes = {{{-500, -500, -100}, {500, 500, 0}}};
+    Pawn p;
+    p.vel.x = groundSpeed;
+    PredictedCamera camera;
+    Vec start = p.eye();
+    camera.step(world, p, {1, Forward, 0, 0});
+    p.yaw = .3f;
+    for (int rate : {62, 84, 120, 144, 240, 1000}) {
+        for (int frame = 0; frame <= rate; ++frame) {
+            float fraction = float(frame) / rate;
+            auto eye = camera.sample(p, fraction);
+            assert(std::abs(eye.eye().x - dt * groundSpeed * fraction) < .0001f);
+            assert(eye.yaw == .3f && eye.eye().z == start.z);
+        }
+    }
+    assert(std::abs(p.pos.x - groundSpeed * dt) < .0001f);
+    camera.step(world, p, {2, Duck, 0, 0});
+    assert(p.duck && camera.sample(p, 0).eye().z == start.z);
+    assert(camera.sample(p, .5f).eye().z == start.z - 10);
+    assert(camera.sample(p, 1).eye().z == start.z - 20);
+    p.pos = {400, 0, 0};
+    assert(camera.sample(p, .1f).pos.x == 400);
+    RemotePose pose;
+    p.yaw = pi - .03f;
+    pose.receive(p, nullptr, 0);
+    Pawn next = p;
+    next.yaw = -pi + .03f;
+    next.pitch = .7f;
+    next.pos.x += 15;
+    next.reload = 1;
+    pose.receive(next, &p, .05f);
+    for (int i = 0; i <= 500; ++i) {
+        float elapsed = i * .0001f;
+        auto frame = pose.sample(next, elapsed);
+        assert(frame.pos.x >= p.pos.x && frame.pos.x <= next.pos.x);
+        assert(std::abs(std::abs(frame.yaw) - pi) <= .0301f);
+        assert(frame.pitch <= .7f && frame.pitch >= 0);
+        assert(frame.reload == 1 - elapsed);
+    }
+    auto at = pose.sample(next, .05f);
+    auto third = next;
+    third.pos.x += 16;
+    pose.receive(third, &next, .05f);
+    assert((pose.sample(third, 0).pos - at.pos).len() < .0001f);
+    assert(pose.sample(third, 2).reload == 0);
+    third.pos.z = 200;
+    pose.receive(third, &next, .05f);
+    assert(pose.sample(third, 0).pos.z == 200);
+    next.hp = 0;
+    pose.receive(p, &next, .05f);
+    assert(pose.sample(p, 0).pos.x == 400);
+    std::cout << "Camera, stance, aim wrap, equipment timers and spawn transitions passed\n";
+}

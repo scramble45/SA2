@@ -49,3 +49,7 @@ done
 ```
 
 The movement test checks jump height, stance changes, wall sliding, step clearance, landing damage, armor, spawn protection, bot deaths, attacker credit, ladder and water exclusions, respawn, and replay from serialized snapshots. The route checks passed all 128 Warehouse and 1,530 additional-map traversals, with a maximum of 2,046 ticks on the additional maps. The ladder test passed all nine paths.
+
+## Uncapped rendering
+
+The camera interpolates between the last two local prediction ticks. Mouse look uses the current frame. Each authoritative correction replays pending movement using the same camera history. A respawn or a position change exceeding 90 units resets interpolation. For another player, the client evaluates position, pitch and shortest-path yaw as a function of elapsed time since the server snapshot, then advances the equip and reload timers. This keeps the path independent of the number of render frames. There is up to one tick of local camera delay. No interpolated positions are used to calculate server hits.
