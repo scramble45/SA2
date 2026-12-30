@@ -1,5 +1,5 @@
 // Render a black plane at known depths to isolate the actual GLSL scattering result.
-#include "render.hpp"
+#include "particles.hpp"
 #include <cassert>
 using namespace sa;
 
@@ -22,7 +22,52 @@ static void plane(Post &post, Environment &env, float eye, float distance, doubl
     env.atmosphere(eye);
     post.apply(&env);
 }
-int main() {
+static void testFireLights() {
+    FireLights lights;
+    FireLights::Light light{};
+    light.center = {0, 0, -70};
+    light.radius = 60;
+    light.falloff = 2;
+    light.color = {1, .25f, .03f};
+    light.curve = {1, 0};
+    for (Vec p : {Vec{-100, -100, -100}, Vec{100, -100, -100}, Vec{0, 100, -100}})
+        light.triangles.push_back({p, {0, 0, 1}, {}});
+    lights.lights.push_back(light);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    GLfloat m[16];
+    glGetFloatv(GL_MODELVIEW_MATRIX, m);
+    glClearDepth(1);
+    glEnable(GL_DEPTH_TEST);
+    for (int i = 0; i < 3; ++i) {
+        prefs.preset(i == 2 ? 2 : 0);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glColor3f(.4f, .4f, .4f);
+        glBegin(GL_TRIANGLES);
+        for (const auto &v : light.triangles)
+            glVertex3f(v.position.x, v.position.y, v.position.z);
+        // Nearer geometry occludes the selected receiver at the center.
+        glVertex3f(-10, -10, -80);
+        glVertex3f(10, -10, -80);
+        glVertex3f(0, 10, -80);
+        glEnd();
+        Vec center = sample(), point = sample(39), edge = sample(6);
+        lights.draw(i == 1 ? 1.f / 60 : 0, m);
+        assert((sample() - center).len() == 0 && (sample(6) - edge).len() == 0);
+        auto change = sample(39) - point;
+        if (i == 0)
+            assert(change.x > change.y && change.y > change.z && change.z >= 0);
+        else
+            assert(change.len() == 0);
+    }
+    std::istringstream old("");
+    lights.load(old, "assets/");
+    assert(lights.lights.empty());
+    std::istringstream mismatch("FL01 1 1619 0 0 0 250 2 1 .2 .1 0 0 1 1 1 4 3 0");
+    lights.load(mismatch, "assets/maps/Mansion/");
+    assert(lights.lights.empty());
+}
+int main(int, char **) {
     assert(SDL_Init(SDL_INIT_VIDEO) == 0);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     auto window = SDL_CreateWindow("Lighting", 0, 0, 65, 65, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
@@ -69,9 +114,11 @@ int main() {
         mist.sun = {0, -1, 0};
         plane(post, mist, mist.height, 10000);
         assert(sample().z > sample().x);
+        testFireLights();
     }
     SDL_GL_DeleteContext(context);
     SDL_DestroyWindow(window);
     SDL_Quit();
-    std::cout << "Height fog and depth reconstruction passed\n";
+    std::cout << "Height fog, depth reconstruction and local fire lighting passed\n";
+    return 0;
 }

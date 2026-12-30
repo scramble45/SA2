@@ -1,7 +1,146 @@
 #pragma once
 #include "sprite.hpp"
+#include <cstdint>
 
 namespace sa {
+// Reuse the exact WH02 triangle positions and the existing opaque depth buffer.
+// A stale or missing section is skipped instead of lighting a different mesh.
+struct FireLights {
+    struct Vertex {
+        Vec position, normal;
+        float uv[4];
+    };
+    static_assert(sizeof(Vertex) == 40);
+    struct Light {
+        Vec center, color;
+        float radius, falloff, range;
+        int detail;
+        std::vector<float> curve;
+        std::vector<Vertex> triangles;
+        float sample(float seconds) const {
+            float t = std::fmod(std::max(0.f, seconds) * 60, float(curve.size()));
+            size_t i = size_t(t);
+            return curve[i] + (curve[(i + 1) % curve.size()] - curve[i]) * (t - i);
+        }
+    };
+    std::vector<Light> lights;
+    Program shader;
+    using ClientTexture = void(APIENTRY *)(GLenum);
+    ClientTexture client = glProc<ClientTexture>("glClientActiveTexture");
+    static uint32_t checksum(const std::vector<Vertex> &data) {
+        // Adler-32 over the original packed section, including normals and UVs.
+        uint32_t a = 1, b = 0;
+        auto bytes = reinterpret_cast<const unsigned char *>(data.data());
+        for (size_t i = 0; i < data.size() * sizeof(Vertex); ++i) {
+            a = (a + bytes[i]) % 65521;
+            b = (b + a) % 65521;
+        }
+        return (b << 16) | a;
+    }
+    void load(std::istream &in, const std::string &path) {
+        lights.clear();
+        std::string magic;
+        size_t count;
+        if (!(in >> magic >> count) || magic != "FL01" || count > 64)
+            return;
+        std::ifstream geometry(path + "warehouse.bin", std::ios::binary | std::ios::ate);
+        std::streamoff length = geometry.tellg();
+        char id[4];
+        if (!geometry.seekg(0).read(id, sizeof id) || std::string(id, 4) != "WH02")
+            return;
+        std::vector<Vertex> buffer;
+        for (size_t i = 0; i < count; ++i) {
+            Light l;
+            size_t sections, keys;
+            int actor;
+            if (!(in >> actor >> l.center >> l.radius >> l.falloff >> l.color >> l.detail >> l.range >>
+                  sections >> keys) ||
+                !keys || keys > 3600 || sections > 4096 || !(l.radius > 0 && l.falloff > 0))
+                throw std::runtime_error("Invalid fire light");
+            l.curve.resize(keys);
+            for (float &x : l.curve)
+                if (!(in >> x) || !(x >= 0 && x <= 1))
+                    throw std::runtime_error("Invalid fire light function");
+            for (size_t j = 0; j < sections; ++j) {
+                std::streamoff offset;
+                size_t n;
+                uint32_t sum;
+                if (!(in >> offset >> n >> sum) || n > 12000000 || n % 3)
+                    throw std::runtime_error("Invalid fire light range");
+                std::streamoff bytes = n * sizeof(Vertex);
+                if (offset < 4 || offset > length - bytes)
+                    continue;
+                buffer.resize(n);
+                if (geometry.seekg(offset).read(reinterpret_cast<char *>(buffer.data()), bytes) &&
+                    checksum(buffer) == sum)
+                    l.triangles.insert(l.triangles.end(), buffer.begin(), buffer.end());
+            }
+            if (!l.triangles.empty())
+                lights.push_back(std::move(l));
+        }
+    }
+    void draw(float seconds, const GLfloat *m) {
+        if (lights.empty() || prefs.lighting >= 2 || prefs.effect >= 2)
+            return;
+        if (!shader.program)
+            shader.link(R"glsl(
+#version 120
+uniform vec3 intensity, center;
+uniform float falloff, invRadius;
+void main() {
+    vec3 toLight = (center - gl_TexCoord[0].xyz) * invRadius;
+    vec3 normal = gl_TexCoord[1].xyz;
+    float d2 = dot(toLight,toLight);
+    if (d2 >= 1.) discard;
+    float facing = max(0., dot(normalize(normal), toLight) * inversesqrt(max(d2, .000001)));
+    float power = facing * pow(1. - d2, falloff);
+    // Scale the already shaded diffuse pixel in the same gamma convention as the atlas.
+    vec3 boost = pow(vec3(1.) + intensity * power, vec3(1. / 2.2)) - vec3(1.);
+    gl_FragColor = vec4(boost, 0.);
+}
+)glsl");
+        glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_EQUAL);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_DST_COLOR, GL_ONE);
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glDisableClientState(GL_NORMAL_ARRAY);
+        // Replay with the same fixed-function vertex transform as the level.
+        // A separate vertex shader can round depth differently, breaking GL_EQUAL.
+        client(GL_TEXTURE1);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        client(GL_TEXTURE0);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        shader.UseProgram(shader.program);
+        auto loc = [&](const char *key) { return shader.GetUniformLocation(shader.program, key); };
+        for (const Light &l : lights) {
+            Vec p = l.center;
+            Vec view = Vec{m[0], m[1], m[2]} * p.x + Vec{m[4], m[5], m[6]} * p.y +
+                       Vec{m[8], m[9], m[10]} * p.z + Vec{m[12], m[13], m[14]};
+            if (view.z >= l.radius || l.detail + prefs.effect > 2 ||
+                (l.range > 0 && view.dot(view) > l.range * l.range))
+                continue;
+            Vec c = l.color * l.sample(seconds);
+            shader.Uniform3f(loc("center"), p.x, p.y, p.z);
+            shader.Uniform3f(loc("intensity"), c.x, c.y, c.z);
+            shader.Uniform1f(loc("invRadius"), 1 / l.radius);
+            shader.Uniform1f(loc("falloff"), l.falloff);
+            glVertexPointer(3, GL_FLOAT, sizeof(Vertex), &l.triangles.front().position);
+            glTexCoordPointer(3, GL_FLOAT, sizeof(Vertex), &l.triangles.front().position);
+            client(GL_TEXTURE1);
+            glTexCoordPointer(3, GL_FLOAT, sizeof(Vertex), &l.triangles.front().normal);
+            client(GL_TEXTURE0);
+            glDrawArrays(GL_TRIANGLES, 0, l.triangles.size());
+        }
+        shader.UseProgram(0);
+        glPopClientAttrib();
+        glPopAttrib();
+    }
+};
+
 // Original Cascade sprites. Geometry and curves come from tools/particles.py.
 class Particles {
     using Key = std::array<float, 11>;
@@ -29,6 +168,7 @@ class Particles {
     std::map<int, std::array<GLuint, 4>> materials;
     std::vector<Particle> sprites;
     std::vector<Quad> visible;
+    FireLights fireLights;
     Program shader;
     using Coord = void(APIENTRY *)(GLenum, GLfloat, GLfloat, GLfloat, GLfloat);
     Coord attrib = nullptr;
@@ -137,6 +277,7 @@ void main() {
 
   public:
     void load(const std::string &path) {
+        fireLights.lights.clear();
         sprites.clear();
         materials.clear();
         images.clear();
@@ -185,6 +326,7 @@ void main() {
         }
         if (count && !shader.program)
             compile();
+        fireLights.load(input, path);
     }
     void draw(float seconds) {
         if (sprites.empty() || prefs.effect == 3)
@@ -192,6 +334,7 @@ void main() {
         GLfloat m[16], proj[16];
         glGetFloatv(GL_MODELVIEW_MATRIX, m);
         glGetFloatv(GL_PROJECTION_MATRIX, proj);
+        fireLights.draw(seconds, m);
         auto rotate = [&](Vec p) {
             return Vec{m[0], m[1], m[2]} * p.x + Vec{m[4], m[5], m[6]} * p.y +
                    Vec{m[8], m[9], m[10]} * p.z;

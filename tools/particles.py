@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Bake continuous SA2 Cascade fire and smoke emitters for the map renderer."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
+import json
 from pathlib import Path
 import re
+from zlib import adler32
 
 import numpy as np
 
@@ -168,7 +170,7 @@ def particles(actor, layer, transform, detail, distance, params, rng):
         yield ' '.join(f'{x:.8g}' for x in row)
 
 
-def placements(directory, templates):
+def placements(directory, templates, flames):
     for path in sorted(directory.glob('*.umap')):
         p = Package(path)
         for i, e in p.exports.items():
@@ -194,11 +196,117 @@ def placements(directory, templates):
             distance = c.get('CachedMaxDrawDistance', 0.)
             for layer in templates[name]:
                 rng = np.random.default_rng([i, layer[0]])
-                yield from particles(i, layer, transform, detail, distance, params, rng)
+                rows = list(particles(i, layer, transform, detail, distance, params, rng))
+                if rows and layer[1] in (38, 39, 40, 109, 110, 126):
+                    flames.append((transform[:, 3], detail, distance))
+                yield from rows
+
+
+def light_functions(env):
+    """One period at 60 Hz. The function materials use only time as input."""
+    curves = {}
+    for suffix, seconds, a, b in (('05', 4, .8, .5), ('06', 14, .7, .4)):
+        # Individual_Material exports 5 and 6. Engine.u ConstantBiasScale
+        # defaults to (input + 1) / 2, then light attenuation is saturated.
+        t = np.arange(seconds * 60) * (2*np.pi / 60)
+        value = np.sin(t / a) + np.sin(t / b) + abs(np.cos(t))
+        name = f'Individual_Material.AS_Architec_BuildingA_LightFunc{suffix}_Mat01'
+        curves[name] = np.clip((1 + value) * .5, 0, 1)
+    # Level_FX_01 export 14329 samples the red channels of two scrolling noises.
+    t = np.arange(30 * 60) * (2*np.pi / 60)
+    total = np.zeros_like(t)
+    for name, period in (('T_Env_01', 30), ('T_Env_02', 15)):
+        pixels = (np.asarray(texture(env, name))[:, :, 0] / 255.)**2.2
+        h, w = pixels.shape
+        u = np.sin(t / period) % 1
+        x, y = u*w - .5, u*h - .5
+        for dx in (0, 1):
+            for dy in (0, 1):
+                i, j = np.floor(x).astype(int)+dx, np.floor(y).astype(int)+dy
+                total += pixels[j % h, i % w] * (1-abs(x-i)) * (1-abs(y-j))
+    curves['Level_FX_01.Light.M_Fire_LightFunc_01'] = np.clip(total, 0, 1)
+    return curves
+
+
+def channels(p, i, props):
+    raw = props.get('LightingChannels')
+    flags = structs(p, i, raw) if raw else {}
+    names = {k for k, v in flags.items() if k.startswith('Unnamed_') and v}
+    return names | ({'Static'} if flags.get('Static', True) else set())
+
+
+def fire_lights(directory, flames, curves):
+    """Only enabled dynamic point lights whose radius includes a live fire."""
+    for path in sorted(directory.glob('*.umap')):
+        p = Package(path)
+        for i, e in p.exports.items():
+            if e.kind not in ('PointLightMovable', 'PointLightToggleable'):
+                continue
+            a = p.properties(i)[0]
+            ci = a['LightComponent']
+            c = p.properties(ci)[0]
+            if (not c.get('Function') or not c.get('bEnabled', True) or a.get('bHidden')
+                    or c.get('bHasLightEverBeenBuiltIntoLightMap') or c.get('UseDirectLightMap')):
+                continue
+            fn = p.properties(c['Function'])[0]
+            name = p.path(fn.get('SourceMaterial', 0))
+            if name not in curves:
+                continue
+            pos, radius = np.asarray(a['Location']), c['Radius']
+            dist, detail, limit = min((np.linalg.norm(point-pos), d, r) for point, d, r in flames)
+            if dist >= radius:
+                continue
+            color = (np.array(c['LightColor'][:3][::-1]) / 255.)**2.2 * c.get('Brightness', 1)
+            yield dict(index=i, center=pos, radius=radius, color=color, detail=detail, limit=limit,
+                       power=c.get('FalloffExponent', 2), curve=curves[name], channels=channels(p, ci, c),
+                       guids=(c['LightmapGuid'], c['LightGuid']), sections=[])
+
+
+def receivers(directory, folder, flames, curves):
+    """Bind each light to just the opaque WH02 sections on the same lighting channel."""
+    report, mesh = folder/'warehouse.json', folder/'warehouse.bin'
+    if not flames or not report.is_file() or not mesh.is_file():
+        return []
+    lights = list(fire_lights(directory, flames, curves))
+    if not lights:
+        return []
+    by_source = defaultdict(list)
+    for actor in json.loads(report.read_text())['actors']:
+        by_source[actor['source']].append(actor)
+    with mesh.open('rb') as stream:
+        if stream.read(4) != b'WH02':
+            raise ValueError('Missing WH02 map geometry')
+        for source, actors in by_source.items():
+            p = Package(directory / (source + '.umap'))
+            for actor in actors:
+                i = actor['component']
+                e = p.exports[i]
+                c, _ = p.properties(i)
+                mask = channels(p, i, c)
+                # Also reject explicit IrrelevantLights and existing baked GUIDs.
+                targets = [light for light in lights if light['channels'] & mask
+                           and not any(p.data.find(g, e.offset, e.offset+e.size) >= 0
+                                       for g in light['guids'])]
+                if not targets:
+                    continue
+                for s in actor['sections']:
+                    if s['layer'] != 1:
+                        continue
+                    stream.seek(s['offset'])
+                    data = stream.read(s['vertices'] * 40)
+                    vertices = np.frombuffer(data, '<f4').reshape(-1, 3, 10)[:, :, :3]
+                    lo, hi = vertices.min(axis=1), vertices.max(axis=1)
+                    for light in targets:
+                        pos = light['center']
+                        distance = np.linalg.norm(np.clip(pos, lo, hi) - pos, axis=1)
+                        if np.any(distance < light['radius']):
+                            light['sections'].append((s['offset'], s['vertices'], adler32(data)))
+    return [light for light in lights if light['sections']]
 
 
 def build(content, out):
     env = Package(next(content.rglob('Env_FX_01.upk')))
+    curves = light_functions(env)
     names = {env.path(i): i for i in MATERIALS}
     textures = set()
     for mat, refs in MATERIALS.items():
@@ -222,7 +330,9 @@ def build(content, out):
             continue
         folder = out if directory.name == 'WareHouse' else out / 'maps' / directory.name
         folder.mkdir(parents=True, exist_ok=True)
-        rows = list(placements(directory, templates))
+        flames = []
+        rows = list(placements(directory, templates, flames))
+        lights = receivers(directory, folder, flames, curves)
         used = Counter(int(row.split(' ', 3)[2]) for row in rows)
         with (folder/'particles.txt').open('w', encoding='ascii', newline='\n') as f:
             print('PS01', len(used), len(rows), file=f)
@@ -231,7 +341,16 @@ def build(content, out):
                 print(mat, *ids, *([0]*(4-len(ids))), file=f)
             for row in rows:
                 print(row, file=f)
-        print(directory.name, len(rows), 'sprites', dict(used))
+            if lights:
+                print('FL01', len(lights), file=f)
+                for light in lights:
+                    values = [light['index'], *light['center'], light['radius'], light['power'],
+                              *light['color'], light['detail'], light['limit'], len(light['sections']),
+                              len(light['curve']), *light['curve']]
+                    print(*(f'{v:.8g}' for v in values), file=f)
+                    for s in light['sections']:
+                        print(*s, file=f)
+        print(directory.name, len(rows), 'sprites,', len(lights), 'dynamic fire lights')
 
 
 if __name__ == '__main__':

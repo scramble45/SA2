@@ -4,6 +4,7 @@ from struct import unpack_from
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from zlib import adler32
 
 import numpy as np
 
@@ -13,6 +14,28 @@ import particles
 
 @unittest.skipUnless((particles.SOURCE / 'Umap').is_dir(), 'Extract the SA2 client first')
 class ParticleData(unittest.TestCase):
+    def test_light_sections(self):
+        directory = particles.SOURCE / 'Umap/Mansion'
+        folder = particles.ROOT / 'build/assets/maps/Mansion'
+        if not (folder/'warehouse.json').is_file():
+            self.skipTest('Export Mansion before checking dynamic light receivers')
+        env = particles.Package(next(particles.SOURCE.rglob('Env_FX_01.upk')))
+        curves = particles.light_functions(env)
+        fx = particles.Package(directory / 'Final_Mansion_FX.umap')
+        pos = fx.properties(114)[0]['Location']
+        lights = particles.receivers(directory, folder, [(pos, 0, 0)], curves)
+        light, = lights
+        self.assertEqual(light['index'], 1619)
+        self.assertEqual(light['channels'], {'Unnamed_3'})
+        self.assertEqual(light['radius'], 250)
+        self.assertEqual(len(light['curve']), 14*60)
+        self.assertAlmostEqual(light['curve'].max(), 1)
+        self.assertAlmostEqual(light['curve'].min(), 0)
+        with (folder/'warehouse.bin').open('rb') as mesh:
+            for offset, vertices, expected in light['sections']:
+                mesh.seek(offset)
+                self.assertEqual(adler32(mesh.read(vertices*40)), expected)
+
     def test_maps(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -31,6 +54,7 @@ class ParticleData(unittest.TestCase):
                 magic, layers, sprites = lines[0].split()
                 self.assertEqual(magic, 'PS01')
                 layers, sprites = int(layers), int(sprites)
+                # Temporary directory contains no matching geometry, hence no light trailer.
                 self.assertEqual(len(lines), layers + sprites + 1)
                 for line in lines[1:1+layers]:
                     mat, *refs = map(int, line.split())

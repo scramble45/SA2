@@ -7,7 +7,7 @@ python3 tools/particles.py
 python3 tests/test_particles.py
 ```
 
-The converter reads `SA-RE` under the extracted client and writes under `build/assets`. Use `--content` and `--out` for other locations. The test rebuilds into a temporary directory and compares the image bytes with the original texture exports.
+The converter reads `SA-RE` under the extracted client and writes under `build/assets`. Use `--content` and `--out` for other locations. Build the [map geometry](map-art.md) first to include dynamic fire lighting. The test rebuilds into a temporary directory and compares the image bytes with the original texture exports.
 
 ## Placements
 
@@ -52,8 +52,26 @@ The converter checks the texture nodes of each supported `Env_FX_01.upk` materia
 
 Each map has a `particles.txt` beside `warehouse.bin`. The first line contains `PS01`, material count and sprite count. The material table pairs each material export with up to four texture exports in sampler order, padding with zeros. Every sprite row begins with 22 numbers. They give the map actor and emitter export, material, grid dimensions, velocity alignment, detail level, draw range, initial position, velocity, acceleration, lifetime, repeat period, time offset, rotation and angular speed. Thirteen equally spaced age samples follow. Each has two sizes, RGB, alpha, SubUV frame and four dynamic material parameters.
 
+## Local fire lighting
+
+The converter associates a fire with an enabled `PointLightMovable` or `PointLightToggleable` only when it falls within that light's radius and the light has a recognized flicker material. The respective defaults at `Engine.u` exports 25996 and 25997 disable `UseDirectLightMap`. The converter skips static lights and those marked as already built into a lightmap. It excludes receivers with either light GUID in the component export, including `IrrelevantLights`, and matches each light's static or numbered lighting channels. A triangle's bounds must intersect the light sphere. This leaves 22 lights across five maps.
+
+| Map | Light count | Source function |
+| --- | ---: | --- |
+| ASupply | 5 | Individual_Material 5 |
+| CrossCounter | 1 | Level_FX_01 14329 |
+| First_5min | 7 | Individual_Material 5 |
+| Mansion | 3 | Individual_Material 6 |
+| Salvatore | 6 | Individual_Material 5 |
+
+For example, `Final_Mansion_ArtEnv` actor 1619 lights the fireplace on `Unnamed_3` with radius 250, RGB 255/139/43 and brightness 2. The nearby lights in Lobby are mostly static. StormVill's Hummer and parking ground explicitly mark light 1333 irrelevant. Neither scene gets additional illumination from this pass.
+
+The function samples cover one period at 60 Hz. `Individual_Material` exports 5 and 6 combine two sines with an absolute cosine and apply the engine's default bias 1 and scale 0.5. Their sine periods are 0.8/0.5 and 0.7/0.4 seconds respectively. The CrossCounter function samples the red channels of `T_Env_01` and `T_Env_02` at sine-driven coordinates with periods 30 and 15 seconds.
+
+An optional `FL01` trailer in `particles.txt` stores the lights, sampled curves and receiver sections. Each section points to the original WH02 vertices by byte offset, vertex count and Adler-32 checksum. The renderer ignores stale ranges. It replays matching opaque triangles with the original vertex transform, read-only depth and an equality test. The fragment shader uses the world-space normal, light direction, radius and falloff exponent to modulate the existing shaded surface before the sprites draw. This estimates diffuse response from the existing scene color. There are no added shadow maps, specular response or general screen brightening. Low or lowest lighting or effects settings skip this pass.
+
 ## Playback and limits
 
 The renderer sorts visible particles back to front, tests scene depth and preserves depth for later actors. High and medium effects show the corresponding detail levels, low shows the basic layers and lowest disables the pass. Maps without a particle table still load. For a visual check, inspect the burning car and asphalt in Lobby, the wrecked helicopter in CrossCounter, the fireplace in Mansion or the barricades in Salvatore.
 
-Placement, texture data and the source distribution keys come from the supplied client. The 4,441 generated sprite records use repeatable random samples staggered at each layer's spawn rate. They repeat over a finite period. The renderer interpolates sampled curves linearly, estimates emitter motion with constant acceleration and approximates material calculations in a low-dynamic-range framebuffer. Material 40 uses the cheaper noise branch. Script activation, bursts, collision, orbit, attached skeletal motion, volumetric smoke, exact HDR blending, scene-depth fading and particle lights remain outside this implementation. The [height fog pass](lighting.md) uses the underlying scene depth.
+Placement, texture data and the source distribution keys come from the supplied client. The 4,441 generated sprite records use repeatable random samples staggered at each layer's spawn rate. They repeat over a finite period. The renderer interpolates sampled curves linearly, estimates emitter motion with constant acceleration and approximates material calculations in a low-dynamic-range framebuffer. Material 40 uses the cheaper noise branch. Script activation, bursts, collision, orbit, attached skeletal motion, volumetric smoke, exact HDR blending and scene-depth fading remain outside this implementation. The [height fog pass](lighting.md) uses the underlying scene depth.
