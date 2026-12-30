@@ -149,9 +149,9 @@ static void killAwards() {
 static void stackedShots(World world, const Navigation &nav, HitTables &tables) {
     using A = KillAwards;
     world.boxes.clear();
-    // SA2Weapon.CalcWeaponFire stops at the first valid pawn. Shotgun
-    // CustomFire instead traces each pellet separately, five or six per shell.
-    for (unsigned primary : {0u, 4u, 6u}) { // TRG21, KSG12, M870
+    // Five snipers carry one round through the stack. KSG12 and M870
+    // still trace each pellet separately, five or six per shell.
+    for (unsigned primary : {0u, 2u, 8u, 9u, 10u, 4u, 6u}) {
         Match m(world, nav, 100, 0);
         m.hitTables = &tables;
         assert(m.join(1, "Shooter"));
@@ -161,7 +161,7 @@ static void stackedShots(World world, const Navigation &nav, HitTables &tables) 
         m.spawn(s);
         s.pos = {};
         s.yaw = s.pitch = 0;
-        if (s.trg)
+        if (s.sniper())
             s.desiredZoom = s.zoom = 1;
         for (int id = 2; id <= 4; ++id) {
             assert(m.join(id, "Target" + std::to_string(id)));
@@ -174,12 +174,11 @@ static void stackedShots(World world, const Navigation &nav, HitTables &tables) 
         }
         s.action.keys = Fire;
         m.attack(s);
-        int expected = s.trg ? 1 : 3;
+        int expected = 3;
         assert(s.shots == 1 && s.ammo == s.item().capacity - 1);
         assert(s.hits == expected && s.kills == expected && m.scores[s.team] == expected);
         unsigned flags = A::bit(A::First) | A::bit(A::Head);
-        if (!s.trg)
-            flags |= A::bit(A::Double) | A::bit(A::Multi);
+        flags |= A::bit(A::Double) | A::bit(A::Multi);
         assert(s.killFlags == flags && A::choose(flags) == A::First);
         // Every lethal hit must carry a separate H/K pair in the feed.
         std::istringstream feed(m.events);
@@ -195,8 +194,27 @@ static void stackedShots(World world, const Navigation &nav, HitTables &tables) 
             assert(std::getline(feed, row) && row.rfind("K Shooter " + target.name + " 1 0 ", 0) == 0);
         }
         assert(!std::getline(feed, row));
-        if (s.trg)
-            assert(m.players.at(2).hp == 100 && m.players.at(3).hp == 100);
+        if (!s.sniper())
+            continue;
+        // A wall, teammate or spawn shield between the first and last
+        // contacts blocks the rest, including on rapid follow-up shots.
+        for (int blocker : {0, 1, 2}) {
+            for (int id : {2, 3, 4})
+                m.players.at(id).hp = 100;
+            auto &middle = m.players.at(3);
+            middle.team = blocker == 1 ? s.team : 1 - s.team;
+            middle.shield = blocker == 2 ? 1.f : 0.f;
+            if (!blocker)
+                world.boxes = {{{85, -50, 0}, {90, 50, 200}}};
+            s.zoom = 1;
+            s.spread.firing = 1;
+            assert(s.spread.width(s) == 0);
+            int hits = s.hits;
+            m.fire(s);
+            assert(s.hits == hits + 1 && !m.players.at(4).hp);
+            assert(middle.hp == 100 && m.players.at(2).hp == 100);
+            world.boxes.clear();
+        }
     }
 }
 
@@ -239,6 +257,18 @@ static void crossCounter(HitTables &tables) {
         s.action.keys = Fire;
         m.attack(s);
         assert(s.shots == 1 && s.hits == 1 && t.hp < 100);
+        for (int round = 2; round <= 5; ++round) {
+            t.hp = 100;
+            s.action.keys = 0;
+            while (s.cool > dt) {
+                s.spread.update(s, 0, false);
+                m.attack(s);
+            }
+            assert(s.spread.firing > .5f && s.spread.width(s) == 0);
+            s.action.keys = Fire;
+            m.attack(s);
+            assert(s.shots == round && s.hits == round && t.hp < 100);
+        }
     }
     // Solid metal in the same truck still stops a shot.
     assert(world.shotTrace({800, 100, 320}, {1, 0, 0}, 600) < 500);

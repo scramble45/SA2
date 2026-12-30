@@ -412,10 +412,16 @@ struct Match {
             Vec direction = shotDirection(p);
             if (!i)
                 bulletWhip(p, direction);
-            auto impact = traceShot(p, direction, true);
+            std::vector<Impact> contacts;
+            auto impact = traceShot(p, direction, true, p.sniper() ? &contacts : nullptr);
             if (!impact.target && impact.distance < p.item().reach)
                 worldImpacts.push_back({p.eye() + direction * impact.distance, direction, impact.distance});
-            applyHit(p, direction, impact);
+            if (contacts.empty())
+                applyHit(p, direction, impact);
+            else
+                for (const auto &contact : contacts)
+                    if (!applyHit(p, direction, contact))
+                        break; // A teammate or protected pawn stops the round.
         }
     }
     static void hurt(Fighter &p, int damage) {
@@ -465,7 +471,8 @@ struct Match {
                                          p.holdingG400 ? int(p.grenade.stage) : -1,
                                          p.grenade.ticks * dt);
     }
-    Impact traceShot(const Fighter &p, Vec dir, bool emitCover = false) {
+    Impact traceShot(const Fighter &p, Vec dir, bool emitCover = false,
+                     std::vector<Impact> *contacts = nullptr) {
         Vec o = p.eye();
         Impact best{nullptr, p.item().reach, 0};
         // TraceComponent in SA2Weapon tests the opposite side of the entire
@@ -498,36 +505,65 @@ struct Match {
                     best.distance = std::min(best.distance, span.entry);
             best.distance = world.traceSurfaces(o, dir, best.distance);
         }
+        // Find at most one contact per pawn, bounded by the first solid
+        // surface. For a sniper round collect all contacts before damage
+        // changes any poses, then resolve in distance order, never ID order.
         for (auto &[id, t] : players) {
             if (!t.active || id == p.id || !t.hp)
                 continue;
+            Impact candidate{nullptr, best.distance, 0};
             if (hitTables) {
                 if (!t.pose.ready)
                     sampleHitPose(t);
                 float distance = best.distance;
                 const auto &geometry = hitTables->forPawn(t);
                 if (auto *node = geometry.trace(t.pose, o - t.pos, dir, distance))
-                    best = {&t, distance, node->factor, node->location, false,
-                            int(node - geometry.nodes.data())};
-                continue;
+                    candidate = {&t, distance, node->factor, node->location, false,
+                                 int(node - geometry.nodes.data())};
+            } else {
+                float h = t.height();
+                auto zone = [&](float radius, float bottom, float top, float factor) {
+                    Box b{t.pos + Vec{-radius, -radius, bottom}, t.pos + Vec{radius, radius, top}};
+                    float f = b.ray(o, dir, candidate.distance);
+                    if (f < candidate.distance)
+                        candidate = {&t, f, factor, factor == 1 ? 2 : factor > 1 ? 1 : 4};
+                };
+                zone(13, h - 25, h, 2.1f);
+                zone(22, h * .43f, h - 25, 1);
+                zone(16, 0, h * .43f, .3f);
             }
-            float h = t.height();
-            auto zone = [&](float radius, float bottom, float top, float factor) {
-                Box b{t.pos + Vec{-radius, -radius, bottom}, t.pos + Vec{radius, radius, top}};
-                float f = b.ray(o, dir, best.distance);
-                if (f < best.distance)
-                    best = {&t, f, factor, factor == 1 ? 2 : factor > 1 ? 1 : 4};
-            };
-            zone(13, h - 25, h, 2.1f);
-            zone(22, h * .43f, h - 25, 1);
-            zone(16, 0, h * .43f, .3f);
+            if (candidate.target) {
+                if (contacts)
+                    contacts->push_back(candidate);
+                else
+                    best = candidate;
+            }
         }
+        if (contacts && !contacts->empty()) {
+            std::stable_sort(contacts->begin(), contacts->end(), [](const Impact &a, const Impact &b) {
+                return a.distance < b.distance;
+            });
+            best = contacts->front();
+        }
+        float stop = best.distance;
+        if (contacts)
+            for (const auto &contact : *contacts) {
+                stop = contact.distance;
+                if (contact.target->team == p.team || contact.target->shield > 0)
+                    break;
+            }
         if (!components.empty()) {
             std::vector<float> entries;
             for (auto &[id, span] : components)
-                if (span.entry < best.distance)
+                if (span.entry < stop)
                     entries.push_back(span.entry);
-            best.through = !entries.empty();
+            if (!entries.empty()) {
+                float first = *std::min_element(entries.begin(), entries.end());
+                best.through = first < best.distance;
+                if (contacts)
+                    for (auto &contact : *contacts)
+                        contact.through = first < contact.distance;
+            }
             if (!emitCover)
                 return best;
             std::sort(entries.begin(), entries.end());
@@ -550,8 +586,6 @@ struct Match {
             intermission = 360;
     }
     bool applyHit(Fighter &p, Vec dir, Impact impact) {
-        // SA2Weapon.CalcWeaponFire stops at the first valid pawn. Damage
-        // eligibility is checked later, so a teammate can block a shot.
         if (!p.hp || !impact.target || !impact.target->hp || impact.target->team == p.team ||
             impact.target->shield > 0)
             return false;

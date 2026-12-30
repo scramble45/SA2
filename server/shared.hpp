@@ -277,8 +277,11 @@ struct WeaponSpread {
     // AddSpread uses thousandths of the forward vector. All three weapons have
     // a nonzero nMaxPerturb, which enables the calculation but does not cap it.
     int width(const Pawn &p) const {
-        // A scoped, motionless TRG21 zeros movement spread immediately.
-        float drift = p.sniper() ? (p.zoom && p.ground && p.vel.dot(p.vel) == 0 ? 0.f : p.item().spread.standard) : movement;
+        // The scope has no widening reticle. At rest, each legal scoped
+        // shot goes through its center, even on a self-loading follow-up.
+        if (p.sniper() && p.zoom && p.ground && p.vel.dot(p.vel) == 0)
+            return 0;
+        float drift = p.sniper() ? p.item().spread.standard : movement;
         float value = std::max(drift, firing) * (p.ground ? 1.f : p.pump() ? 1.2f : 1.8f);
         return p.spreadProfile().minimum + int(std::min(value * 40, 200.f));
     }
