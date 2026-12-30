@@ -5,10 +5,10 @@
   "CrossCounter": {"starts_per_team": 8, "floor_z": [256.3, 260.9], "boxes": 1392, "nodes": 5317, "routes": 128, "passed": 128, "max_ticks": 1518},
   "Duo": {"starts_per_team": 3, "floor_z": [784.9, 784.9], "boxes": 5026, "nodes": 3447, "routes": 18, "passed": 18, "max_ticks": 1429},
   "MGarden": {"starts_per_team": 8, "floor_z": [258.1, 258.1], "boxes": 4179, "nodes": 5926, "routes": 128, "passed": 128, "max_ticks": 1192},
-  "Mansion": {"starts_per_team": 8, "floor_z": [-160, 138], "boxes": 1785, "nodes": 12313, "routes": 128, "passed": 128, "max_ticks": 2029},
+  "Mansion": {"starts_per_team": 8, "floor_z": [-160, 138], "boxes": 1938, "nodes": 12330, "routes": 128, "passed": 128, "max_ticks": 2029},
   "NigerDelta": {"starts_per_team": 6, "floor_z": [1280, 1568.4], "boxes": 4642, "nodes": 4327, "routes": 72, "passed": 72, "max_ticks": 1752},
   "RadarSite": {"starts_per_team": 8, "floor_z": [0, 24], "boxes": 971, "nodes": 7669, "routes": 128, "passed": 128, "max_ticks": 1848},
-  "Salvatore": {"starts_per_team": 8, "floor_z": [472, 748], "boxes": 16731, "nodes": 7967, "routes": 128, "passed": 128, "max_ticks": 2308},
+  "Salvatore": {"starts_per_team": 8, "floor_z": [472, 748], "boxes": 16747, "nodes": 8361, "routes": 128, "passed": 128, "max_ticks": 2181},
   "StormVill": {"starts_per_team": 12, "floor_z": [733.2, 739], "boxes": 4038, "nodes": 7478, "routes": 288, "passed": 288, "max_ticks": 1224},
   "Waterfall": {"starts_per_team": 8, "floor_z": [-145, 84.8], "boxes": 1996, "nodes": 5071, "routes": 128, "passed": 128, "max_ticks": 1578}
 }

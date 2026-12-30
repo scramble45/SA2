@@ -110,9 +110,13 @@ def ground_meshes(placements, content):
     groups = ('Architec_GroundA_', 'SalvaStep', 'ChurchIn03_', 'ChurchIn04_SM02')
     for m in placements:
         key = m['mesh'].split('.')[-1]
+        # This placed mesh is the only floor in the entrance and side aisles.
+        # The detailed checkerboard mesh covers just the middle of the nave.
+        if 'LOD' in key and key != 'ST_Architec_BuildingA_LODChurchIn03_SM02':
+            continue
         ground = m['collision'] and any(k in key for k in groups)
         structure = 'Church' in key or 'BridgeA_WoodBr' in key
-        if not (ground or structure) or any(k in key for k in ('Wall', 'Cliiff', 'TireMark', 'LOD')):
+        if not (ground or structure) or any(k in key for k in ('Wall', 'Cliiff', 'TireMark')):
             continue
         transform = np.asarray(level.matrix(m))
         for material, slot, vertices in geometry(*library.lookup(m['mesh'])):
@@ -137,9 +141,41 @@ def ground_meshes(placements, content):
         yield from surface_boxes(cells, 20)
 
 
+def mansion_steps(placements, content, hulls):
+    """Use the marble treads where one-axis slicing loses the diagonal stairs."""
+    from warehouse import Library, geometry
+    library = Library(content)
+    for suffix, brush in (('SM10', 'BlockingVolume_365'), ('SM04', 'BlockingVolume_62')):
+        mesh = next(m for m in placements if m['mesh'].endswith('.MS_Architec_GroundA_LSJGround_'+suffix))
+        transform = np.asarray(level.matrix(mesh))
+        bounds = level._bounds([p for name, hull in hulls if name == brush for p in hull])
+        low, high = np.array(bounds[:3]), np.array(bounds[3:])
+        cells = {}
+        for material, slot, vertices in geometry(*library.lookup(mesh['mesh'])):
+            if slot != 0:  # Slot 1 is the thin molding along each lip.
+                continue
+            tris = (vertices[:, :3] @ transform[:, :3].T + transform[:, 3]).reshape(-1, 3, 3)
+            centers = tris.mean(axis=1)
+            within = ((centers >= low) & (centers <= high)).all(axis=1)
+            if suffix == 'SM04':
+                # The first blue spawn tread intermittently disappears under
+                # the next riser, leaving a 34-unit step instead of two.
+                within &= centers[:, 2] >= high[2]-2
+            for ij, z in sample_triangles(tris[within].tolist(), 12):
+                cells[ij] = max(cells.get(ij, z), z)
+        if not cells:
+            raise ValueError(f'Missing Mansion treads for {brush}')
+        for x, y, _, u, v, z in surface_boxes(cells, 12):
+            yield x, y, bounds[2], u, v, z
+
+
 def collision(directory, data, hulls, report):
     result = set()
     for name, points in hulls:
+        if directory.name == 'Mansion' and name == 'BlockingVolume_365':
+            # The single diagonal ramp becomes a wall under one-axis slicing.
+            # Its individual treads are added below from the placed geometry.
+            continue
         # These skewed ramps rise across both world axes. A single-axis slice
         # overestimates the lower edge by several times the pawn step height.
         if name in ('SV_Architec_FloorA_Blue01_SM07', 'SV_Architec_FloorA_Center02_SM01'):
@@ -163,6 +199,8 @@ def collision(directory, data, hulls, report):
     extra = ()
     if directory.name == 'MGarden':
         extra = terrain(directory)
+    elif directory.name == 'Mansion':
+        extra = mansion_steps(data['meshes'], directory.parents[2], hulls)
     elif directory.name == 'Salvatore':
         extra = ground_meshes(data['meshes'], directory.parents[2])
     result.update(tuple(round(x, 1) for x in b) for b in extra)
