@@ -476,12 +476,20 @@ struct Hands {
     Model arms;
     std::array<std::vector<Vec>, 3> hands;
     size_t count = 0;
-    explicit Hands(const std::string &prefix) : arms(load(prefix + "arms")) {
+    std::string prefix;
+    explicit Hands(const std::string &prefix) : arms(load(prefix + "arms")), prefix(prefix) {
         for (auto &b : arms)
             count += b.vertices.size();
-        frames(hands[0], prefix + "arms", count * 506);
-        frames(hands[1], "USP45/" + prefix + "arms", count * 175);
-        frames(hands[2], "Gurkha/" + prefix + "arms", count * 164);
+    }
+    const std::vector<Vec> &poses(int slot) {
+        // Current rifles share skeletal sleeve bindings. Only legacy M4A1
+        // data and the two sidearms need per-vertex frame streams.
+        static constexpr int samples[] = {506, 175, 164};
+        static constexpr const char *folders[] = {"", "USP45/", "Gurkha/"};
+        auto &data = hands.at(slot);
+        if (data.empty())
+            frames(data, folders[slot] + prefix + "arms", count * samples[slot]);
+        return data;
     }
     ~Hands() { freeModel(arms); }
 };
@@ -535,7 +543,8 @@ struct RiggedWeapon {
     std::map<int, Sleeve> sleeves;
     Model gun;
     int detail = -1;
-    explicit RiggedWeapon(const std::string &folder, int frames, int bones, int vertices)
+    explicit RiggedWeapon(const std::string &folder, int frames, int bones, int vertices,
+                          const std::string &mesh = {})
         : motion(folder + "/motion", frames), jointCount(bones) {
         std::string path = "assets/" + folder + "/";
         std::ifstream hands(path + "hands.frames", std::ios::binary);
@@ -547,7 +556,7 @@ struct RiggedWeapon {
         for (auto id : bone)
             if (id >= bones)
                 throw std::runtime_error("Invalid " + folder + " joint");
-        gun = load(folder + "/weapon");
+        gun = load(mesh.empty() ? folder + "/weapon" : mesh);
         size_t n = 0;
         for (auto &batch : gun)
             n += batch.vertices.size();
@@ -607,14 +616,23 @@ struct RiggedWeapon {
     }
 };
 struct View {
-    std::unique_ptr<RiggedWeapon> ak, m16, grenade;
+    std::unique_ptr<RiggedWeapon> ak, m16, m4, grenade;
+    bool fullAK = std::ifstream("assets/rifles/AK47/motion.txt").good();
+    bool fullM4 = std::ifstream("assets/rifles/M4A1/motion.txt").good();
     bool hasM16 = std::ifstream("assets/M16/weapon.bin").good();
-    RiggedWeapon &rifleRig(bool useM16) {
-        if (useM16) {
+    RiggedWeapon &rifleRig(const Pawn &p) {
+        if (!p.ak47 && !p.m16) {
+            if (!m4)
+                m4 = std::make_unique<RiggedWeapon>("rifles/M4A1", 566, 20, 30786, "rifle");
+            return *m4;
+        }
+        if (p.m16) {
             if (!m16)
                 m16 = std::make_unique<RiggedWeapon>("M16", 559, 5, 29721);
             return *m16;
         }
+        if (!ak && fullAK)
+            ak = std::make_unique<RiggedWeapon>("rifles/AK47", 524, 13, 30669, "AK47/weapon");
         if (!ak)
             ak = std::make_unique<RiggedWeapon>("AK47", 173, 13, 30669);
         return *ak;
@@ -671,7 +689,7 @@ struct View {
         if (it != sleeves.end())
             return it->second;
         const auto &f = families.at(family);
-        if (family >= 2 && !std::ifstream("assets/" + f.prefix() + "arms.frames"))
+        if (family >= 2 && !std::ifstream("assets/" + f.prefix() + "arms.bin"))
             return arms(f.team);
         return sleeves.try_emplace(family, f.prefix()).first->second;
     }
@@ -948,7 +966,7 @@ struct View {
         bool custom = !throwing && animated && p.weapon == M4A1 &&
                       ((p.ak47 && hasAK) || (p.m16 && hasM16));
         Model &attachment = throwing            ? g400().gun
-                            : custom            ? rifleRig(p.m16).gun
+                            : custom            ? rifleRig(p).gun
                             : p.weapon == M4A1  ? gun
                             : p.weapon == USP45 ? pistol
                                                 : knife;
@@ -956,7 +974,7 @@ struct View {
         size_t stride = model.bodyCount;
         if (swap) {
             modelDetail(attachment, throwing ? grenade->detail
-                                    : custom ? rifleRig(p.m16).detail
+                                    : custom ? rifleRig(p).detail
                                              : detail[p.weapon]);
             stride = model.bodyOnlyCount;
             for (const auto &batch : attachment)
@@ -1096,7 +1114,7 @@ struct View {
             return;
         }
         const auto &spec = p.item();
-        if ((p.ak47 || p.m16) && p.weapon == M4A1) {
+        if ((p.ak47 || p.m16 || fullM4) && p.weapon == M4A1) {
             const char *action = p.draw > 0                ? "select"
                                  : p.reload > 0            ? (p.emptyReload ? "reload" : "reload1")
                                  : shotAge < spec.interval ? "fire"
@@ -1107,13 +1125,16 @@ struct View {
                                                     : std::fmod(time, 8.f) / 8.f;
             // FireAutomaticPostFire is interruptible by firing, drawing and reloading.
             float recovery = shotAge - spec.interval;
-            if (p.m16 && !p.draw && !p.reload && recovery >= 0 && recovery < 1.02f) {
+            float duration = p.m16 ? 1.02f : p.ak47 ? 1.319f : 1.524f;
+            auto &rig = rifleRig(p);
+            if (!p.draw && !p.reload && recovery >= 0 && recovery < duration &&
+                rig.motion.clips.count("postfire")) {
                 action = "postfire";
-                phase = recovery / 1.02f;
+                phase = recovery / duration;
             }
             float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
             glTranslatef(0, sway * .35f * std::cos(time * 8), sway * .36f * std::sin(time * 16));
-            rifleRig(p.m16).draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge);
+            rig.draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge);
             if (weaponFX.installed())
                 weaponFX.draw(p, time, shotAge, true);
             return;
@@ -1143,7 +1164,7 @@ struct View {
         bool lit = weaponFX.illuminate(p, shotAge);
         auto &team = arms(p.character);
         modelDetail(team.arms, team.detail);
-        auto &hands = team.hands[p.weapon];
+        const auto &hands = team.poses(p.weapon);
         size_t count = team.count;
         size_t j = 0;
         for (auto &batch : team.arms) {

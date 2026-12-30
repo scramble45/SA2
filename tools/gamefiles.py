@@ -80,6 +80,9 @@ def inventory(root=ROOT):
         add("AK47/" + part)
         add("M16/" + part)
         add("G400/" + part)
+    for rifle in ("AK47", "M4A1"):
+        for part in ("motion.txt", "hands.frames", "joints.frames", "joints.bin"):
+            add(f"rifles/{rifle}/{part}")
     for player in players:
         add(f"AK47/{player}.rig")
         prefix = {"m_blue01": "", "m_red01": "red-"}.get(player, f"characters/{player}/")
@@ -92,7 +95,7 @@ def inventory(root=ROOT):
         if prefix.endswith("/"):
             sprite("health-" + player)
         for suffix in ("soldier.bin", "soldier-materials.bin", "soldier.frames", "soldier-crouch.frames", "soldier-death.frames",
-                       "soldier.rig", "arms.bin", "arms.frames"):
+                       "soldier.rig", "arms.bin"):
             add(prefix + suffix)
         add(f"secondary/{prefix}soldier.frames")
         for weapon in ("M4A1", "USP45"):

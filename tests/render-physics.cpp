@@ -104,8 +104,9 @@ int main() {
         for (int family = 0; family < int(families.size()); ++family) {
             Pawn shooter = camera;
             shooter.weapon = M4A1;
-            for (bool m16 : {false, true}) {
-                shooter.ak47 = !m16;
+            for (std::string rifle : {"ak", "m4", "m16"}) {
+                bool m16 = rifle == "m16";
+                shooter.ak47 = rifle == "ak";
                 shooter.m16 = m16;
                 shooter.character = family;
                 for (int stage = 0; stage < (family == 0 || family == 6 ? 5 : 1); ++stage) {
@@ -118,7 +119,7 @@ int main() {
                     remote.pos = {-1210, 200, 1176.9f};
                     remote.yaw = 2.f;
                     remote.weapon = M4A1;
-                    remote.ak47 = !m16;
+                    remote.ak47 = shooter.ak47;
                     remote.m16 = m16;
                     remote.character = family;
                     for (bool crouch : {false, true}) {
@@ -136,18 +137,20 @@ int main() {
                         assert(std::abs(after.dot(after) - 52 * 52) < .01f);
                     }
                     view.weapon(shooter, referenceAspect, 1, stage == 2 ? .07f : 100);
-                    assert((m16 ? view.m16 : view.ak) && glGetError() == GL_NO_ERROR);
+                    assert(view.rifleRig(shooter).motion.clips.count("postfire"));
+                    assert(view.arms(family).hands[M4A1].empty());
+                    assert(glGetError() == GL_NO_ERROR);
                     if (family == 0 || family == 6)
-                        saveScreen((m16 ? "m16-" : "ak-") + std::to_string(family) + "-" +
+                        saveScreen(rifle + "-" + std::to_string(family) + "-" +
                                    std::to_string(stage));
                 }
+                shooter.draw = shooter.reload = 0;
+                view.scene(camera, referenceAspect, 0);
+                view.weapon(shooter, referenceAspect, 1, .618f);
+                assert(glGetError() == GL_NO_ERROR);
+                if (!family)
+                    saveScreen(rifle + "-recovery");
             }
-            shooter.draw = shooter.reload = 0;
-            view.scene(camera, referenceAspect, 0);
-            view.weapon(shooter, referenceAspect, 1, .618f);
-            assert(glGetError() == GL_NO_ERROR);
-            if (!family)
-                saveScreen("m16-recovery");
             shooter.m16 = false;
             shooter.ak47 = true;
             assert(view.hasG400);
