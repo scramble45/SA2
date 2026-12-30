@@ -36,6 +36,7 @@ struct GrenadeState {
     struct Flight {
         int owner, age;
         Vec pos, vel;
+        bool rocket = false;
         Vec sample(float elapsed) const {
             float t = std::clamp(elapsed, 0.f, .05f);
             return pos + vel * t;
@@ -44,11 +45,14 @@ struct GrenadeState {
     struct Event {
         int tick, kind, owner, victim;
         Vec pos;
+        int damage = 0;
+        bool rocket = false;
         bool read(std::istream &in) {
             std::string extra;
             return (in >> tick >> kind >> owner >> victim >> pos) && tick >= 0 && kind >= 0 &&
                    kind <= 4 && owner > 0 && victim >= 0 && (kind >= 3) == (victim != 0) &&
-                   pos.len() < 120000 && !(in >> extra);
+                   pos.len() < 120000 && ((in >> std::ws).eof() ||
+                   (in >> damage >> rocket && damage >= 0 && damage <= 100 && !(in >> extra)));
         }
     };
     std::map<int, Hand> hands;
@@ -79,8 +83,13 @@ struct GrenadeState {
                 g.age < 0 || g.age > 120 || !(g.pos.len() < 120000 && g.vel.len() < 5000))
                 return false;
         std::string extra;
-        if (in >> extra)
-            return false;
+        if (in >> extra) {
+            unsigned mask;
+            if (extra != "RX" || !(in >> mask) || (n < 32 && (mask >> n)) || (in >> extra))
+                return false;
+            for (int i = 0; i < n; ++i)
+                next.flights[i].rocket = mask & (1u << i);
+        }
         *this = std::move(next);
         return true;
     }

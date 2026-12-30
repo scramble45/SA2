@@ -269,14 +269,14 @@ struct ScopePrediction {
         return true;
     }
 
-    bool input(Input i, float now, bool ready) {
+    bool input(Input i, float now, bool ready, int states = 3) {
         bool down = i.keys & Alternate;
         bool edge = down && !held;
         held = down;
         if (!ready || !edge || (i.keys & Reload))
             return false;
         awaiting = i.seq;
-        return change((level + 1) % 3, now);
+        return change((level + 1) % states, now);
     }
 
     bool receive(const Pawn &p, float now, bool continuous, bool fired) {

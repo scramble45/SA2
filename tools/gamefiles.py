@@ -37,7 +37,38 @@ def inventory(root=ROOT):
 
     for name in "device lamp colon zone glow 0 1 2 3 4 5 6 7 8 9".split():
         sprite("bomb-notice/" + name)
+    rig = ("motion.txt", "hands.frames", "joints.frames", "joints.bin", "weapon.bin", "equip.wav")
+    for name in ("body", "bullet-small", "bullet-medium", "bullet-large", "knife-horizontal",
+                 "knife-vertical", "infinite"):
+        sprite("menu-details/hit-" + name)
+    for name in ("CombatKnife", "TigerStripe", "Axe"):
+        sprite("inventory/weapon-" + name.lower())
+        sprite("kill-" + name)
+        sounds = ["slash1.wav", "stab1.wav", "sa1-slash.wav", "sa1-stab.wav"]
+        if name != "TigerStripe":
+            sounds.extend(("slash2.wav", "slash3.wav", "stab2.wav"))
+        for item in (*rig, *sounds):
+            add(f"melee/{name}/{item}")
+    for gun in ("AK103", "Dragunov", "Famas", "KSG12", "M249", "M870", "P90", "PSG1",
+                "SSG69", "WinchesterM73", "RPG7"):
+        items = ["held.bin", "icon.rgba", "shot.wav", "near.wav", "reload.wav", "empty-reload.wav"]
+        if gun != "RPG7":
+            sprite("kill-" + gun)
+            items.extend(("dry.wav", "far.wav"))
+        else:
+            items.append("projectile.bin")
+        if gun in ("M870", "KSG12"):
+            items.extend(("prereload.wav", "postreload.wav"))
+        if gun in ("AK103", "Dragunov", "KSG12", "PSG1", "SSG69", "WinchesterM73", "RPG7"):
+            items.append("shot2.wav")
+        if gun not in ("PSG1", "RPG7"):
+            items.append("sa1-shot.wav")
+        if gun not in ("M870", "RPG7"):
+            items.append("sa1-near.wav")
+        for item in (*rig, *items):
+            add(f"primaries/{gun}/{item}")
     for gun in ("DesertEagle", "Anaconda", "B93R"):
+        sprite("kill-" + gun)
         sprite("inventory/weapon-" + gun.lower())
         for file in ("motion.txt", "hands.frames", "joints.frames", "joints.bin", "weapon.bin",
                      "held.bin", "dry.wav", "empty-reload.wav", "equip.wav", "far.wav", "near.wav",
@@ -108,7 +139,7 @@ def inventory(root=ROOT):
     for sheet in (2789, 2792, 2829, 2861, 2864, 2874, 2878, 2880, 2888, 2896, 2908,
                   2915, 2916, 2920, 2925, 2927, 2929):
         sprite(f"weapon-fx/{sheet}")
-    for sheet in (2786, 2823, 2840, 2841, 2860, 2890, 2899, 2900, 2901, 22547, 22548):
+    for sheet in (2786, 2823, 2840, 2841, 2860, 2890, 2899, 2900, 2901, 22547, 22548, 2839, 2907, 22549):
         sprite(f"weapon-fx/{sheet}")
     sprite("TRG21/scope")
     add("C4/planted.bin")
@@ -140,7 +171,7 @@ def inventory(root=ROOT):
         sprite("inventory/portrait-" + player)
         for suffix in ("pose", "dyn"):
             add(f"preview/{prefix}soldier.{suffix}")
-        for suffix in ("pose", "motion", "actions", "grenade", "sniper", "smg", "radio", "nodes"):
+        for suffix in ("pose", "motion", "actions", "grenade", "sniper", "smg", "radio", "nodes", "melee"):
             add(f"movement/{prefix}soldier.{suffix}")
         if prefix.endswith("/"):
             sprite("health-" + player)

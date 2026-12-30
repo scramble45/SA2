@@ -79,7 +79,17 @@ Everyone joining a rotating room needs v0.1.71 or later and the maps in the play
 
 ## Primary weapon
 
-Open **Inventory → Weapons**, select **AK47**, **CM901**, **M4A1**, **M16**, **MP5** or **TRG21** and click **Equip** before joining. The selection lasts for this session. The default remains M4A1. A command-line selection such as `--primary TRG21` works with the same files.
+Open **Inventory → Weapons**, filter by slot, select an item and click **Equip** before joining. Scroll over the cards to see additional weapons. Each selection lasts for the current session. The defaults are M4A1, USP45 and Gurkha.
+
+With v0.1.74 data on a WX1 server you can select the following weapons by name. For example, launch with `--primary KSG12 --secondary B93R --melee TigerStripe`.
+
+| Flag | Choices |
+| --- | --- |
+| `--primary` | M4A1, AK47, M16, CM901, MP5, TRG21, AK103, Dragunov, Famas, KSG12, M249, M870, P90, PSG1, SSG69, WinchesterM73, RPG7 |
+| `--secondary` | USP45, Magnum, DesertEagle, Anaconda, B93R |
+| `--melee` | Gurkha, CombatKnife, TigerStripe, Axe |
+
+Right-click to cycle sniper magnification. PSG1 has a single zoom level. The M870 and KSG12 load individual shells. Fire interrupts the reload once a shell is available. Press **3** to draw your melee weapon and use either mouse button to attack. Press **4** for a G400. The temporary strip below the crosshair shows your equipment. Confirmed damage appears above the strip. The injury diagram on the left shows where you hit an opponent.
 
 To use the **CM901**, equip it in Inventory or launch with `--primary CM901`. Its open reflex sight is already attached. Use the right mouse button to aim. The M4A1 sight option is separate. The CM901 needs a server advertising CM1 and matching game data.
 
@@ -103,7 +113,7 @@ For the TRG21, use v0.1.27 game data and a server advertising SR1. Merge the upd
 
 ## Graphics and upgrades
 
-For v0.1.73, install the updated client and matching private game files on each machine. If you already have the full v0.1.72 data, extract `SA2-Update-v0.1.73.zip` alongside the existing `build` folder, merging folders and replacing changed files. The data update contains the CM901, hair materials, animated water and corrected collision for Mansion and Salvatore. It leaves the executable, configuration and settings alone. Without matching collision files, your client can disagree with the server about where you can walk.
+For v0.1.74, install the updated client and matching private game files on each machine. If you already have the full v0.1.73 data, extract `SA2-Update-v0.1.74.zip` alongside the existing `build` folder, merging folders and replacing changed files. This data update includes the weapons, CM901 attachment materials, combat HUD, and corrected ramp, wall and floor collision. It leaves the executable, configuration and settings alone. Without matching collision files, your client can disagree with the server about where you can walk.
 
 In **Options → Graphics → Max FPS**, choose **Uncapped** and press **Apply** to remove the client frame limit. New installs use 62 FPS. **High** and **Medium** lighting keep more detail on bright surfaces when the graphics driver supports floating-point rendering. The v0.1.6 lighting changes work with the v0.1.5 data files.
 

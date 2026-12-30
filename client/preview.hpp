@@ -6,7 +6,8 @@ namespace sa {
 struct Preview : PoseBank {
     Dynamics dynamics;
     Model body;
-    std::array<Model, 13> props;
+    static constexpr int newRifles = 13, newBlades = newRifles + std::size(primaries);
+    std::array<Model, newBlades + std::size(blades) - 1> props;
     std::unique_ptr<RifleSight> reflex;
     std::vector<Matrix> current;
     std::vector<Vertex> output;
@@ -38,7 +39,7 @@ struct Preview : PoseBank {
             weapon = slot;
         }
         const char *actions[] = {"idle", "rifle", "pistol", "knife", "kneel"};
-        std::string name = actions[slot == 7 || slot >= 10 ? 2 : slot >= 4 ? 1 : slot + 1];
+        std::string name = actions[slot >= newBlades ? 3 : slot >= newRifles ? 1 : slot == 7 || slot >= 10 ? 2 : slot >= 4 ? 1 : slot + 1];
         float t = seconds - began;
         if (slot >= 0 && slot != 3) {
             auto select = name + "Select";
@@ -72,7 +73,10 @@ struct Preview : PoseBank {
                                        "AK47/weapon", "M16/weapon", "TRG21/weapon", "Magnum/weapon", "MP5/held", "CM901/weapon",
                                        "pistols/DesertEagle/held", "pistols/Anaconda/held", "pistols/B93R/held"};
         if (props[slot].empty())
-            props[slot] = load(models[slot]);
+            props[slot] = load(slot >= newBlades
+                ? std::string("melee/") + blades[slot - newBlades + 1].item.name + "/weapon"
+                : slot >= newRifles ? std::string("primaries/") + primaries[slot - newRifles].item.name + "/held"
+                                     : models[slot]);
         auto &m = current.back();
         float pose[] = {m[0], m[4], m[8],  0, m[1], m[5], m[9],  0,
                         m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};

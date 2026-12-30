@@ -4,6 +4,7 @@
 #include "bullet_decals.hpp"
 #include "light_volume.hpp"
 #include "hit_nodes.hpp"
+#include "laser.hpp"
 #include "locomotion.hpp"
 #include "materials.hpp"
 #include "particles.hpp"
@@ -19,7 +20,7 @@
 #include <memory>
 namespace sa {
 struct Batch {
-    GLuint tex = 0, detail = 0;
+    GLuint tex = 0, detail = 0, reflection = 0;
     bool masked = false, eye = false, metal = false, hair = false;
     std::shared_ptr<FaceProgram> shader;
     std::vector<Vertex> vertices;
@@ -131,7 +132,7 @@ inline void drawBatch(const Batch &b, const Vertex *v = nullptr) {
     glTexCoordPointer(2, GL_FLOAT, sizeof(Vertex), &v->u);
     auto *shader = FaceProgram::environment ? FaceProgram::environment : b.shader.get();
     if (shader)
-        shader->begin(b.detail, b.eye, b.metal, b.hair);
+        shader->begin(b.detail, b.eye, b.metal, b.hair, b.reflection);
     if (b.masked) {
         glPushAttrib(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glEnable(GL_ALPHA_TEST);
@@ -447,6 +448,8 @@ inline void freeModel(Model &m) {
     for (auto &b : m) {
         glDeleteTextures(1, &b.tex);
         glDeleteTextures(1, &b.detail);
+        if (b.reflection)
+            glDeleteTextures(1, &b.reflection);
     }
 }
 inline void frames(std::vector<Vec> &out, const std::string &clip, size_t total) {
@@ -463,6 +466,8 @@ inline void modelDetail(const Model &model, int &applied) {
         mip(batch.tex, prefs.character);
         if (batch.detail)
             mip(batch.detail, prefs.character);
+        if (batch.reflection)
+            mip(batch.reflection, prefs.character);
     }
     applied = prefs.character;
 }
@@ -677,6 +682,7 @@ void main() {
 
 struct RifleSight {
     ReflexGlass glass;
+    std::unique_ptr<LaserSight> laser;
     Model parts;
     Vec eye;
     int detail = -1;
@@ -695,7 +701,9 @@ struct RifleSight {
         std::ifstream materials("assets/" + dir + "metal.bin", std::ios::binary);
         if (materials) {
             auto shader = std::make_shared<FaceProgram>();
-            for (int index = 0; index <= (open ? 0 : 3); index += 3) {
+            for (int index : {0, open ? 2 : 3}) {
+                if (open && index == 2 && materials.peek() == EOF)
+                    break; // Older CM901 packs contain only the reflex material.
                 uint32_t size[2];
                 readBytes(materials, size, sizeof size);
                 auto [w, h] = size;
@@ -708,6 +716,20 @@ struct RifleSight {
                 parts[index].shader = shader;
             }
         }
+        if (open)
+            laser = std::make_unique<LaserSight>(materials);
+        if (open && materials && materials.peek() != EOF) {
+            char tag[4];
+            readBytes(materials, tag, sizeof tag);
+            if (std::string(tag, 4) != "CS01")
+                throw std::runtime_error("Invalid sight reflection maps");
+            for (int index : {0, 2}) {
+                unsigned size = index == 0 ? 512 : 256;
+                std::vector<unsigned char> data(size * size * 3);
+                readBytes(materials, data.data(), data.size());
+                parts[index].reflection = texture(size, size, GL_RGB, data.data());
+            }
+        }
     }
     ~RifleSight() { freeModel(parts); }
     void draw(float amount, bool firstPerson = false, Vec handle = {}) {
@@ -717,23 +739,9 @@ struct RifleSight {
             drawBatch(parts[2]);
             if (!firstPerson)
                 glass.draw(parts[1], 0, true);
-            if (firstPerson && amount < .75f) {
-                // LaserSight_000_L0 at the receiver socket. Keep the short
-                // visible beam inside the view model pass.
-                glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
-                glDisable(GL_LIGHTING);
-                glDisable(GL_TEXTURE_2D);
-                glEnable(GL_BLEND);
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-                glDepthMask(GL_FALSE);
-                glBegin(GL_LINES);
-                glColor4f(1, .09f, .05f, .95f);
-                glVertex3f(26.73387f, -1.98326f, 8.50910f);
-                glColor4f(1, .03f, .02f, 0);
-                glVertex3f(122, -1.98326f, 8.50910f);
-                glEnd();
-                glPopAttrib();
-            }
+            // SA2WeapParts hides the flare as soon as zoom starts.
+            if (firstPerson && amount == 0)
+                laser->draw();
             return;
         }
         if (amount < .75f)
@@ -897,6 +905,28 @@ struct View {
                 return false;
         return true;
     }
+    // WX1 is negotiated as a complete bank, so every peer can render
+    // another player's selection, including mid-match joins.
+    static bool arsenalInstalled() {
+        auto valid = [](const std::string &dir) {
+            for (auto file : {"weapon.bin", "motion.txt", "hands.frames", "joints.frames", "joints.bin", "equip.wav"})
+                if (!std::ifstream(dir + file))
+                    return false;
+            return true;
+        };
+        for (auto &gun : primaries) {
+            auto d = std::string("assets/primaries/") + gun.item.name + "/";
+            if (!valid(d) || !std::ifstream(d + "held.bin") || !std::ifstream(d + "icon.rgba") ||
+                !std::ifstream(d + "shot.wav"))
+                return false;
+        }
+        for (size_t i = 1; i < std::size(blades); ++i)
+            if (!valid(std::string("assets/melee/") + blades[i].item.name + "/"))
+                return false;
+        return std::ifstream("assets/primaries/RPG7/projectile.bin").good() &&
+               std::ifstream("assets/TRG21/scope.rgba").good();
+    }
+    bool hasWX = arsenalInstalled();
     bool hasCM = cmInstalled();
     RifleSight *optic(const Pawn &p) {
         auto &bank = p.cm901 ? reflex : sight;
@@ -924,12 +954,37 @@ struct View {
         return *bank;
     }
     Model mp5Held;
+    struct PrimaryAttachment {
+        Model model;
+        int detail = -1;
+    };
+    std::array<PrimaryAttachment, std::size(primaries)> primaryHeld;
     int mp5Detail = -1;
     bool hasMP5 = std::ifstream("assets/MP5/weapon.bin").good() &&
                   std::ifstream("assets/MP5/held.bin").good() &&
                   std::ifstream("assets/weapon-fx/2901.rgba").good();
     bool hasM16 = std::ifstream("assets/M16/weapon.bin").good();
+    struct RigSize { int frames, joints, vertices; };
+    RiggedWeapon &extraRig(const Tuning &t, const std::string &folder, RigSize size) {
+        auto &rig = signalRigs[t.name];
+        if (!rig)
+            rig = std::make_unique<RiggedWeapon>(folder + t.name, size.frames, size.joints, size.vertices);
+        return *rig;
+    }
+    RiggedWeapon &meleeRig(const Pawn &p) {
+        static constexpr RigSize sizes[] = {{298,2,8952}, {305,2,13680}, {321,2,5058}};
+        static_assert(std::size(sizes) + 1 == std::size(blades));
+        return extraRig(p.item(Gurkha), "melee/", sizes[p.melee - 1]);
+    }
     RiggedWeapon &rifleRig(const Pawn &p) {
+        if (p.primary) {
+            static constexpr RigSize sizes[] = {
+                {729,7,34071}, {814,9,50163}, {701,6,25746}, {594,6,32172}, {794,20,44220},
+                {606,11,30087}, {746,6,29859}, {814,8,32298}, {814,10,34935}, {760,8,29988},
+                {836,6,25749}};
+            static_assert(std::size(sizes) == std::size(primaries));
+            return extraRig(p.item(M4A1), "primaries/", sizes[p.primary - 1]);
+        }
         if (p.cm901 && hasCM) {
             if (!cm)
                 cm = std::make_unique<RiggedWeapon>("CM901", 566, 8, 30003);
@@ -1008,7 +1063,10 @@ struct View {
         freeModel(pistol);
         freeModel(revolver);
         freeModel(plantedModel);
+        freeModel(rocket);
         freeModel(mp5Held);
+        for (auto &held : primaryHeld)
+            freeModel(held.model);
         for (auto &mesh : sidearms)
             freeModel(mesh);
         freeModel(knife);
@@ -1342,6 +1400,19 @@ struct View {
         glPopAttrib();
         glPopMatrix();
     }
+    Model rocket;
+    void missile(Vec pos, Vec vel) {
+        if (rocket.empty())
+            rocket = load("primaries/RPG7/projectile");
+        ActorLighting lighting(*this, pos, nullptr, false);
+        glPushMatrix();
+        glTranslatef(pos.x, pos.y, pos.z);
+        glRotatef(std::atan2(vel.y, vel.x) * 180 / pi, 0, 0, 1);
+        glRotatef(-std::atan2(vel.z, std::hypot(vel.x, vel.y)) * 180 / pi, 0, 1, 0);
+        for (auto &batch : rocket)
+            drawBatch(batch);
+        glPopMatrix();
+    }
     void projectile(Vec pos, float age, float speed) {
         if (!hasG400 || (age >= .025f && age < .1f))
             return;
@@ -1377,10 +1448,14 @@ struct View {
         auto &soldier = model.soldier;
         modelDetail(soldier, model.detail);
         bool moving = std::hypot(p.vel.x, p.vel.y) > 5;
-        bool strike = p.hp && p.weapon == Gurkha && p.draw <= 0 &&
-                      shotAge < (p.heavy ? 1.08f : loadout[Gurkha].interval);
-        bool animated =
-            p.hp && !strike && model.movement.sample(p, time, model.base, model.bodyOnlyCount, world, grenadeStage, grenadeElapsed, span);
+        bool strike = p.hp && p.weapon == Gurkha && p.draw <= 0 && shotAge >= 0 &&
+                      shotAge < p.strikeDuration();
+        bool animated = p.hp && (!strike || p.melee) &&
+                        model.movement.sample(p, time, model.base, model.bodyOnlyCount, world,
+                                              grenadeStage, grenadeElapsed, span);
+        bool blade = animated && p.weapon == Gurkha && p.melee && grenadeStage < 0;
+        if (blade && strike)
+            model.movement.applyMelee(p.melee, p.heavy, p.duck, shotAge / p.strikeDuration());
         if (aim)
             model.pick(*aim, p, animated);
         // Legacy poses include the assembled rifle. Skeletal poses carry a
@@ -1388,7 +1463,11 @@ struct View {
         bool swap = p.hp && (animated || p.weapon != M4A1);
         bool throwing = animated && grenadeStage >= 0 && hasG400;
         bool custom = !throwing && animated && p.weapon == M4A1 &&
-                      ((p.cm901 && hasCM) || (p.mp5 && hasMP5) || (p.ak47 && hasAK) || (p.m16 && hasM16) || (p.trg && hasTRG));
+                      (p.primary || (p.cm901 && hasCM) || (p.mp5 && hasMP5) || (p.ak47 && hasAK) ||
+                       (p.m16 && hasM16) || (p.trg && hasTRG));
+        auto *primary = custom && p.primary ? &primaryHeld.at(p.primary - 1) : nullptr;
+        if (primary && primary->model.empty())
+            primary->model = load(std::string("primaries/") + p.item().name + "/held");
         bool mag = p.weapon == USP45 && p.magnum;
         int meshSlot = mag ? 3 : p.weapon;
         bool extra = animated && !throwing && p.weapon == USP45 && p.pistol != Pistol::Standard;
@@ -1398,6 +1477,8 @@ struct View {
         if (custom && p.mp5 && mp5Held.empty())
             mp5Held = load("MP5/held");
         Model &attachment = throwing            ? g400().gun
+                            : blade             ? meleeRig(p).gun
+                            : primary           ? primary->model
                             : custom && p.mp5   ? mp5Held
                             : custom            ? rifleRig(p).gun
                             : p.weapon == M4A1  ? gun
@@ -1409,6 +1490,8 @@ struct View {
         size_t stride = model.bodyCount;
         if (swap) {
             modelDetail(attachment, throwing ? grenade->detail
+                                    : blade ? meleeRig(p).detail
+                                    : primary ? primary->detail
                                     : extra ? sideDetail[index]
                                     : custom && p.mp5 ? mp5Detail
                                     : custom ? rifleRig(p).detail
@@ -1430,7 +1513,7 @@ struct View {
         }
         const auto *poses = !p.hp ? &model.fall : p.duck ? &model.crouch : &model.walk;
         float frame = 0;
-        if (strike) {
+        if (strike && !animated) {
             if (model.strikes.empty())
                 frames(model.strikes, "secondary/" + model.base + "soldier", stride * 72);
             poses = &model.strikes;
@@ -1438,8 +1521,8 @@ struct View {
         } else if (!animated && swap) {
             auto &track = model.weapons[meshSlot];
             if (track.empty())
-                frames(track, std::string(p.weapon == USP45 && !mag ? "USP45" : p.item().name) + "/" + model.base + "soldier",
-                       stride * 52);
+                frames(track, std::string(p.weapon == Gurkha ? "Gurkha" : mag ? "Magnum" : "USP45") +
+                                  "/" + model.base + "soldier", stride * 52);
             poses = &track;
             frame = p.duck ? 21 : 0;
             if (moving)
@@ -1453,7 +1536,7 @@ struct View {
         float k = prefs.character == 2 ? 0 : frame - int(frame);
         auto *fire = p.weapon == Gurkha ? nullptr : mag ? &model.revolverFire : &model.fire[p.weapon];
         bool rifleKick = fire && !(animated && ((p.sniper() && model.movement.hasSniper()) ||
-                                               (p.mp5 && p.weapon == M4A1 && model.movement.hasSMG())));
+                                               (p.movementGroup() == 4 && model.movement.hasSMG())));
         if (rifleKick)
             fire->sample(p, shotAge, stride, model.base);
         bool firing = rifleKick && fire->weight > 0;
@@ -1501,7 +1584,8 @@ struct View {
                         vertex.pos = vertex.pos + kick;
                         if (burst && !custom && !extra && i >= batches) {
                             auto local = part.vertices[index - offset - 1].pos;
-                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16, p.trg, mag, p.mp5, p.pistol, p.cm901);
+                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16, p.trg, mag, p.mp5,
+                                                             p.pistol, p.cm901, p.primary);
                             if (d.dot(d) < nearest) {
                                 nearest = d.dot(d);
                                 barrelKick = kick;
@@ -1575,6 +1659,8 @@ struct View {
         std::string key = throwing ? "G400" : p.item().name;
         if (!throwing && p.weapon == USP45 && p.pistol != Pistol::Standard)
             pistolRig(p);
+        if (!throwing && p.extended())
+            p.weapon == Gurkha ? meleeRig(p) : rifleRig(p);
         auto &bank = signalRigs[key];
         if (!bank) {
             auto folder = "signals/" + key;
@@ -1624,6 +1710,24 @@ struct View {
             return;
         }
         const auto &spec = p.item();
+        if (p.weapon == Gurkha && p.melee) {
+            auto &rig = meleeRig(p);
+            float duration = p.strikeDuration();
+            const char *action = "idle";
+            float phase = std::fmod(time, 28.f / 3) / (28.f / 3);
+            if (p.draw > 0) {
+                action = "select";
+                phase = 1 - p.draw / spec.swap;
+            } else if (shotAge < duration) {
+                action = p.heavy ? "fire2" : "fire";
+                phase = shotAge / duration;
+            } else if (shotAge < duration + .1f && rig.motion.clips.count("postfire")) {
+                action = "postfire";
+                phase = (shotAge - duration) / .1f;
+            }
+            rig.draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge);
+            return;
+        }
         if (p.weapon == USP45 && p.pistol != Pistol::Standard) {
             auto &rig = pistolRig(p);
             float recovery = p.pistol == Pistol::B93R ? 1.116f : .624f;
@@ -1649,16 +1753,21 @@ struct View {
         }
         if ((!p.baseRifle() || fullM4) && p.weapon == M4A1) {
             const char *action = p.draw > 0                ? "select"
-                                 : p.reload > 0            ? (p.emptyReload ? "reload" : "reload1")
+                                 : p.reload > 0            ? (p.shell == Pawn::Open ? "prereload" :
+                                    p.shell == Pawn::Close ? "postreload" : p.emptyReload ? "reload" : "reload1")
                                  : shotAge < spec.interval ? "fire"
                                                            : "idle";
             float phase = p.draw > 0                ? 1 - p.draw / spec.swap
-                          : p.reload > 0            ? 1 - p.reload / spec.reload
+                          : p.reload > 0            ? 1 - p.reload / p.reloadDuration()
                           : shotAge < spec.interval ? shotAge / spec.interval
                                                     : p.trg ? std::fmod(time, 10.f) / 10.f : std::fmod(time, 8.f) / 8.f;
             // FireAutomaticPostFire is interruptible by firing, drawing and reloading.
             float recovery = shotAge - spec.interval;
             float duration = p.cm901 ? 1.506f : p.trg ? .98f : p.mp5 ? 1.32f : p.m16 ? 1.02f : p.ak47 ? 1.319f : 1.524f;
+            if (p.primary) {
+                static constexpr float post[] = {1.32f,1.02f,1.488f,0,.78f,0,1.0198f,1.524f,.816f,.813333f,0};
+                duration = post[p.primary - 1];
+            }
             auto &rig = rifleRig(p);
             if (!p.draw && !p.reload && recovery >= 0 && recovery < duration &&
                 rig.motion.clips.count("postfire")) {

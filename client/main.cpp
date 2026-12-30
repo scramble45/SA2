@@ -56,6 +56,7 @@ struct Game {
     Vec attackedFrom, spawnPosition;
     Vec lethalPoint;
     bool locatedKill = false;
+    float equippedAt = -100;
     float spawned = -100, markTime = -100;
     int quickDelay = -1, nextSlot = M4A1;
     bool died = false;
@@ -230,10 +231,11 @@ struct Game {
         }
     }
     std::string joinRequest;
+    bool needArsenal = false;
     float rosterAt = 0;
     int previousSeconds = 140;
     Game(Hud &ui, Sound &audio, RoomSession &session, const std::string &room, const std::string &name,
-         int character, int listedID, int primary, int secondary, bool bombMode, const std::vector<int> &rotation)
+         int character, int listedID, int primary, int secondary, int melee, bool bombMode, const std::vector<int> &rotation)
         : world("assets/" + ui.level.directory() + "warehouse.txt"), view(ui.level), hud(ui),
           sound(audio), stream(session.stream) {
         bomb = bombMode;
@@ -252,6 +254,9 @@ struct Game {
             joinRequest += std::string("CQ_PT1\nCQ_Secondary ") + Lobby::card(secondary).name + "\n";
         if (secondary == Lobby::magnumCard)
             joinRequest += "CQ_MG1\nCQ_Secondary Magnum\n";
+        needArsenal = primary >= Lobby::firstPrimary || melee != Gurkha;
+        if (melee != Gurkha)
+            joinRequest += std::string("CQ_Melee ") + Lobby::card(melee).name + "\n";
         if (primary == Lobby::mp5Card)
             joinRequest += "CQ_MP5\n";
         if (primary != M4A1)
@@ -289,6 +294,8 @@ struct Game {
             fallback.revenge = lethalTarget == victimID && lethalFrom != id ? lethalFrom : -1;
         }
         auto from = pawns.find(lethalFrom), to = pawns.find(victimID);
+        if (victimID == id && lethalTarget == victimID && from != pawns.end() && lethalFrom != id)
+            hud.combat.killedBy(from->second, clock);
         if (killWeapon == 3 && throwOrigins.count(lethalFrom))
             deathSources[victimID] = throwOrigins.at(lethalFrom);
         else if (lethalTarget == victimID && from != pawns.end())
@@ -336,6 +343,8 @@ struct Game {
             if (!hand.available)
                 grenadeSelected = grenadePressed = false;
             if (prev.stage != hand.stage) {
+                if (hand.stage == 0 || hand.stage == -1)
+                    equippedAt = clock;
                 if (hand.stage == 0)
                     sound.call("G400-select");
                 if (hand.stage == 2)
@@ -352,8 +361,11 @@ struct Game {
             if (e.owner == id)
                 std::cout << "Threw G400 at tick " << e.tick << std::endl;
             sound.call("G400-throw", gain, pan);
-            if (pawns.count(e.owner) && pawns.at(e.owner).team == self.team)
-                sound.call(Sound::voice(pawns.at(e.owner)) + "Grenade");
+            if (pawns.count(e.owner) && pawns.at(e.owner).team == self.team) {
+                const auto &thrower = pawns.at(e.owner);
+                sound.call(Sound::voice(thrower) + "Grenade");
+                feed(thrower.name, "Fire in the hole!", true);
+            }
         } else if (e.kind == 1) {
             auto surface = Sound::grenadeSurface(sound.surface(e.pos));
             if (!sound.call("G400-grenade_drop_" + surface, gain, pan))
@@ -372,12 +384,14 @@ struct Game {
                 hurt = clock;
             } else if (e.owner == id)
                 hit = clock;
+            if (e.owner == id && e.victim != id && e.damage)
+                hud.combat.damage(victim.name, e.damage, clock);
             if (e.kind == 4) {
                 lethalFrom = e.owner;
                 lethalTarget = e.victim;
                 lethalPoint = center;
                 locatedKill = true;
-                killWeapon = 3;
+                killWeapon = e.rocket ? M4A1 : 3;
                 killNotice(pawns.at(e.owner).name, victim.name, false, e.victim, dir);
             }
         }
@@ -481,6 +495,10 @@ struct Game {
                 stream.output += "CQ_CM1\n";
             else if (joinRequest.find("CQ_Primary CM901\n") != std::string::npos)
                 throw std::runtime_error("CM901 requires updated game files and server");
+            if ((" " + in.str() + " ").find(" WX1 ") != std::string::npos && view.hasWX)
+                stream.output += "CQ_WX1\n";
+            else if (needArsenal)
+                throw std::runtime_error("This loadout requires updated game files and server");
             stream.output += joinRequest;
             std::string capability;
             while (in >> capability)
@@ -665,6 +683,7 @@ struct Game {
                 locatedKill = e.located();
             }
             if (e.located() && pawns.count(e.to)) {
+                hud.combat.onHit(e, pawns.at(e.to), id, clock, e.damage, e.slot == Gurkha && self.heavy);
                 view.wound(e, pawns.at(e.to), clock, id == e.to);
                 if (id == e.to) {
                     attackedFrom =
@@ -775,10 +794,42 @@ struct Game {
             extension.clear();
             in >> extension;
         }
+        unsigned newGuns = 0;
+        if (extension == "WX1") {
+            if (!view.hasWX)
+                return false;
+            for (int i = 0; i < n; ++i) {
+                unsigned value;
+                if (!(in >> value) || value >= 1536)
+                    return false;
+                auto &p = rows[i];
+                p.primary = value & 15;
+                p.melee = (value >> 4) & 3;
+                if (p.primary > std::size(primaries) || p.melee >= std::size(blades))
+                    return false;
+                if (p.primary)
+                    newGuns |= 1u << i;
+                p.shell = Pawn::ShellStage(value >> 9);
+                if (p.shell != Pawn::Insert && (!p.pump() || !p.reload))
+                    return false;
+                if ((value & 448) && (!p.primary || !p.sniper() || !p.hp))
+                    return false;
+                if (p.primary) {
+                    p.zoom = (value >> 6) & 3;
+                    p.scopedShot = (value >> 8) & 1;
+                    if (p.zoom >= p.zoomStates())
+                        return false;
+                }
+            }
+            if (newGuns & (rifles | m16Mask | trgMask | mp5Mask | cmMask))
+                return false;
+            extension.clear();
+            in >> extension;
+        }
         if (extension == "ADS1") {
             unsigned mounted, aiming;
             if (!(in >> mounted >> aiming) || mounted >= (1u << n) || (aiming & ~mounted) ||
-                (mounted & (rifles | m16Mask | trgMask | mp5Mask)))
+                (mounted & (rifles | m16Mask | trgMask | mp5Mask | newGuns)))
                 return false;
             for (int i = 0; i < n; ++i)
                 rows[i].sight = aiming & (1u << i) ? 2 : mounted & (1u << i) ? 1 : 0;
@@ -821,13 +872,15 @@ struct Game {
             p.m16 = m16Mask & (1u << i);
             p.magnum = magnumMask & (1u << i);
             p.trg = trgMask & (1u << i);
-            p.zoom = (low & (1u << i)) ? 1 : (high & (1u << i)) ? 2 : 0;
-            if (hasShotScope)
-                p.scopedShot = (scopedShots >> i) & 1u;
+            if (!p.primary) {
+                p.zoom = (low & (1u << i)) ? 1 : (high & (1u << i)) ? 2 : 0;
+                if (hasShotScope)
+                    p.scopedShot = (scopedShots >> i) & 1u;
+            }
             if ((p.zoom || p.scopedShot == 1) && (!p.sniper() || !p.hp))
                 return false;
             if (!p.baseRifle() && p.weapon == M4A1) {
-                p.reload *= p.item().reload / reloadTime;
+                p.reload *= p.reloadDuration() / reloadTime;
                 p.draw *= p.item().swap / loadout[M4A1].swap;
             }
             if (!pawns.count(p.id) || (p.hp && !pawns.at(p.id).hp))
@@ -836,7 +889,7 @@ struct Game {
                 auto &old = pawns.at(p.id);
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(listener(), p.eye(), 40, 1250);
-                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.cm901 == old.cm901 && p.ak47 == old.ak47 && p.mp5 == old.mp5 && p.m16 == old.m16 && p.trg == old.trg;
+                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.primary == old.primary && p.melee == old.melee && p.cm901 == old.cm901 && p.ak47 == old.ak47 && p.mp5 == old.mp5 && p.m16 == old.m16 && p.trg == old.trg;
                 if (p.id == id && scope.receive(p, clock, continuous && !newRound, p.shots > old.shots))
                     sound.play(scope.level ? "trg-in" : "trg-out", .55f);
                 if (!continuous || p.shots < old.shots) {
@@ -849,9 +902,12 @@ struct Game {
                     if (p.id == id) {
                         shot = -10;
                         reticle = {};
+                        equippedAt = clock;
                         std::cout << "Equipped " << p.item().name << std::endl;
                     }
-                    if (p.draw > 0)
+                    if (p.draw > 0 && p.extended())
+                        sound.extendedSound(p, "equip", gain * .65f, pan);
+                    else if (p.draw > 0)
                         sound.play(p.weapon == Gurkha ? "knife-equip"
                                    : p.sniper() ? "trg-equip"
                                    : p.weapon == M4A1 && p.cm901 ? "cm901-equip"
@@ -878,7 +934,10 @@ struct Game {
                         reticle.spread.fired = p.weapon != Gurkha;
                     }
                 }
-                if (p.reload > 0 && (old.reload <= 0 || old.weapon != p.weapon)) {
+                if (p.extended() && p.reload > 0 &&
+                    (old.reload < p.reload || old.weapon != p.weapon || old.shell != p.shell))
+                    sound.extendedSound(p, "reload", gain * .65f, pan);
+                else if (!p.extended() && p.reload > 0 && (old.reload <= 0 || old.weapon != p.weapon)) {
                     std::string cue = p.weapon == USP45
                                           ? (p.emptyReload ? "usp-empty-reload" : "usp-reload")
                                           : (p.emptyReload ? "reload" : "tactical");
@@ -1025,7 +1084,8 @@ struct Game {
             grenadeSelected = grenadePressed = false;
             selected = nextSlot;
             nextSlot = M4A1;
-            spawned = clock;
+            equippedAt = spawned = clock;
+            hud.combat = {};
             spawnPosition = self.pos;
             opponent.clear();
             previous = USP45;
@@ -1111,7 +1171,7 @@ struct Game {
         stream.output += out.str();
         bool ready = !end && self.hp && self.sniper() && selected == M4A1 && !grenadeSelected &&
                      !self.draw && !self.reload && clock - shot >= self.item().interval;
-        if (scope.input(i, clock, ready))
+        if (scope.input(i, clock, ready, self.zoomStates()))
             sound.play(scope.level ? "trg-in" : "trg-out", .55f);
         pending.push_back(i);
         if (pending.size() > 120)
@@ -1280,7 +1340,10 @@ struct Game {
         if (bomb && pose.valid && objective.site != 2 && !objective.result)
             view.planted(objective.point, pose.axis, pose.side, pose.normal, objective.display(clock - fuseTime));
         for (const auto &g : grenades.flights)
-            view.projectile(g.sample(elapsed), g.age * dt + elapsed, g.vel.len());
+            if (g.rocket && view.hasWX)
+                view.missile(g.sample(elapsed), g.vel);
+            else
+                view.projectile(g.sample(elapsed), g.age * dt + elapsed, g.vel.len());
         view.blastDecals.draw(view.level.receiver, clock);
         view.bulletDecals.draw(clock);
         view.blood.scene(view.level.receiver, camera, clock);
@@ -1333,6 +1396,8 @@ struct Game {
                  killFeed, picked ? pawns.at(picked).name : "",
                  reticle.frame(),
                  hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock, camera.eye().z, bomb ? &objective : nullptr, ads);
+        if (!paused && !watching && !tab && !end && self.hp && !typing)
+            hud.weaponStrip(self, hand.stage >= 0, hand.available, clock - equippedAt);
         if (idle.remaining && !end && self.hp)
             hud.text(hud.width / 2, 265, 30,
                      "INACTIVE   /   RETURNING TO ROOM IN " + std::to_string(idle.remaining) + "s",
@@ -1349,6 +1414,8 @@ struct Game {
         }
         if (!paused && !tab && !end && !bomb)
             hud.status(self, replaceSeconds(), quickDelay, opponent, died, clock - markTime);
+        if (!paused && !tab && !end && bomb)
+            hud.killMark(opponent, died, clock - markTime);
         if (!paused && !tab) {
             if (radio >= 0 && clock < radioUntil && self.hp && !typing) {
                 hud.rect(22, 338, 300, 208, hud.dark, .74f);
@@ -1360,7 +1427,7 @@ struct Game {
             for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
                 if (clock - it->time > 10 && !typing)
                     break;
-                hud.text(16, y, 18, it->text, it->color);
+                hud.text(16, y, 18, it->text, it->color, 0, typing ? 1.f : std::clamp(10.f - clock + it->time, 0.f, 1.f));
                 y -= 22;
             }
             if (typing) {
@@ -1453,7 +1520,7 @@ int main(int argc, char **argv) try {
     bool bombMode = false, explicitMap = false;
     std::string rotation;
     std::vector<int> playlist;
-    int pistolCard = USP45;
+    int pistolCard = USP45, extendedCard = -1, meleeCard = Gurkha;
     bool demo = false, quick = false, cm901 = false, mp5 = false, ak47 = false, m16 = false, trg = false, magnum = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
@@ -1504,9 +1571,20 @@ int main(int argc, char **argv) try {
             if (pistolCard == USP45 && val != "USP45" && val != "Magnum")
                 throw std::runtime_error("Expected --secondary USP45, Magnum, DesertEagle, Anaconda or B93R");
             magnum = val == "Magnum";
+        } else if (opt == "--melee") {
+            meleeCard = Gurkha;
+            for (int i = Lobby::firstBlade; i < Lobby::cardCount; ++i)
+                if (val == Lobby::card(i).name)
+                    meleeCard = i;
+            if (meleeCard == Gurkha && val != "Gurkha")
+                throw std::runtime_error("Expected --melee Gurkha, CombatKnife, TigerStripe or Axe");
         } else if (opt == "--primary") {
-            if (val != "M4A1" && val != "CM901" && val != "AK47" && val != "M16" && val != "TRG21" && val != "MP5")
-                throw std::runtime_error("Expected --primary M4A1, AK47, M16, CM901, TRG21 or MP5");
+            extendedCard = -1;
+            for (int i = Lobby::firstPrimary; i < Lobby::firstBlade; ++i)
+                if (val == Lobby::card(i).name)
+                    extendedCard = i;
+            if (extendedCard < 0 && val != "M4A1" && val != "CM901" && val != "AK47" && val != "M16" && val != "TRG21" && val != "MP5")
+                throw std::runtime_error("Unknown primary weapon " + val);
             trg = val == "TRG21";
             cm901 = val == "CM901";
             mp5 = val == "MP5";
@@ -1644,6 +1722,11 @@ int main(int argc, char **argv) try {
         lobby.bomb = bombMode;
         lobby.rotateMaps = !rotation.empty();
         lobby.playlist = playlist;
+        if ((extendedCard >= 0 || meleeCard != Gurkha) && !lobby.arsenal)
+            throw std::runtime_error("Update game data for additional weapons and melee");
+        if (extendedCard >= 0)
+            lobby.primary = extendedCard;
+        lobby.melee = meleeCard;
         if (pistolCard >= Lobby::firstPistol) {
             if (!audio.extraSidearms)
                 throw std::runtime_error("Missing pistol update assets");
@@ -1703,7 +1786,7 @@ int main(int argc, char **argv) try {
                 if (!session)
                     session = std::make_unique<RoomSession>(server);
                 Game g(ui, audio, *session, room, name, character, lobby.listedID,
-                       lobby.primary, lobby.secondary, lobby.bomb, maps);
+                       lobby.primary, lobby.secondary, lobby.melee, lobby.bomb, maps);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;
                 AttackButtons attacks;
@@ -1812,7 +1895,9 @@ int main(int argc, char **argv) try {
                             quickTap = true;
                         if (bound(Shoot) && g.self.weapon != Gurkha && g.self.hp && !g.self.ammo &&
                             !g.self.reserve && !g.grenadeSelected && !attacks.waitFire) {
-                            if (g.self.sniper())
+                            if (g.self.extended())
+                                audio.extendedSound(g.self, "dry");
+                            else if (g.self.sniper())
                                 audio.play("trg-dry");
                             else if (g.self.weapon == M4A1 && g.self.cm901)
                                 audio.play("cm901-dry");
@@ -1943,7 +2028,7 @@ int main(int argc, char **argv) try {
                                    jump.consume(g.clock, g.world.canJump(g.self)) +
                                    ctrl.down(Crouch) * Duck + (ctrl.down(Slow) || g.walking) * Walk +
                                    ctrl.down(Refill) * Reload +
-                                   attacks.consume(g.selected, ctrl.down(Shoot), ctrl.down(Special), g.self.trg);
+                                   attacks.consume(g.selected, ctrl.down(Shoot), ctrl.down(Special), g.self.sniper());
                         }
                         if (demo && (g.self.magnum || g.self.pistol != Pistol::Standard) && g.selected != USP45)
                             g.choose(USP45);

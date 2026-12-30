@@ -279,19 +279,37 @@ struct Hud {
         }
     }
     std::map<std::string, Sprite> killArt;
+    Sprite *weaponIcon(const std::string &key) {
+        auto it = killArt.find(key);
+        if (it != killArt.end())
+            return &it->second;
+        std::string path = "kill-" + key;
+        if (!std::ifstream("assets/" + path + ".rgba")) {
+            path = "primaries/" + key + "/icon";
+            if (!std::ifstream("assets/" + path + ".rgba"))
+                return nullptr;
+        }
+        return &killArt.try_emplace(key, path).first->second;
+    }
+    void weaponStrip(const Pawn &p, bool grenade, bool available, float elapsed) {
+        if (elapsed < 0 || elapsed >= 2 || !prefs.health)
+            return;
+        const float fade = std::clamp((2 - elapsed) * 1.75f, 0.f, 1.f);
+        for (int slot = 0; slot < 4; ++slot) {
+            auto *sprite = weaponIcon(slot == 3 ? "G400" : p.item(slot).name);
+            if (!sprite)
+                continue;
+            bool active = slot == (grenade ? 3 : p.weapon);
+            float x = width / 2 + (slot - 1.5f) * 138;
+            float alpha = (active ? .9f : slot == 3 && !available ? .15f : .42f) * fade;
+            rect(x - 66, 999, 132, 54, dark, alpha * .4f);
+            sprite->fit(x - 48, 1005, 112, 40, alpha);
+            text(x - 61, 1003, 20, std::to_string(slot + 1), white, 0, alpha);
+            if (active)
+                rect(x - 66, 1052, 132, 2, yellow, alpha);
+        }
+    }
     void killLog(const KillFeed &feed) {
-        auto icon = [&](const std::string &key) -> Sprite * {
-            auto it = killArt.find(key);
-            if (it != killArt.end())
-                return &it->second;
-            std::string path = "kill-" + key;
-            if (!std::ifstream("assets/" + path + ".rgba")) {
-                path = "primaries/" + key + "/icon";
-                if (!std::ifstream("assets/" + path + ".rgba"))
-                    return nullptr;
-            }
-            return &killArt.try_emplace(key, path).first->second;
-        };
         auto tint = [](int team) { return team == 0 ? 0xed7611 : team == 1 ? 0x7ca4fc : 0xffffff; };
         float y = 18;
         for (const auto &row : feed.rows) {
@@ -305,7 +323,7 @@ struct Hud {
             };
             name(row.killer, x - 100, row.killerTeam);
             name(row.victim, x + 188, row.victimTeam);
-            if (auto *art = icon(row.weapon)) {
+            if (auto *art = weaponIcon(row.weapon)) {
                 // Storage cards are full-color rather than the brighter
                 // 112x40 kill sprites. Lift dark weapons against the strip.
                 bool card = art->w > 112 || art->h > 40;
@@ -330,7 +348,7 @@ struct Hud {
             else
                 text(x + 56, y + 10, 24, row.weapon, white, .5f);
             if ((row.wall || row.head) && phase.badge > 0) {
-                if (auto *art = icon(row.wall ? "wall" : "head"))
+                if (auto *art = weaponIcon(row.wall ? "wall" : "head"))
                     art->fit(x - 300 + phase.badgeX, y + 9 + phase.badgeY,
                              art->w * phase.badgeScale, art->h * phase.badgeScale, phase.badge);
                 else

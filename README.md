@@ -2,7 +2,7 @@
 
 An independently developed, community-driven reimplementation of the Sudden Attack 2 client and multiplayer server for game preservation and interoperability. Original game assets are required and are not distributed through this repository.
 
-Play on **13 maps** with **18 characters** and up to **16 players per room**. The server balances teams and can fill open slots with bots. Choose from six primaries and five sidearms, plus the Gurkha and G400.
+Play on **13 maps** with **18 characters** and up to **16 players per room**. The server balances teams and can fill open slots with bots. Choose from 17 primaries, five sidearms, four melee weapons and the G400 grenade.
 
 You need the replacement client and game data converted from build 00052. Only the [SA2R4 protocol](docs/protocol.md) is supported. Accounts, progression, purchases and objective modes are unavailable.
 
@@ -29,7 +29,7 @@ Double-click **`build/sa2-client.exe`** or **`play.cmd`** on Windows, or run **`
 | --- | --- |
 | Lobby | Press Enter for lobby chat or B for Normal Battle. C opens characters, I opens weapons, M opens maps and O opens options. |
 | Movement | WASD to move, Space to jump, Ctrl to crouch and Shift to walk. |
-| Weapons | 1–3 select weapons, Q switches back and R reloads. Left click attacks. Right-click to aim the CM901 or an M4A1 with the red dot equipped. Right-click with the Gurkha to stab. |
+| Weapons | Press 1–3 to select a weapon, 4 for the G400, Q to switch back and R to reload. Left-click to attack. Right-click to use a sniper scope, aim the CM901 or an equipped M4A1 red dot, or use a melee weapon’s alternate attack. |
 | Match | Enter opens chat, Tab shows scores and Esc opens the match menu. E requests quick respawn and N opens weapon replacement when available. |
 | Display | F11 toggles windowed and borderless. The first launch defaults to 1280×720, Medium and 62 FPS. |
 

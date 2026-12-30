@@ -172,6 +172,53 @@ int main() {
     {
         World level("assets/warehouse.txt");
         View view(arena(1));
+        if (view.hasWX) {
+            Preview preview;
+            Hud hud(arena(1));
+            for (unsigned i = 1; i <= std::size(primaries) + std::size(blades) - 1; ++i) {
+                Pawn p;
+                p.id = 1;
+                p.pos = level.starts[0].front().pos;
+                p.yaw = level.starts[0].front().yaw;
+                if (i <= std::size(primaries))
+                    p.primary = i;
+                else {
+                    p.melee = i - std::size(primaries);
+                    p.weapon = Gurkha;
+                }
+                std::string name = p.item().name;
+                assert(hud.weaponIcon(name));
+                view.scene(p, referenceAspect, 0);
+                preview.draw(0, Preview::newRifles + int(i) - 1, .15f, 173);
+                for (int mode = 0; mode < 4; ++mode) {
+                    p.draw = mode == 0 ? p.item().swap / 2 : 0;
+                    p.reload = mode == 1 ? p.reloadDuration() / 2 : 0;
+                    p.heavy = mode == 3 && p.weapon == Gurkha;
+                    float age = mode < 2 ? 100 : mode == 2 ? .03f : p.heavy ? .23f : p.item().interval + .05f;
+                    view.scene(p, referenceAspect, 0);
+                    Pawn remote = p;
+                    remote.id = 9;
+                    remote.pos = p.pos + look(p.yaw) * 180;
+                    remote.yaw += pi;
+                    view.actor(remote, 1, age, &level);
+                    view.weapon(p, referenceAspect, 1, age);
+                    assert(!glGetError());
+                    if (mode == 2) {
+                        hud.begin(referenceAspect);
+                        hud.weaponStrip(p, false, true, .5f);
+                        saveScreen("arsenal-" + name);
+                    }
+                }
+                if (p.pump()) {
+                    for (auto stage : {Pawn::Open, Pawn::Close}) {
+                        p.shell = stage;
+                        p.reload = p.reloadDuration() / 2;
+                        view.scene(p, referenceAspect, 0);
+                        view.weapon(p, referenceAspect, 1, 100);
+                    }
+                }
+            }
+        }
         auto checkPistol = [&](Pistol choice) {
             Pawn pistol;
             pistol.weapon = USP45;
