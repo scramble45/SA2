@@ -54,7 +54,9 @@ If the client fails to start, check `build/sa2-client.log`. To test the configur
 
 ## Primary weapon
 
-With v0.1.7 game data, open **Inventory → Weapons**, select **AK47** or **M4A1** and click **Equip** before joining. The selection lasts for this session. You can also launch with `--primary AK47`. The default remains M4A1. Merge the updated `build/assets` folder to install the AK47 models, inventory image and audio. Keep your settings and server configuration.
+Open **Inventory → Weapons**, select **AK47**, **M4A1**, **M16** or **TRG21** and click **Equip** before joining. The selection lasts for this session. The default remains M4A1. A command-line selection such as `--primary TRG21` works with the same files.
+
+For the TRG21, use v0.1.27 game data and a server advertising SR1. Merge the updated `build/assets` folder, keeping your settings and server configuration. Right-click cycles between 20° zoom, 7° zoom and the normal view. Stop moving for a steady scoped shot. Left-click once per shot. The bolt cycles automatically and returns you to the selected zoom.
 
 ## Graphics and upgrades
 

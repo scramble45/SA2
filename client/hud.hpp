@@ -205,6 +205,18 @@ struct Hud {
         if (!name.empty())
             text(cx, 585, 16, name, 0xff4848, .5f);
     }
+    std::unique_ptr<Sprite> optic;
+    void scope() {
+        if (!optic)
+            optic = std::make_unique<Sprite>("TRG21/scope");
+        float w = 1080.f * optic->w / optic->h;
+        float margin = (width - w) * .5f;
+        optic->fit(margin, 0, w, 1080);
+        if (margin > 0) {
+            rect(0, 0, margin, 1080, 0);
+            rect(width - margin, 0, margin, 1080, 0);
+        }
+    }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const std::string &kill, int killWeapon,
               const std::string &enemyName, int reticleFrame, const char *killRifle = nullptr, int grenadeAmmo = -1,
@@ -250,7 +262,8 @@ struct Hud {
                 text(width - 176, 62, 23, "HEADSHOT", yellow, .5);
         }
         if (p.hp && !end) {
-            aim(cx, enemyName, reticleFrame);
+            if (!p.sniper() || grenadeAmmo >= 0)
+                aim(cx, enemyName, reticleFrame);
             if (prefs.hitMarker && hit > 0) {
                 color(white);
                 glLineWidth(2);

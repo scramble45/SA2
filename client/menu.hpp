@@ -331,13 +331,17 @@ struct Lobby {
     };
     std::optional<Scenery> scenery;
     Preview heroModel;
-    static constexpr int akCard = 3, m16Card = 4;
+    static constexpr int akCard = 3, m16Card = 4, trgCard = 5;
+    bool trgAvailable = std::ifstream("assets/TRG21/weapon.bin").good() &&
+                        std::ifstream("assets/TRG21/scope.rgba").good() &&
+                        std::ifstream("assets/inventory/weapon-trg21.rgba").good() &&
+                        std::ifstream("assets/audio/trg-shot.wav").good();
     bool m16Available = std::ifstream("assets/M16/weapon.bin").good() &&
                         std::ifstream("assets/inventory/weapon-m16.rgba").good();
     bool akAvailable = std::ifstream("assets/AK47/weapon.bin").good() &&
                        std::ifstream("assets/inventory/weapon-ak47.rgba").good();
     int primary = M4A1;
-    static const Tuning &card(int id) { return id == m16Card ? m16Tuning : id == akCard ? ak47Tuning : loadout[id]; }
+    static const Tuning &card(int id) { return id == trgCard ? trgTuning : id == m16Card ? m16Tuning : id == akCard ? ak47Tuning : loadout[id]; }
     int viewed = 0, inventoryTab = 1, filter = 0, firstRow = 0, previewWeapon = -1;
     int equipped[2] = {0, 1};
     bool slots = false, description = false;
@@ -398,6 +402,7 @@ struct Lobby {
         // Preview 3 is the separate cinematic prop for the lobby intro.
         heroModel.draw(storage ? viewed : character,
                        intro            ? 3
+                       : item == trgCard ? 6
                        : item == m16Card ? 5
                        : item == akCard ? 4
                                         : item,
@@ -427,7 +432,7 @@ struct Lobby {
     void equip() {
         if (!inventoryTab && !catalog && (previewWeapon == M4A1 || previewWeapon >= akCard)) {
             primary = previewWeapon;
-            sound.play(primary == m16Card ? "m16-equip" : primary == akCard && sound.clips.count("ak-equip") ? "ak-equip" : "equip", .45f);
+            sound.play(primary == trgCard ? "trg-equip" : primary == m16Card ? "m16-equip" : primary == akCard && sound.clips.count("ak-equip") ? "ak-equip" : "equip", .45f);
         }
         if (inventoryTab == 1 && !catalog) {
             character = viewed;
@@ -607,8 +612,9 @@ struct Lobby {
                 if (!filter || families[id].team == filter - 1)
                     list.push_back(id);
         } else if (!inventoryTab) {
-            for (int id : {int(M4A1), akCard, m16Card, int(USP45), int(Gurkha)}) {
-                if ((id == akCard && !akAvailable) || (id == m16Card && !m16Available))
+            for (int id : {int(M4A1), akCard, m16Card, trgCard, int(USP45), int(Gurkha)}) {
+                if ((id == akCard && !akAvailable) || (id == m16Card && !m16Available) ||
+                    (id == trgCard && !trgAvailable))
                     continue;
                 if (!filter || filter == (id >= akCard ? 1 : id + 1))
                     list.push_back(id);
@@ -616,7 +622,7 @@ struct Lobby {
             if (std::find(list.begin(), list.end(), previewWeapon) == list.end())
                 previewWeapon = list.empty() ? -1 : list.front();
         }
-        const char *thumbs[] = {"weapon-m4a1", "weapon-usp45", "weapon-gurkha", "weapon-ak47", "weapon-m16"};
+        const char *thumbs[] = {"weapon-m4a1", "weapon-usp45", "weapon-gurkha", "weapon-ak47", "weapon-m16", "weapon-trg21"};
         int scroll = std::max(0, (int(list.size()) + 2) / 3 - 3);
         if (scroll) {
             ui.rect(1701, 217, 7, 481, 0x10151a);

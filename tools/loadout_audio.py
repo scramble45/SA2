@@ -106,6 +106,8 @@ def timed_clip(anim, bank, action, *, export=None):
         if anim.exports[notify].kind == 'SA2AnimNotify_Reloaded':
             print(f'{sequence} reload notification at {when:.6f} s')
             continue
+        if anim.exports[notify].kind == 'SA2AnimNotify_ShellEject':
+            continue
         cue = anim.path(anim.properties(notify)[0]['SoundCue'])
         wave, = cue_waves(bank, cue)
         decoded = np.frombuffer(sfx.sound(bank, wave), '<i2').reshape(-1, 2)
@@ -194,7 +196,19 @@ def build(content, output, inspect=False):
                               ('m16-reload', 37, reloads[0]), ('m16-empty-reload', 48, reloads[1])]:
         action = dict(sequence=clip['ArmAnimName'], seconds=clip['Duration'])
         write(key, m16, action['sequence'], timed_clip(anim, m16, action, export=export))
-    if len(manifest) != 37 or len({row.split()[0] for row in manifest}) != len(manifest):
+    trg = bank('sa2_weapon_trg')
+    rifle = level.Package(weapons / 'SA2Weapon_TRG21.upk')
+    spec = settings(rifle, 117)
+    emit(['trg-shot'], spec['fire'][0]['cue'])
+    emit(['trg-dry'], spec['dry'])
+    emit(['trg-near', 'trg-far'], trg.path(68))
+    for key, field in [('trg-in', 'ZoomInSound'), ('trg-out', 'ZoomOutSound')]:
+        emit([key], rifle.path(rifle.properties(117)[0][field]))
+    anim = level.Package(next((root / 'Animation/Anim_Original').rglob('Anim_PC_FP_TRG21.upk')))
+    for key, export, action in [('trg-equip', 47, spec['equip']), ('trg-bolt', 57, spec['fire'][0]),
+                                ('trg-reload', 56, spec['reload'][0]), ('trg-empty-reload', 51, spec['reload'][1])]:
+        write(key, trg, action['sequence'], timed_clip(anim, trg, action, export=export))
+    if len(manifest) != 47 or len({row.split()[0] for row in manifest}) != len(manifest):
         raise ValueError('Unexpected loadout clip set')
     (out / 'loadout.txt').write_text('\n'.join(manifest)+'\n', encoding='ascii')
     print(f'Exported {len(manifest)} stereo effects to {out}')

@@ -56,6 +56,11 @@ struct Game {
         return left >= 0 && (self.pos - spawnPosition).len() <= 200 ? int(left) + 1 : -1;
     }
     float lastKill = -20;
+    int previousZoom = 0;
+    float zoomChange = -10;
+    static float zoomFov(int level) {
+        return level == 1 ? 20.f : level == 2 ? 7.f : prefs.fov ? 90.f : 85.f;
+    }
     bool newRound = true;
 
     Connection stream;
@@ -179,7 +184,7 @@ struct Game {
             fallback.revenge = lethalTarget == victimID && lethalFrom != id ? lethalFrom : -1;
         }
         killRifle = killWeapon == M4A1 && lethalTarget == victimID && pawns.count(lethalFrom) &&
-                       (pawns.at(lethalFrom).ak47 || pawns.at(lethalFrom).m16)
+                       (pawns.at(lethalFrom).ak47 || pawns.at(lethalFrom).m16 || pawns.at(lethalFrom).trg)
                          ? pawns.at(lethalFrom).item(M4A1).name : nullptr;
         lethalTarget = -1;
         if (victimID == id || mine) {
@@ -367,6 +372,8 @@ struct Game {
                     stream.output += "CQ_BulletImpact\n";
                 } else if (capability == "BW1" && sound.clips.count("call-Flyby-1"))
                     stream.output += "CQ_BulletWhip\n";
+                else if (capability == "SR1" && view.hasTRG)
+                    stream.output += "CQ_SR1\n";
                 else if (capability == "M16" && view.hasM16)
                     stream.output += "CQ_M16\n";
                 else if (capability == "G4" && view.hasG400) {
@@ -512,6 +519,14 @@ struct Game {
             extension.clear();
             in >> extension;
         }
+        unsigned trgMask = 0, low = 0, high = 0;
+        if (extension == "SR1") {
+            if (!view.hasTRG || !(in >> trgMask >> low >> high) || trgMask >= (1u << n) ||
+                (trgMask & (rifles | m16Mask)) || (low & high) || ((low | high) & ~trgMask))
+                return false;
+            extension.clear();
+            in >> extension;
+        }
         bool hasSpread = extension == "SP1";
         if (!extension.empty() && (!hasSpread || !authoritative.read(in)))
             return false;
@@ -527,7 +542,11 @@ struct Game {
                 return false;
             p.ak47 = rifles & (1u << i);
             p.m16 = m16Mask & (1u << i);
-            if ((p.ak47 || p.m16) && p.weapon == M4A1) {
+            p.trg = trgMask & (1u << i);
+            p.zoom = (low & (1u << i)) ? 1 : (high & (1u << i)) ? 2 : 0;
+            if (p.zoom && (!p.sniper() || !p.hp))
+                return false;
+            if ((p.ak47 || p.m16 || p.trg) && p.weapon == M4A1) {
                 p.reload *= p.item().reload / reloadTime;
                 p.draw *= p.item().swap / loadout[M4A1].swap;
             }
@@ -537,7 +556,12 @@ struct Game {
                 auto &old = pawns.at(p.id);
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
-                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47 && p.m16 == old.m16;
+                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47 && p.m16 == old.m16 && p.trg == old.trg;
+                if (p.id == id && p.hp && p.zoom != old.zoom) {
+                    zoomChange = clock;
+                    previousZoom = old.zoom;
+                    sound.play(p.zoom ? "trg-in" : "trg-out", .55f);
+                }
                 if (!continuous || p.shots < old.shots) {
                     if (p.id == id)
                         fireCamera = {};
@@ -552,6 +576,7 @@ struct Game {
                     }
                     if (p.draw > 0)
                         sound.play(p.weapon == Gurkha ? "knife-equip"
+                                   : p.sniper() ? "trg-equip"
                                    : p.weapon == M4A1 && p.m16 ? "m16-equip"
                                    : p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-equip")
                                        ? "ak-equip"
@@ -580,6 +605,8 @@ struct Game {
                         cue = p.emptyReload ? "ak-empty-reload" : "ak-reload";
                     if (p.weapon == M4A1 && p.m16)
                         cue = p.emptyReload ? "m16-empty-reload" : "m16-reload";
+                    if (p.sniper())
+                        cue = p.emptyReload ? "trg-empty-reload" : "trg-reload";
                     sound.play(cue, .65f * gain, pan);
                 }
                 if (old.hp > 0 && !p.hp) {
@@ -773,6 +800,12 @@ struct Game {
         view.blood.update(clock);
         post.beginScene();
         float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
+        bool scoped = self.hp && self.sniper() && self.zoom;
+        if (scoped) {
+            float duration = previousZoom == 1 && self.zoom == 2 ? .065476f : .059524f;
+            float blend = std::clamp((clock - zoomChange) / duration, 0.f, 1.f);
+            widening = zoomFov(previousZoom) * (1 - blend) + zoomFov(self.zoom) * blend - zoomFov(0);
+        }
         float kick = self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f;
         view.scene(camera, ratio, kick, tick * dt + clock - updated, clock, widening, roll);
         AimPick pick{camera.eye(), look(camera.yaw, camera.pitch + kick), self.team};
@@ -799,8 +832,11 @@ struct Game {
         gunner.reload = std::max(0.f, self.reload - (clock - updated));
         gunner.draw = std::max(0.f, self.draw - (clock - updated));
         auto hand = grenades.hand(id);
-        view.weapon(gunner, ratio, clock, age, hand.stage, hand.ticks * dt + elapsed);
+        if (!scoped)
+            view.weapon(gunner, ratio, clock, age, hand.stage, hand.ticks * dt + elapsed);
         hud.begin(ratio);
+        if (scoped)
+            hud.scope();
         int picked = pick.visible(world);
         Vec forward = pick.direction, right = look(yaw + pi * .5f), up = cross(forward, right);
         right = right * std::cos(roll) - up * std::sin(roll);
@@ -942,7 +978,7 @@ int main(int argc, char **argv) try {
     bool maximum = false, manual = false;
     float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
-    bool demo = false, quick = false, ak47 = false, m16 = false;
+    bool demo = false, quick = false, ak47 = false, m16 = false, trg = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
         if (opt == "--check-server")
@@ -976,8 +1012,9 @@ int main(int argc, char **argv) try {
             if (!mapId)
                 throw std::runtime_error("Unknown map " + val);
         } else if (opt == "--primary") {
-            if (val != "M4A1" && val != "AK47" && val != "M16")
-                throw std::runtime_error("Expected --primary M4A1, AK47 or M16");
+            if (val != "M4A1" && val != "AK47" && val != "M16" && val != "TRG21")
+                throw std::runtime_error("Expected --primary M4A1, AK47, M16 or TRG21");
+            trg = val == "TRG21";
             m16 = val == "M16";
             ak47 = val == "AK47";
             if (ak47 && !std::ifstream("assets/AK47/weapon.bin"))
@@ -1090,6 +1127,11 @@ int main(int argc, char **argv) try {
         audio.adjust(prefs);
         Hud labels;
         Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, server);
+        if (trg) {
+            if (!lobby.trgAvailable)
+                throw std::runtime_error("Missing TRG21 game data");
+            lobby.primary = Lobby::trgCard;
+        }
         if (m16) {
             if (!lobby.m16Available)
                 throw std::runtime_error("Missing M16 game data");
@@ -1225,6 +1267,9 @@ int main(int argc, char **argv) try {
                         if (bound(Use) && !g.self.hp && g.quickDelay >= 0 &&
                             g.self.dead <= autoRespawnDelay - g.quickDelay)
                             quickTap = true;
+                        if (bound(Shoot) && g.self.sniper() && g.self.hp && !g.self.ammo &&
+                            !g.self.reserve && !g.grenadeSelected && !attacks.waitFire)
+                            audio.play("trg-dry");
                         attacks.press(bound(Shoot), bound(Special));
                         if (bound(Leap) && g.self.hp)
                             jump.press(g.clock);
@@ -1260,6 +1305,8 @@ int main(int argc, char **argv) try {
                         }
                         if (ev.type == SDL_MOUSEMOTION && !demo) {
                             float speed = sensitivity;
+                            if (g.self.zoom)
+                                speed /= 1.f + 3.f * g.self.zoom; // SA2PlayerInput, sniper mode
                             if (ctrl.acceleration)
                                 speed *=
                                     1 +
@@ -1317,9 +1364,15 @@ int main(int argc, char **argv) try {
                                    jump.consume(g.clock, g.world.canJump(g.self)) +
                                    ctrl.down(Crouch) * Duck + (ctrl.down(Slow) || g.walking) * Walk +
                                    ctrl.down(Refill) * Reload +
-                                   attacks.consume(g.selected, ctrl.down(Shoot), ctrl.down(Special));
+                                   attacks.consume(g.selected, ctrl.down(Shoot), ctrl.down(Special), g.self.trg);
                         }
-                        if (demo)
+                        if (demo && g.self.sniper())
+                            keys = age < .5                 ? Forward
+                                   : age > .7 && age < .9   ? Alternate
+                                   : age > 1 && age < 1.6   ? Fire
+                                   : age > 3 && age < 3.3   ? Alternate
+                                                            : 0;
+                        else if (demo)
                             keys = age < .7                 ? Forward
                                    : age > 1 && age < 1.6   ? Fire
                                    : age > 1.9 && age < 2.1 ? Reload

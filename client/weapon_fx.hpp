@@ -24,7 +24,7 @@ class WeaponFX {
     struct Shot {
         int slot, serial, tick;
         float start;
-        bool ak47, m16, drawn = false;
+        bool ak47, m16, trg, drawn = false;
     };
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
@@ -158,7 +158,7 @@ void main() {
         history.erase(std::remove_if(history.begin(), history.end(),
                                      [&](const Shot &s) {
                                          return now - s.start >= 1 || s.slot != p.weapon ||
-                                                s.ak47 != p.ak47 || s.m16 != p.m16 || now < s.start;
+                                                s.ak47 != p.ak47 || s.m16 != p.m16 || s.trg != p.trg || now < s.start;
                                      }),
                       history.end());
         return history;
@@ -299,7 +299,7 @@ void main() {
                 continue;
             if (history.size() >= 12)
                 history.erase(history.begin());
-            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47, p.m16});
+            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47, p.m16, p.trg});
         }
     }
     WeaponFX() {
@@ -308,7 +308,9 @@ void main() {
             load(input);
     }
     bool installed() const { return !sheets.empty(); }
-    Vec socket(int slot, bool shell, bool ak47 = false, bool m16 = false) const {
+    Vec socket(int slot, bool shell, bool ak47 = false, bool m16 = false, bool trg = false) const {
+        if (trg && slot == M4A1)
+            return shell ? Vec{9.238319f, 1.055205f, 7.25f} : Vec{88.578323f, 0, 7};
         if (m16 && slot == M4A1)
             return m16Sockets[shell];
         return ak47 && slot == M4A1 ? akSockets[shell] : sockets[slot * 2 + shell];
@@ -357,9 +359,12 @@ void main() {
         program.UseProgram(program.program);
         for (auto &shot : history) {
             shot.drawn = true;
-            float age = now - shot.start;
             for (bool shell : {false, true}) {
                 if (shell ? !prefs.shell : !prefs.flash)
+                    continue;
+                // FP_Prefire_TRG #57 ejects the case during bolt travel.
+                float age = now - shot.start - (shell && shot.trg && shot.slot == M4A1 ? .5354f : 0);
+                if (age < 0)
                     continue;
                 int type = (shell ? 4 : 0) + 2 * shot.slot + !first;
                 for (auto &layer : systems[type][unsigned(shot.serial) % 8]) {
@@ -367,7 +372,7 @@ void main() {
                     if (age >= layer.life || (smoke && prefs.effect >= 2) ||
                         (prefs.effect == 3 && !shell && layer.sheet != 2823 && layer.sheet != 2890))
                         continue;
-                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16) + layer.offset +
+                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg) + layer.offset +
                                 layer.velocity * age + layer.acceleration * (.5f * age * age);
                     Vec center = origin + x * local.x + y * local.y + z * local.z;
                     billboard(layer, center, age, scale, shell ? 2 : smoke ? 1 : 0);

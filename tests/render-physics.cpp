@@ -155,9 +155,10 @@ int main() {
         for (int family = 0; family < int(families.size()); ++family) {
             Pawn shooter = camera;
             shooter.weapon = M4A1;
-            for (std::string rifle : {"ak", "m4", "m16"}) {
+            for (std::string rifle : {"ak", "m4", "m16", "trg"}) {
                 bool m16 = rifle == "m16";
                 shooter.ak47 = rifle == "ak";
+                shooter.trg = rifle == "trg";
                 shooter.m16 = m16;
                 shooter.character = family;
                 for (int stage = 0; stage < (family == 0 || family == 6 ? 5 : 1); ++stage) {
@@ -171,6 +172,7 @@ int main() {
                     remote.yaw = 2.f;
                     remote.weapon = M4A1;
                     remote.ak47 = shooter.ak47;
+                    remote.trg = shooter.trg;
                     remote.m16 = m16;
                     remote.character = family;
                     for (bool crouch : {false, true}) {
@@ -202,6 +204,7 @@ int main() {
                 if (!family)
                     saveScreen(rifle + "-recovery");
             }
+            shooter.trg = false;
             shooter.m16 = false;
             shooter.ak47 = true;
             assert(view.hasG400);

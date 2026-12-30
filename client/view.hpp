@@ -673,11 +673,19 @@ struct RiggedWeapon {
     }
 };
 struct View {
-    std::unique_ptr<RiggedWeapon> ak, m16, m4, grenade;
+    std::unique_ptr<RiggedWeapon> ak, m16, trg, m4, grenade;
     bool fullAK = std::ifstream("assets/rifles/AK47/motion.txt").good();
     bool fullM4 = std::ifstream("assets/rifles/M4A1/motion.txt").good();
+    bool hasTRG = std::ifstream("assets/TRG21/weapon.bin").good() &&
+                  std::ifstream("assets/TRG21/scope.rgba").good() &&
+                  std::ifstream("assets/audio/trg-shot.wav").good();
     bool hasM16 = std::ifstream("assets/M16/weapon.bin").good();
     RiggedWeapon &rifleRig(const Pawn &p) {
+        if (p.trg && hasTRG) {
+            if (!trg)
+                trg = std::make_unique<RiggedWeapon>("TRG21", 599, 10, 31218);
+            return *trg;
+        }
         if (!p.ak47 && !p.m16) {
             if (!m4)
                 m4 = std::make_unique<RiggedWeapon>("rifles/M4A1", 566, 20, 30786, "rifle");
@@ -1026,7 +1034,7 @@ struct View {
         bool swap = p.hp && (animated || p.weapon != M4A1);
         bool throwing = animated && grenadeStage >= 0 && hasG400;
         bool custom = !throwing && animated && p.weapon == M4A1 &&
-                      ((p.ak47 && hasAK) || (p.m16 && hasM16));
+                      ((p.ak47 && hasAK) || (p.m16 && hasM16) || (p.trg && hasTRG));
         Model &attachment = throwing            ? g400().gun
                             : custom            ? rifleRig(p).gun
                             : p.weapon == M4A1  ? gun
@@ -1116,7 +1124,7 @@ struct View {
                         vertex.pos = vertex.pos + kick;
                         if (burst && !custom && i >= batches) {
                             auto local = part.vertices[index - offset - 1].pos;
-                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16);
+                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16, p.trg);
                             if (d.dot(d) < nearest) {
                                 nearest = d.dot(d);
                                 barrelKick = kick;
@@ -1176,7 +1184,7 @@ struct View {
             return;
         }
         const auto &spec = p.item();
-        if ((p.ak47 || p.m16 || fullM4) && p.weapon == M4A1) {
+        if ((p.ak47 || p.m16 || p.trg || fullM4) && p.weapon == M4A1) {
             const char *action = p.draw > 0                ? "select"
                                  : p.reload > 0            ? (p.emptyReload ? "reload" : "reload1")
                                  : shotAge < spec.interval ? "fire"
@@ -1184,10 +1192,10 @@ struct View {
             float phase = p.draw > 0                ? 1 - p.draw / spec.swap
                           : p.reload > 0            ? 1 - p.reload / spec.reload
                           : shotAge < spec.interval ? shotAge / spec.interval
-                                                    : std::fmod(time, 8.f) / 8.f;
+                                                    : p.trg ? std::fmod(time, 10.f) / 10.f : std::fmod(time, 8.f) / 8.f;
             // FireAutomaticPostFire is interruptible by firing, drawing and reloading.
             float recovery = shotAge - spec.interval;
-            float duration = p.m16 ? 1.02f : p.ak47 ? 1.319f : 1.524f;
+            float duration = p.trg ? .98f : p.m16 ? 1.02f : p.ak47 ? 1.319f : 1.524f;
             auto &rig = rifleRig(p);
             if (!p.draw && !p.reload && recovery >= 0 && recovery < duration &&
                 rig.motion.clips.count("postfire")) {

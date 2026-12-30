@@ -381,7 +381,16 @@ struct Sound {
         bool pistol = p.weapon == USP45;
         bool m16 = p.m16 && !pistol && clips.count("m16-shot");
         bool ak = p.ak47 && !pistol && clips.count("ak-shot1");
-        if (prefs.gunStyle) {
+        if (p.sniper() && clips.count("trg-shot")) {
+            if (listener.id == p.id) {
+                play("trg-shot", .57f, 0, -age);
+                play("trg-bolt", .65f, 0, -age);
+            } else {
+                auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
+                play("trg-near", .58f * gain * gain, pan, -age);
+                play("trg-far", .4f * gain * (1 - gain), pan, .15f - age);
+            }
+        } else if (prefs.gunStyle) {
             bool local = listener.id == p.id;
             auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
             play(std::string(pistol ? "sa1-usp-" : "sa1-") + (local ? "shot" : "near"),

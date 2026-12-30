@@ -61,6 +61,9 @@ for platform in linux windows; do
     ln -s "$root/build/assets" assets
     args=(--host 127.0.0.1 --port "$port" --name "$platform" --room "$platform" --map WareHouse
           --quick --demo --max-graphics --width 1280 --height 720 --seconds 2.7 --capture frame.ppm)
+    if [[ -f assets/TRG21/weapon.bin ]]; then
+        args+=(--primary TRG21)
+    fi
     run=(env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
          LANG=C.UTF-8 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
          SA2_SETTINGS=gameplay.ini xvfb-run -a -s '-screen 0 1440x900x24')
@@ -77,6 +80,10 @@ for platform in linux windows; do
     mv frame.ppm "$out/$platform.ppm"
     grep -q "Joined Warehouse as $platform " "$out/$platform.log"
     grep -E 'Final snapshot [0-9]+ players 2 ammo [0-9]+ shots [1-9]' "$out/$platform.log"
+    if [[ -f assets/TRG21/weapon.bin ]]; then
+        grep -q "primary TRG21" "$out/$platform.log"
+        grep -q "ammo 4 shots 1" "$out/$platform.log"
+    fi
     python3 -I - "$out/$platform.ppm" <<'PY'
 import sys
 with open(sys.argv[1], 'rb') as frame:
@@ -86,6 +93,14 @@ with open(sys.argv[1], 'rb') as frame:
     rgb = frame.read()
     assert len(rgb) == 1280 * 720 * 3
     assert len(set(rgb[::23])) > 80, 'Unexpected flat frame'
+    from pathlib import Path
+    if Path('assets/TRG21/weapon.bin').exists():
+        def pixel(x):
+            start = 3 * (360 * 1280 + x)
+            return tuple(rgb[start:start+3])
+        assert pixel(100) == pixel(1180) == (0, 0, 0), 'Scope border missing'
+        r, g, b = pixel(640)
+        assert r > 215 and max(g, b) < 35, 'Scope center missing'
 PY
 done
 test "$(grep -c 'Joined player' "$out/server.log")" -eq 2

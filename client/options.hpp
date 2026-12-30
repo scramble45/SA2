@@ -152,10 +152,9 @@ struct AttackButtons {
         fire |= left && !waitFire;
         special |= right && !waitSpecial;
     }
-    int consume(int slot, bool left, bool right) {
+    int consume(int slot, bool left, bool right, bool sniper = false) {
         int keys = (fire || (left && !waitFire)) ? Fire : 0;
-        // Neither of the installed firearm assemblies has a sight.
-        if (slot == Gurkha && (special || (right && !waitSpecial)))
+        if ((slot == Gurkha || (slot == M4A1 && sniper)) && (special || (right && !waitSpecial)))
             keys |= Alternate;
         fire = special = false;
         return keys;

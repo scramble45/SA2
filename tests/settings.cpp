@@ -32,6 +32,10 @@ int main() {
         assert(input.consume(weapon, false, false) == 0);
         assert(input.consume(weapon, true, true) == (weapon == Gurkha ? Fire | Alternate : Fire));
     }
+    input.press(false, true);
+    input.release(false, false);
+    assert(input.consume(M4A1, false, false, true) == Alternate);
+    assert(input.consume(M4A1, false, false, true) == 0);
     Options initial;
     assert(initial.width == 1280 && initial.height == 720 && initial.mode == 1 && initial.cap() == 62);
     int table[][7] = {
