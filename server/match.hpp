@@ -298,7 +298,9 @@ struct Match {
             p.kills++;
             scores[p.team]++;
             events += "K " + p.name + " " + t.name + " " + (weight > 1 ? "1" : "0") + " " +
-                      std::to_string(p.weapon) + "\n";
+                      std::to_string(p.weapon) + " " + std::to_string(t.id) + " " +
+                      std::to_string(dir.x) + " " + std::to_string(dir.y) + " " +
+                      std::to_string(dir.z) + "\n";
             if (scores[p.team] >= limit)
                 intermission = 360;
         }

@@ -141,10 +141,13 @@ struct Game {
             return true;
         if (kind == "K") {
             std::string killer, victim;
-            int head;
-            if (!(in >> killer >> victim >> head >> killWeapon) || killWeapon < 0 || killWeapon > 2 ||
-                !label(killer, 16) || !label(victim, 16))
+            int head, victimID;
+            Vec direction;
+            if (!(in >> killer >> victim >> head >> killWeapon >> victimID >> direction) ||
+                !std::isfinite(direction.len()) || direction.len() > 1.01f || killWeapon < 0 ||
+                killWeapon > 2 || !label(killer, 16) || !label(victim, 16))
                 return false;
+            view.impacts[victimID] = {direction, bool(head)};
             kill = killer + "   " + (head ? "HEADSHOT" : loadout[killWeapon].name) + "   " + victim;
             killTime = clock;
             if (self.name == killer) {
@@ -169,6 +172,8 @@ struct Game {
         for (int i = 0; i < n; i++) {
             Pawn p;
             if (!(in >> p) || !label(p.name, 16) || p.team < 0 || p.team > 1 ||
+                !std::isfinite(p.dead) || p.dead > 10.1f || p.dead < 0 || !std::isfinite(p.vel.len()) ||
+                p.vel.len() > 5000 || !std::isfinite(p.yaw) || !std::isfinite(p.pitch) ||
                 !std::isfinite(p.pos.len()) || p.pos.len() > 100000 || p.character < 0 ||
                 p.character >= int(families.size()) || families[p.character].team != p.team ||
                 p.weapon < 0 || p.weapon > 2 || !std::isfinite(p.draw) || p.draw < 0 || p.draw > 1.2f ||
@@ -275,6 +280,16 @@ struct Game {
         if (!end)
             for (auto i : pending)
                 world.move(self, i);
+        for (auto it = view.corpses.begin(); it != view.corpses.end();)
+            if (!state.count(it->first) || state.at(it->first).hp || state.at(it->first).dead < 5)
+                it = view.corpses.erase(it);
+            else
+                ++it;
+        for (auto it = view.impacts.begin(); it != view.impacts.end();)
+            if (!state.count(it->first) || state.at(it->first).hp)
+                it = view.impacts.erase(it);
+            else
+                ++it;
         pawns.swap(state);
         return true;
     }
@@ -298,9 +313,19 @@ struct Game {
         self.yaw = yaw;
         self.pitch = pitch;
         float age = clock - shot;
-        view.scene(self, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f, aim);
+        Pawn camera = self;
+        if (!self.hp) {
+            auto dir = look(self.yaw, -.43f);
+            auto target = self.pos + Vec{0, 0, 40};
+            float back = std::max(0.f, world.trace(target, dir * -1, 186) - 6);
+            camera.pos = target - dir * back - Vec{0, 0, camera.height() - 20};
+            camera.pitch = -.43f;
+        }
+        view.scene(camera, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f, aim);
         for (auto &[pid, p] : pawns)
-            if (pid != id && (p.hp || p.dead >= 8.5f)) {
+            if (!p.hp && p.dead >= 5) {
+                view.fallen(p, world, delta, clock);
+            } else if (pid != id && p.hp) {
                 auto &xyz = shown[pid];
                 auto diff = p.pos - xyz;
                 xyz = diff.len() > 90 ? p.pos : xyz + diff * std::min(1.f, delta * 21);

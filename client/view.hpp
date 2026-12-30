@@ -1,4 +1,5 @@
 #pragma once
+#include "ragdoll.hpp"
 #include "shared.hpp"
 #include <SDL.h>
 #include <SDL_opengl.h>
@@ -215,6 +216,7 @@ inline void frames(std::vector<Vec> &out, const std::string &clip, size_t total)
         throw std::runtime_error("Mismatched animation " + clip);
 }
 struct Body {
+    Rig rig;
     Model soldier;
     std::string base;
     std::array<std::vector<Vec>, 3> weapons;
@@ -320,6 +322,55 @@ struct View {
         glLightfv(GL_LIGHT0, GL_POSITION, dir);
         level.draw();
     }
+    std::map<int, Corpse> corpses;
+    std::map<int, Impact> impacts;
+    void fallen(const Pawn &p, const World &world, float delta, float time) {
+        auto &m = body(p.character);
+        size_t n = 0;
+        for (size_t i = 0; i + 4 < m.soldier.size(); ++i)
+            n += m.soldier[i].vertices.size();
+        m.rig.load(m.base, n);
+        const auto &rig = m.rig;
+        const auto &impact = impacts[p.id];
+        int frame = 0;
+        if (!corpses.count(p.id) && p.ground && !p.duck && impact.head) {
+            frame = int(std::clamp((10 - p.dead) * 6, 0.f, 9.f));
+            Vec local = rig.pose(frame)[3] - Vec{rig.centers[0].x, rig.centers[0].y, 0};
+            Vec head = p.pos + Corpse::turn(local, p.yaw) * .7f;
+            Vec from = p.eye();
+            float dist = (head - from).len();
+            auto hip = rig.pose(frame)[0] - rig.centers[0];
+            hip.z = 0;
+            Vec support = p.pos + Corpse::turn(hip, p.yaw) * .7f + Vec{0, 0, 8};
+            if (frame < 9 && world.trace(from, (head - from).unit(), dist + 6) >= dist + 5 &&
+                world.trace(support, {0, 0, -1}, 24) < 24) {
+                actor(p, time);
+                return;
+            }
+        }
+        auto [it, born] = corpses.try_emplace(p.id);
+        auto &corpse = it->second;
+        if (born)
+            corpse.init(rig, world, p, impact.dir * (p.ground ? 210 : 385), impact.head, frame);
+        corpse.advance(rig, world, delta);
+        light(.92f, .73f);
+        size_t j = 0;
+        std::vector<Vertex> temp;
+        for (size_t i = 0; i + 4 < m.soldier.size(); ++i) {
+            auto &batch = m.soldier[i];
+            temp = batch.vertices;
+            for (auto &v : temp) {
+                v.pos = corpse.skin(rig.vertices[j], m.fall[corpse.frame * m.bodyCount + j]);
+                ++j;
+            }
+            for (size_t k = 0; k < temp.size(); k += 3) {
+                auto normal =
+                    cross(temp[k + 1].pos - temp[k].pos, temp[k + 2].pos - temp[k].pos).unit();
+                temp[k].norm = temp[k + 1].norm = temp[k + 2].norm = normal;
+            }
+            drawBatch(batch, temp.data());
+        }
+    }
     void actor(const Pawn &p, float time) {
         glPushMatrix();
         glTranslatef(p.pos.x, p.pos.y, p.pos.z);
@@ -328,6 +379,8 @@ struct View {
         glTranslatef(0, 0, -2);
         glScalef(.7f, .7f, .7f);
         auto &model = body(p.character);
+        if (!p.hp)
+            glTranslatef(-model.rig.centers[0].x, -model.rig.centers[0].y, 0);
         auto &soldier = model.soldier;
         light(.92f, .73f);
         bool moving = std::hypot(p.vel.x, p.vel.y) > 5;
