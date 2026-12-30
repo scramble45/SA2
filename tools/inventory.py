@@ -150,7 +150,7 @@ def build(content, out):
     weapons = Package(ui / 'SA2WeaponImages.upk')
     # Names are the numeric storage image IDs. See docs/inventory.md for visual matches.
     for key, index in [('mp5', 9), ('trg21', 5), ('m16', 1), ('ak47', 2), ('m4a1', 3), ('usp45', 12), ('magnum', 22),
-                       ('deserteagle', 11), ('anaconda', 25), ('b93r', 28), ('gurkha', 24)]:
+                       ('cm901', 23), ('deserteagle', 11), ('anaconda', 25), ('b93r', 28), ('gurkha', 24)]:
         save(out, 'weapon-' + key, texture(weapons, 'WeaponImage_' + str(index)))
 
 

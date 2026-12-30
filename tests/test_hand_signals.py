@@ -15,8 +15,8 @@ ASSETS = models.ROOT/'build/assets'
 
 class HandSignals(unittest.TestCase):
     def test_banks(self):
-        for weapon, expected in zip(('M4A1','AK47','M16','MP5','G400','TRG21','Magnum','USP45','Gurkha'),
-                                    (20, 13, 5, 10, 9, 10, 19, 10, 2)):
+        for weapon, expected in zip(('M4A1','AK47','M16','MP5','G400','TRG21','Magnum','USP45','Gurkha','CM901'),
+                                    (20, 13, 5, 10, 9, 10, 19, 10, 2, 8)):
             with self.subTest(weapon=weapon):
                 pkg = models.Package(next(models.SOURCE.rglob(f'Anim_PC_FP_{weapon}.upk')))
                 folder = ASSETS/'signals'/weapon

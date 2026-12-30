@@ -1,4 +1,4 @@
-"""Build the optional M4A1 sight from the supplied revision 100701 packages."""
+"""Mount the M4A1 and CM901 sights from the supplied revision 100701 packages."""
 from pathlib import Path
 from struct import pack, unpack_from
 from PIL import Image
@@ -11,11 +11,18 @@ else:
     import loadout_audio, models, secondary, sfx, warehouse
 
 
-def lod(lib, mesh, index_offset, vertex_offset, indices, count):
+def mesh_data(lib, mesh):
     pkg, i = lib.lookup(mesh)
     obj = pkg.exports[i]
+    if obj.kind != 'SkeletalMesh':
+        raise ValueError('Expected a skeletal mesh for ' + mesh)
     data = memoryview(pkg.data)[pkg.properties(i)[1]:obj.offset + obj.size]
-    if (obj.kind != 'SkeletalMesh' or unpack_from('<II', data, index_offset) != (2, indices)
+    return pkg, data
+
+
+def lod(lib, mesh, index_offset, vertex_offset, indices, count):
+    pkg, data = mesh_data(lib, mesh)
+    if (unpack_from('<II', data, index_offset) != (2, indices)
             or unpack_from('<II', data, vertex_offset) != (36, count)):
         raise ValueError('Unexpected render buffers for ' + mesh)
     start = vertex_offset + 8
@@ -25,6 +32,10 @@ def lod(lib, mesh, index_offset, vertex_offset, indices, count):
     v[:, 6:8] = np.ndarray((count, 2), '<f2', data, start + 28, (36, 2))
     bones = np.ndarray(count, 'u1', data, start + 8, (36,))
     idx = np.frombuffer(data, '<u2', indices, index_offset + 8).reshape(-1, 3)[:, ::-1]
+    return v, idx, bones, sockets(pkg, data)
+
+
+def sockets(pkg, data):
     # Both attachment chains have identity rotations in their reference pose.
     base = 56 + 4 * unpack_from('<I', data, 28)[0]
     offsets, sockets = [], {}
@@ -32,43 +43,56 @@ def lod(lib, mesh, index_offset, vertex_offset, indices, count):
         name, *values = unpack_from('<i8x7f4xi', data, base + 4 + 52 * n)
         point = np.array(values[4:7]) + (offsets[values[-1]] if n else 0)
         offsets.append(point)
-        if pkg.names[name] in ('World_Dummy', 'Bone001', 'Dummy001', 'DotSight_socket'):
+        if pkg.names[name] in ('World_Dummy', 'Bone001', 'Dummy001', 'DotSight_socket', 'LaserSight_socket'):
             if not np.allclose(values[:3], 0, atol=.0001):
                 raise ValueError('Rotated socket chain')
             sockets[pkg.names[name]] = point
-    return v, idx, bones, sockets
+    return sockets
 
 
-def build(content, root):
-    lib = warehouse.Library(content)
-    info = secondary.m4_parts(content)
-    rifle = models.Package(content / secondary.ARCH / 'Weapons/SA2Weapon_M4A1.upk')
-    sight, = loadout_audio.tagged(rifle, 91, 'Meshes', array=True)
-    rail, faces, joints, mounts = lod(lib, info['rail'], 874, 428267, 19797, 5964)
-    dot, tris, _, points = lod(lib, rifle.path(sight['Mesh1P']), 232, 267647, 12036, 3741)
-    socket, = [s for s in info['optic_sockets'] if s['mesh'] == 'DotSight_000_L0']
-    mount = mounts['DotSight_socket']
+def write_sight(lib, out, rifle, part, info, mounts, batches, images, metals, laser=None):
+    sight, = loadout_audio.tagged(rifle, part, 'Meshes', array=True)
+    mesh = rifle.path(sight['Mesh1P'])
+    socket, = [s for s in info['optic_sockets'] if s['mesh'] == mesh.split('.')[1]]
+    if mesh == 'DotSight_00.DotSight_000_L0':
+        dot, tris, _, points = lod(lib, mesh, 232, 267647, 12036, 3741)
+        # Sections 0 and 1 are exterior/interior glass.
+        glass, housing = tris[:162], tris[162:]
+    elif mesh == 'DotSight_00.DotSight_002_L0':
+        dot, tris, _, points = lod(lib, mesh, 215, 116864, 5568, 1621)
+        # The open reflex has a single lens in its final section.
+        glass, housing = tris[-18:], tris[:-18]
+    else:
+        raise ValueError('Unexpected optic ' + mesh)
+    mount = mounts[sight['Socket']]
     dot[:, :3] += mount
     eye = mount + points[socket['BoneName']] + socket['RelativeLocation']
-    if not np.all(joints[faces] == joints[faces[:, :1]]):
-        raise ValueError('Mixed rail bone weights')
-    # The front sight retracts after 150 ms. The bolt follows rig joint 3.
-    batches = [(f'rail{i}', rail[faces[joints[faces[:, 0]] == i].ravel()]) for i in range(3)]
-    # Sections 0 and 1 are transparent exterior/interior glass.
-    batches.append(('housing', dot[tris[162:].ravel()]))
-    batches.append(('glass', dot[tris[:162].ravel()]))
-    images = {f'rail{i}': lib.pixels('AR_M4A1_Upper_00.AR_M4A1_Upper_000_D', 1024 if not i else 512)
-              for i in range(3)}
-    images['housing'] = lib.pixels('DotSight_00.DotSight_000_D', 1024)
+    if 'RelativeRotation' in socket:
+        # The reflex camera points slightly down. Keep the bore parallel
+        # to the shot ray by translating to its point on the lens plane.
+        pitch, yaw, roll = socket['RelativeRotation']
+        if yaw or roll:
+            raise ValueError('Unexpected sideways sight alignment')
+        eye[2] += np.tan(pitch * np.pi / 32768) * -socket['RelativeLocation'][0]
+    batches.append(('housing', dot[housing.ravel()]))
+    batches.append(('glass', dot[glass.ravel()]))
+    metals.append(mesh.removesuffix('_L0'))
+    images['housing'] = lib.pixels(metals[-1] + '_D', 1024)
     images['glass'] = Image.new('RGB', (4, 4), (133, 181, 195))
-    out = root / 'rifles/M4A1'
+    if laser:
+        side, = loadout_audio.tagged(rifle, laser, 'Meshes', array=True)
+        name = rifle.path(side['Mesh1P'])
+        lamp, faces, _, _ = lod(lib, name, 146, 94471, 4659, 1306)
+        lamp[:, :3] += mounts[side['Socket']]
+        batches.append(('laser', lamp[faces.ravel()]))
+        images['laser'] = lib.pixels(name.removesuffix('_L0') + '_D', 1024)
     out.mkdir(parents=True, exist_ok=True)
     models.write(None, out / 'sight.bin', [batches], images)
     (out / 'sight.txt').write_text(' '.join(map(str, -eye)) + '\n')
     # The supplied DXT5 normals carry X in alpha and Y in green. Keep
     # specular intensity and gloss in the other two channels.
     with (out / 'metal.bin').open('wb') as dest:
-        for base in ('AR_M4A1_Upper_00.AR_M4A1_Upper_000', 'DotSight_00.DotSight_000'):
+        for base in metals:
             normal = lib.pixels(base + '_N', 2048)
             spec = lib.pixels(base + '_S', 2048)
             if normal.size != spec.size or normal.mode != 'RGBA':
@@ -78,6 +102,27 @@ def build(content, root):
             dest.write(pack('<II', *packed.size))
             dest.write(packed.tobytes())
     print('Sight offset', -eye)
+
+
+def build(content, root):
+    lib = warehouse.Library(content)
+    info = secondary.m4_parts(content)
+    rifle = models.Package(content / secondary.ARCH / 'Weapons/SA2Weapon_M4A1.upk')
+    rail, faces, joints, mounts = lod(lib, info['rail'], 874, 428267, 19797, 5964)
+    if not np.all(joints[faces] == joints[faces[:, :1]]):
+        raise ValueError('Mixed rail bone weights')
+    # The front sight retracts after 150 ms. The bolt follows rig joint 3.
+    batches = [(f'rail{i}', rail[faces[joints[faces[:, 0]] == i].ravel()]) for i in range(3)]
+    upper = 'AR_M4A1_Upper_00.AR_M4A1_Upper_000'
+    images = {f'rail{i}': lib.pixels(upper + '_D', 1024 if not i else 512) for i in range(3)}
+    write_sight(lib, root / 'rifles/M4A1', rifle, 91, info, mounts, batches, images, [upper])
+
+    # CM901 includes the folded receiver in the animated gun. Its Evolution
+    # set pairs reflex sight 002 with laser 000 on two different sockets.
+    cm = models.Package(content / secondary.ARCH / 'Weapons/SA2Weapon_CM901.upk')
+    mounts = sockets(*mesh_data(lib, 'AR_CM901_Upper_00.AR_CM901_Upper_000_L0_Flip'))
+    write_sight(lib, root / 'CM901', cm, 69, info, mounts, [], {}, [], laser=62)
+
     bank = models.Package(next(content.rglob('SA2_Weapon_AR_PrecisionSight.upk')))
     lines = []
     audio = root / 'audio'

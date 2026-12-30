@@ -9,6 +9,7 @@ else:
     import ak47, g400, models, sidearms, trg21
 
 SETS = {'M4A1': ak47.FULL_M4, 'AK47': ak47.FULL_AK, 'M16': ak47.M16_CLIPS,
+        'CM901': ak47.CM901_CLIPS,
         'MP5': ak47.MP5_CLIPS, 'G400': g400.CLIPS, 'TRG21': trg21.CLIPS, **sidearms.CLIPS}
 SIGNALS = ('go', 'bk', 'no', 'ok', 'hold')
 

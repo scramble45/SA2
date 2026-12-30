@@ -102,7 +102,7 @@ def cue_waves(bank, path):
     return [wave for _, wave in sources]
 
 
-def timed_clip(anim, bank, action, *, export=None):
+def timed_clip(anim, bank, action, *, export=None, resolve_bank=None):
     """Place animation cues on the weapon clock. Keep overlapping tails."""
     sequence = action['sequence']
     index, = [i for i, obj in anim.exports.items()
@@ -121,8 +121,11 @@ def timed_clip(anim, bank, action, *, export=None):
         if anim.exports[notify].kind == 'SA2AnimNotify_ShellEject':
             continue
         cue = anim.path(anim.properties(notify)[0]['SoundCue'])
-        wave, = cue_waves(bank, cue)
-        decoded = np.frombuffer(sfx.sound(bank, wave), '<i2').reshape(-1, 2)
+        # The CM901's mechanical cues are interleaved with rattles from
+        # the M4A1 and M16 banks on the same notification track.
+        source = resolve_bank(cue.split('.')[0]) if resolve_bank else bank
+        wave, = cue_waves(source, cue)
+        decoded = np.frombuffer(sfx.sound(source, wave), '<i2').reshape(-1, 2)
         start = round(when * sfx.RATE)
         frames = max(frames, start + len(decoded))
         parts.append((start, decoded))
@@ -144,8 +147,10 @@ def build(content, output, inspect=False):
     knife = settings(level.Package(weapons / 'SA2Weapon_Gurkha.upk'), 23)
     magnum = settings(level.Package(weapons / 'SA2Weapon_Magnum.upk'), 16)
     smg = settings(level.Package(weapons / 'SA2Weapon_MP5.upk'), 119)
+    rifle_cm = level.Package(weapons / 'SA2Weapon_CM901.upk')
+    cm = settings(rifle_cm, 94)
     if inspect:
-        print(json.dumps([usp, knife, magnum, smg], indent=2))
+        print(json.dumps([usp, knife, magnum, smg, cm], indent=2))
         return
 
     files = {p.stem.casefold(): p for p in (root / 'SA2_Snd/Snd_Original').rglob('*.upk')}
@@ -243,7 +248,15 @@ def build(content, output, inspect=False):
     for key, export, action in [('mp5-equip', 72, smg['equip']), ('mp5-reload', 74, smg['reload'][0]),
                                 ('mp5-empty-reload', 73, smg['reload'][1])]:
         write(key, mp5, action['sequence'], timed_clip(anim, mp5, action, export=export))
-    if len(manifest) != 61 or len({row.split()[0] for row in manifest}) != len(manifest):
+    cm901 = bank('sa2_weapon_cm901')
+    emit(['cm901-shot'], cm['fire'][0]['cue'])
+    emit(['cm901-dry'], cm['dry'])
+    emit(['cm901-near', 'cm901-far'], rifle_cm.path(rifle_cm.properties(97)[0]['FireSound3P']))
+    anim = level.Package(next((root / 'Animation/Anim_Original').rglob('Anim_PC_FP_CM901.upk')))
+    for key, export, action in [('cm901-equip', 90, cm['equip']), ('cm901-reload', 93, cm['reload'][0]),
+                                ('cm901-empty-reload', 94, cm['reload'][1])]:
+        write(key, cm901, action['sequence'], timed_clip(anim, cm901, action, export=export, resolve_bank=bank))
+    if len(manifest) != 68 or len({row.split()[0] for row in manifest}) != len(manifest):
         raise ValueError('Unexpected loadout clip set')
     (out / 'loadout.txt').write_text('\n'.join(manifest)+'\n', encoding='ascii')
     print(f'Exported {len(manifest)} stereo effects to {out}')

@@ -21,6 +21,13 @@ M16_CLIPS = [('idle', 'FP_Idle_M16', 45, 49, 1),
              ('select', 'FP_Select_M16', 47, 56, 1),
              ('postfire', 'FP_PostFire_M16', 46, 55, 1)]
 
+CM901_CLIPS = [('idle', 'FP_Idle_CM901', 97, 126, 1),
+               ('fire', 'FP_Fire_CM901', 98, 121, 1),
+               ('reload', 'FP_Reload2_CM901', 94, 130, 1),
+               ('reload1', 'FP_Reload1_CM901', 93, 129, 1),
+               ('select', 'FP_Select_CM901', 90, 118, 1),
+               ('postfire', 'FP_PostFire_CM901', 92, 128, 1)]
+
 
 MP5_CLIPS = [('idle', 'FP_Idle_MP5', 78, 102, 1),
              ('fire', 'FP_Fire_MP5', 82, 99, 1),
@@ -42,6 +49,7 @@ def build(archive, out, rifle='AK47', *, full=False, override=None):
         'AK47': (FULL_AK if full else CLIPS, {1, 3, 4, 7}),
         'M4A1': (FULL_M4, {1, 3, 5, 7}),
         'M16': (M16_CLIPS, {1, 2, 4}),
+        'CM901': (CM901_CLIPS, {1, 3, 5, 7}),
         'MP5': (MP5_CLIPS, {1, 3, 5, 7, 9}),
     }[rifle]
     out.mkdir(parents=True, exist_ok=True)
@@ -55,6 +63,9 @@ def build(archive, out, rifle='AK47', *, full=False, override=None):
         if rifle == 'MP5':
             path = path.replace('AR_MP5', 'SMG_MP5')
         texture = path.replace('_L0.psk', '_D.tga')
+        if rifle == 'CM901' and part in ('Upper', 'Barrel'):
+            # PartType_Sight overrides on exports 45 and 29 fold both irons.
+            path = path.replace('_L0.psk', '_L0_Flip.psk')
         if rifle == 'M16' and part == 'Stock':
             path = path.replace('M16_Stock_000', 'M16_stock_000')
         table = models.chunks(archive.read(path))
@@ -91,9 +102,9 @@ def build(archive, out, rifle='AK47', *, full=False, override=None):
     ids = vertices.argmax(axis=1).astype('u1')
     mixed = vertices.max(axis=1) < 1
     blends, lookup = np.unique(vertices[mixed], axis=0, return_inverse=True)
-    # M4A1 exports only the eight animated bones. The remaining leaves
+    # Export only the eight animated bones. The remaining leaves
     # (including Bone_FrontSight) have no skin weights or animation tracks.
-    if rifle == "M4A1":
+    if rifle in ('M4A1', 'CM901'):
         bones = bones[:8]
         blends = blends[:, :8]
     if len(bones) + len(blends) > 256:
@@ -196,6 +207,7 @@ if __name__ == '__main__':
         build(archive, out)
         hand_rigs(archive, out)
         build(archive, out.parent / "M16", "M16")
+        build(archive, out.parent / "CM901", "CM901")
         build(archive, out.parent / "MP5", "MP5")
         for rifle in ('M4A1', 'AK47'):
             build(archive, out.parent / 'rifles' / rifle, rifle, full=True)

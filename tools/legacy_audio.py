@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def cues():
     """Yield bank suffix, cue suffix and the mixer's playback keys in variant order."""
     for key, cue in [('shot', 'AR_M4A1_Fire_1p'), ('near', 'AR_M4A1_Fire_3p'),
+                     ('cm901-shot', 'AR_CM901_Fire_1p'), ('cm901-near', 'AR_CM901_Fire_3p'),
                      ('mp5-shot', 'SMG_MP5_Fire_1p'), ('mp5-near', 'SMG_MP5_Fire_3p'),
                      ('usp-shot', 'PT_USP45_Fire_1p'), ('usp-near', 'PT_USP45_Fire_3p'),
                      ('knife-slash', 'KN_Kurkha_Fire_L'), ('knife-stab', 'KN_Kurkha_Fire_R')]:

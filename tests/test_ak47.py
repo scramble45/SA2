@@ -9,13 +9,37 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.ak47 import build, hand_rigs, source
-from tools import g400
+from tools import g400, models, precision
 
 
 class AK47(unittest.TestCase):
+    def test_cm901_reflex(self):
+        def crosses_axis(file, eye):
+            with file.open('rb') as stream:
+                while header := stream.read(models.BATCH.size):
+                    count, width, height = models.BATCH.unpack(header)
+                    stream.seek(width * height * 3, 1)
+                    vertices = np.fromfile(stream, '<f4', count * 8).reshape(-1, 3, 8)
+                    xyz = vertices[:, :, :3] + eye
+                    y, z = xyz[:, :, 1], xyz[:, :, 2]
+                    # The aiming ray intersects triangles that contain the
+                    # camera axis after projection onto the YZ plane.
+                    side = y * np.roll(z, 1, axis=1) - z * np.roll(y, 1, axis=1)
+                    inside = (side > 0).all(axis=1) | (side < 0).all(axis=1)
+                    yield bool(np.any(inside & (xyz[:, :, 0] > 0).all(axis=1)))
+
+        with TemporaryDirectory() as folder, source() as archive:
+            out = Path(folder) / 'CM901'
+            build(archive, out, 'CM901')
+            precision.build(models.SOURCE, out.parent)
+            eye = np.loadtxt(out / 'sight.txt')
+            self.assertEqual(list(crosses_axis(out / 'weapon.bin', eye)), [False] * 4)
+            self.assertEqual(list(crosses_axis(out / 'sight.bin', eye)), [False, True, False])
+
     def test_full_rifles(self):
         with TemporaryDirectory() as folder, source() as archive:
             for rifle, frames, joints, vertices, post in [('M4A1', 566, 20, 30786, 60),
+                                                          ('CM901', 566, 8, 30003, 60),
                                                           ('AK47', 524, 13, 30669, 35)]:
                 out = Path(folder) / rifle
                 build(archive, out, rifle, full=True)
