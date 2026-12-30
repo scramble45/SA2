@@ -166,9 +166,17 @@ with ExitStack() as stack:
     # Face away and shoot once to end spawn protection, then let the
     # captain finish the match with unconsumed movement still in the queue.
     guest, second = join('rematch', 'Guest', local, 1)
-    guest.sendall(b'I 30 64 0 0\n')
+    guest.sendall(b'CQ_BulletWhip\nI 30 64 0 0\n')
     until(first, lambda line: b'Guest 30 ' in line)
     leader.sendall(b'I 15 64 0 0\nI 16 16 0 0\nI 17 1 0 0\n')
+    whip = expect(second, b'SN_BulletWhip')
+    assert len(whip) == 4
+    x, y, z = map(float, whip[1:])
+    # The server rolls spread after the jump. The ear offset must be
+    # perpendicular to the actual ray, not the player's nominal +X aim.
+    assert x*x + y*y + z*z < 100**2 and x + 140 > 0
+    assert abs(x*(140+x) + y*y + z*(44+z)) < .05, whip
+    print('Enemy flyby delivered at the ear-relative closest point')
     previous = expect(first, b'SN_EndBattleBegin')[1]
     leader.sendall(b'CQ_EndBattle\nI 18 65 0 0\n')
     assert expect(first, b'SA_EndBattle')[1] == b'0'
