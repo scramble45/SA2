@@ -847,22 +847,38 @@ struct View {
                 glPopAttrib();
         }
     };
-    void actorLight(Vec pos, const Pawn *firstPerson = nullptr) {
+    struct ActorLighting {
+        ActorLighting(View &view, Vec pos, const Pawn *firstPerson = nullptr) {
+            glPushAttrib(GL_LIGHTING_BIT);
+            view.actorLight(pos, firstPerson);
+        }
+        ActorLighting(const ActorLighting &) = delete;
+        ~ActorLighting() { glPopAttrib(); }
+    };
+    void actorLight(Vec pos, const Pawn *firstPerson) {
         Vec sun = env.sun.len() > .1f ? env.sun : Vec{-.446f, .568f, .692f};
         auto sample = level.volume.at(pos, sun);
         Vec key = sun;
         if (sample.sampled) {
-            auto a = sample.ambient, d = sample.diffuse;
-            GLfloat fill[] = {a.x, a.y, a.z, 1}, direct[] = {d.x, d.y, d.z, 1};
+            auto a = sample.ambient;
+            GLfloat fill[] = {a.x, a.y, a.z, 1};
             glLightModelfv(GL_LIGHT_MODEL_AMBIENT, fill);
-            glLightfv(GL_LIGHT0, GL_DIFFUSE, direct);
-            key = sample.direction;
-            if (firstPerson) {
-                // The arms use a separate projection with no camera rotation.
-                Vec f = look(firstPerson->yaw, firstPerson->pitch);
-                Vec r = look(firstPerson->yaw + pi * .5f);
-                key = {key.dot(f), key.dot(r), key.dot(cross(f, r))};
+            constexpr GLenum slots[] = {GL_LIGHT0, GL_LIGHT6, GL_LIGHT7};
+            for (int i = 0; i < 3; ++i) {
+                auto [d, axis] = sample.lights[i];
+                if (firstPerson) {
+                    Vec f = look(firstPerson->yaw, firstPerson->pitch);
+                    Vec r = look(firstPerson->yaw + pi * .5f);
+                    axis = {axis.dot(f), axis.dot(r), axis.dot(cross(f, r))};
+                    if (prefs.hand)
+                        axis.y = -axis.y;
+                }
+                GLfloat color[] = {d.x, d.y, d.z, 1}, dir[] = {axis.x, axis.y, axis.z, 0};
+                glEnable(slots[i]);
+                glLightfv(slots[i], GL_DIFFUSE, color);
+                glLightfv(slots[i], GL_POSITION, dir);
             }
+            return;
         } else if (firstPerson) {
             key = {-.4f, -.54f, 1};
             light(.91f, .75f);
@@ -972,7 +988,7 @@ struct View {
         corpse.advance(rig, world, delta);
         for (int j : {0, 2, 11, 15})
             shadow(world, corpse.pos[j], j < 3 ? 30 : 18);
-        actorLight(corpse.pos[1]);
+        ActorLighting lighting(*this, corpse.pos[1]);
         ActorFlashes flashes(level.baked, corpse.pos[1]);
         size_t j = 0;
         std::vector<Vertex> temp;
@@ -1012,7 +1028,7 @@ struct View {
         if (!hasG400 || (age >= .025f && age < .1f))
             return;
         auto &g = g400();
-        actorLight(pos);
+        ActorLighting lighting(*this, pos);
         ActorFlashes flashes(level.baked, pos);
         modelDetail(g.gun, g.detail);
         glPushMatrix();
@@ -1029,7 +1045,7 @@ struct View {
         if (grenadeStage >= 0)
             shotAge = 100;
         Vec center = p.pos + Vec{0, 0, p.height() * .55f};
-        actorLight(center);
+        ActorLighting lighting(*this, center);
         ActorFlashes flashes(level.baked, center);
         glPushMatrix();
         glTranslatef(p.pos.x, p.pos.y, p.pos.z);
@@ -1241,7 +1257,7 @@ struct View {
         int meshSlot = mag ? 3 : p.weapon;
         Model &held = mag ? magnumModel() : p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife;
         modelDetail(held, detail[meshSlot]);
-        actorLight(p.eye(), &p);
+        ActorLighting lighting(*this, p.eye(), &p);
         ActorFlashes flashes(level.baked, p.eye(), &p);
         if (handSignal(p, grenadeStage))
             return;

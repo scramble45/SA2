@@ -3,16 +3,20 @@
 #include <cstdint>
 
 namespace sa {
-// Decoded in linear space. Reduce the two baked directional lobes and the dominant
-// light to the directional light plus ambient supported by the mesh shaders.
+// Keep the two baked directions separate from the shadowed dominant sun.
 struct LightVolume {
+    struct Lobe {
+        Vec color, direction;
+    };
     struct Lighting {
-        Vec ambient, diffuse, direction;
+        Vec ambient;
+        std::array<Lobe, 3> lights;
         float visibility = 1;
         bool sampled = false;
     };
     struct Sample {
-        Vec p, ambient, incident, direction;
+        Vec p, ambient;
+        Lobe bounce, sky;
         float inverseRadius2, visibility;
     };
     struct Band {
@@ -56,10 +60,10 @@ struct LightVolume {
                 std::max({bytes[7], bytes[11], bytes[15]}) >= 160)
                 throw std::runtime_error("Invalid character light sample");
             Vec bounce = radiance(bytes + 4), sky = radiance(bytes + 8);
-            Vec incoming = direction(bytes) * luminance(bounce) + direction(bytes + 2) * luminance(sky);
             auto &band = bands[r > 512];
             band.reach = std::max(r, band.reach);
-            band.points.push_back({p, radiance(bytes + 12), bounce + sky, incoming, 1 / (r * r),
+            band.points.push_back({p, radiance(bytes + 12), {bounce, direction(bytes)},
+                                   {sky, direction(bytes + 2)}, 1 / (r * r),
                                    1.f - bytes[16]});
         }
         if (f.peek() != EOF)
@@ -70,7 +74,8 @@ struct LightVolume {
     }
 
     Lighting at(Vec pos, Vec sun) const {
-        Vec ambient{}, incident{}, incoming{};
+        Lighting result{};
+        Vec ambient{};
         float weight = 0, visible = 0;
         // Separate the coarse volume grid from the fine samples above walkable
         // surfaces so a large grid radius doesn't turn every query into a full scan.
@@ -85,25 +90,44 @@ struct LightVolume {
                 weight += w;
                 visible += w * it->visibility;
                 ambient = ambient + it->ambient * w;
-                incident = incident + it->incident * w;
-                incoming = incoming + it->direction * w;
+                auto accumulate = [w](Lobe &dst, const Lobe &src) {
+                    dst.color = dst.color + src.color * w;
+                    dst.direction = dst.direction + src.direction * (w * luminance(src.color));
+                };
+                accumulate(result.lights[1], it->bounce);
+                accumulate(result.lights[2], it->sky);
             }
         }
         if (weight == 0)
             return {};
-        float visibility = std::clamp(visible / weight, 0.f, 1.f);
-        Vec direct = sunColor * visibility;
-        incoming = incoming * (1 / weight) + sun * luminance(direct);
-        Vec key = incoming.len() > .0001f ? incoming.unit() : sun;
+        result.sampled = true;
+        result.visibility = std::clamp(visible / weight, 0.f, 1.f);
+        result.lights[0] = {sunColor * result.visibility, sun};
+        for (int i : {1, 2}) {
+            auto &l = result.lights[i];
+            l.color = l.color * (1 / weight);
+            float length = l.direction.len();
+            l.direction = length > 0 ? l.direction * (1 / length) : sun;
+        }
+        ambient = ambient * (1 / weight);
+        Vec indirect = result.lights[1].color + result.lights[2].color;
         // The compatibility renderer multiplies diffuse textures in display space.
         // A cosine lobe contributes a quarter of peak illumination on a sphere.
         auto display = [](Vec c) {
             auto channel = [](float x) { return std::pow(std::max(x, 0.f), 1 / 2.2f); };
             return Vec{channel(c.x), channel(c.y), channel(c.z)};
         };
-        Vec fill = display((ambient + incident * .25f) * (1 / weight));
-        Vec peak = display((ambient + incident) * (1 / weight) + direct);
-        return {fill, peak - fill, key, visibility, true};
+        result.ambient = display(ambient + indirect * .25f);
+        Vec total = indirect + result.lights[0].color;
+        Vec range = display(ambient + total) - result.ambient;
+        // Divide the available display range per channel. Applying gamma to
+        // each source separately would overexpose overlapping lights.
+        for (auto &l : result.lights) {
+            l.color = {range.x * l.color.x / std::max(total.x, 1.e-12f),
+                       range.y * l.color.y / std::max(total.y, 1.e-12f),
+                       range.z * l.color.z / std::max(total.z, 1.e-12f)};
+        }
+        return result;
     }
 };
 } // namespace sa

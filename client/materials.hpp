@@ -27,13 +27,19 @@ void main() {
         vec2 xy = material.rg * 2.0 - 1.0;
         n = normalize(n + (t * xy.x + b * xy.y) * inversesqrt(len2) * (eye ? 0.28 : 0.65));
     }
-    vec3 l = normalize(gl_LightSource[0].position.xyz);
     vec3 v = normalize(-point);
-    float facing = max(0.0, dot(n, normalize(l+v)));
-    float ndl = max(0.0, dot(l,n));
-    vec3 ambient = gl_LightModel.ambient.rgb;
-    vec3 direct = gl_LightSource[0].diffuse.rgb;
-    vec3 light = ambient * 0.92 + direct * (0.12 + 0.39 * ndl);
+    vec3 light = gl_LightModel.ambient.rgb * 0.92;
+    vec3 highlight = vec3(0.);
+    float glint = 0.;
+    for (int i = 0; i < 3; ++i) {
+        int slot = i == 0 ? 0 : i + 5;
+        vec3 direct = gl_LightSource[slot].diffuse.rgb;
+        vec3 l = normalize(gl_LightSource[slot].position.xyz);
+        float facing = max(0.0, dot(n, normalize(l + v)));
+        light += direct * (0.12 + 0.39 * max(0.0, dot(l, n)));
+        highlight += direct * pow(facing, 22.0);
+        glint = max(glint, min(1., length(direct) * 2.) * pow(facing, 140.0));
+    }
     vec3 flash = vec3(0.);
     for (int i = 2; i < 6; ++i) {
         vec3 energy = gl_LightSource[i].diffuse.rgb;
@@ -51,9 +57,9 @@ void main() {
     }
     vec3 result = base * light;
     if (eye) {
-        result += vec3((0.45 + 0.55 * material.a) * pow(facing, 140.0));
+        result += vec3((0.45 + 0.55 * material.a) * glint);
     } else {
-        result += direct * material.a * 0.17 * pow(facing, 22.0);
+        result += highlight * material.a * 0.17;
     }
     gl_FragColor = vec4(result, 1.0);
 }

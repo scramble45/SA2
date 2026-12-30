@@ -546,6 +546,28 @@ int main() {
             }
             marks.draw(view.level.receiver, 11);
             fx.drawExplosions(11);
+            // Verify the fixed-function inputs shared by skin and the face shader.
+            if (std::ifstream("assets/light-volume.bin")) {
+                glPushMatrix();
+                glLoadIdentity();
+                Vec point{-1283.353f, 412.775f, 1246.9f};
+                auto sample = view.level.volume.at(point, view.env.sun);
+                assert(sample.sampled);
+                {
+                    View::ActorLighting scope(view, point);
+                    for (int i : {1, 2}) {
+                        auto slot = GL_LIGHT5 + i;
+                        assert(glIsEnabled(slot));
+                        GLfloat d[4], c[4];
+                        glGetLightfv(slot, GL_POSITION, d);
+                        glGetLightfv(slot, GL_DIFFUSE, c);
+                        assert((Vec{d[0], d[1], d[2]} - sample.lights[i].direction).len() < .001f);
+                        assert((Vec{c[0], c[1], c[2]} - sample.lights[i].color).len() < .001f);
+                    }
+                }
+                assert(!glIsEnabled(GL_LIGHT6) && !glIsEnabled(GL_LIGHT7));
+                glPopMatrix();
+            }
             // Insert the light after the scene pass to isolate actor pixels.
             Pawn remote = p;
             remote.yaw = pi;
@@ -561,6 +583,7 @@ int main() {
                     else
                         view.actor(remote, 0);
                     assert(!glIsEnabled(GL_LIGHT2));
+                    assert(!glIsEnabled(GL_LIGHT6) && !glIsEnabled(GL_LIGHT7));
                     glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, blastPixels.data());
                     if (!lit)
                         beforeBlast = blastPixels;

@@ -7,6 +7,28 @@ int main() {
     compare(LightVolume::radiance(encoded), {2.f, 256.f / 255, 0.f});
     auto sun = look(1, .65f);
     assert(!LightVolume("assets/missing/").at({}, sun).sampled);
+    LightVolume split("assets/missing/");
+    split.sunColor = {0, 1, 0};
+    auto &band = split.bands[0];
+    band.reach = 10;
+    band.points.push_back({{}, {}, {{1, 0, 0}, {1, 0, 0}}, {{0, 0, 1}, {-1, 0, 0}}, .01f, 1});
+    auto sample = split.at({}, {0, 1, 0});
+    auto shade = [&](Vec n) {
+        Vec output = sample.ambient;
+        for (auto &l : sample.lights)
+            output = output + l.color * std::max(0.f, n.dot(l.direction));
+        return output;
+    };
+    float floor = std::pow(.25f, 1.f / 2.2f);
+    compare(shade({1, 0, 0}), {1, 0, floor});
+    compare(shade({-1, 0, 0}), {floor, 0, 1});
+    compare(shade({0, 1, 0}), {floor, 1, floor});
+    band.points[0].visibility = 0;
+    sample = split.at({}, {0, 1, 0});
+    compare(shade({0, 1, 0}), {floor, 0, floor});
+    band.points[0].sky = band.points[0].bounce;
+    sample = split.at({}, {0, 1, 0});
+    compare(shade({1, 0, 0}), {std::pow(2.f, 1.f / 2.2f), 0, 0});
     LightVolume warehouse("assets/");
     assert(warehouse.bands[0].points.size() == 2965);
     auto warm = warehouse.at({2156.84f, -223.465f, 1312}, sun);
@@ -28,8 +50,11 @@ int main() {
                     continue;
                 ++coverage;
                 assert(light.visibility >= 0 && light.visibility <= 1);
-                assert(std::isfinite(light.ambient.len()) && std::isfinite(light.diffuse.len()));
-                assert(std::abs(light.direction.len() - 1) < .001f);
+                assert(std::isfinite(light.ambient.len()));
+                for (const auto &l : light.lights) {
+                    assert(std::isfinite(l.color.len()));
+                    assert(std::abs(l.direction.len() - 1) < .001f);
+                }
             }
         assert(coverage > 0);
         sampled += coverage;
