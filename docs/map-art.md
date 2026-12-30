@@ -47,9 +47,13 @@ MGarden has a separate UE3 Terrain actor. Its 64 child components supply 9 × 9 
 
 Run `python3 tools/water.py` after rebuilding the level art. It creates `build/assets/water.bin` from the original material instances, texture packages, reflection captures and WH02 placement reports. The new pass handles 33 sections in Mansion (7), StormVill (3), NigerDelta (5), CastleTown (7), MGarden (1), Waterfall (9) and the First_5min scene (1). Mansion has four pool sections and three cascades, including the one beside the steps. All seven had empty diffuse texture bindings.
 
-The client matches each section by byte offset, vertex count and Adler-32 checksum before removing it from the ordinary draw batch. If the file is missing or the section has changed, the original batch still draws. The water pass uses the level's existing positions, UVs, normals and baked lighting. It animates two layers of normal maps and mixes foam, caustics and reflections from nearby static scene captures. The reflections, blending and wave motion approximate the source materials. Reflections exclude moving characters. MGarden's referenced sample waterfall texture package is absent, so it uses the dam's stream and normal textures.
+The client matches each section by byte offset, vertex count and Adler-32 checksum before removing it from the ordinary draw batch. If the file is missing or the section has changed, the original batch still draws. The water pass uses the level's existing positions, UVs, normals and baked lighting. It animates two layers of normal maps and mixes foam, caustics and reflections from nearby static scene captures. MGarden's referenced sample waterfall texture package is absent, so it uses the dam's stream and normal textures.
 
-`make check-render` checks the section bindings across all seven maps and tests animated, translucent and occluded water on Mansion.
+With **Effect Detail** on **High** and **Lighting** on **High** or **Medium**, visible pools and waterways also reflect the current scene. The client copies opaque color and depth into a separate framebuffer before drawing water, preserving the viewport aspect ratio within 1280 × 720. The wave normal steers the reflected view ray using the same mirror operation as UE3's `FVector::MirrorByVector` in `UnMath.h`. The screen-space search is specific to this renderer. It tests up to 16 distances and refines the first depth crossing five times.
+
+Foreground silhouettes, hits beneath the water, clear sky and rays leaving the screen fall back to the authored cubemap. Reflections fade at the edges of the view and at long distances. Cascades, lower settings and systems without a suitable HDR framebuffer keep the cubemap path. Characters and particles draw later and do not appear in the reflection. Thin objects can disappear between samples.
+
+`make check-render` checks the section bindings across all seven maps and tests animated, translucent and occluded water on Mansion. A controlled scene checks that a reflected panel changes color, false depth hits retain the cubemap and resized viewports preserve the reflection.
 
 ## Limits
 

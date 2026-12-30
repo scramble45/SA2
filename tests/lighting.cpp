@@ -68,6 +68,85 @@ static void testFireLights() {
     lights.load(mismatch, "assets/maps/Mansion/");
     assert(lights.lights.empty());
 }
+static void testReflections(Water &water, GLuint atlas) {
+    // An eye-level colored panel can only affect the pool by reflection.
+    // Camera faces +Y at Z=0. Pixel (32,24) sees the plane at Y=81, then
+    // its reflected ray reaches the center of the panel around Y=160.
+    water.surfaces.resize(1);
+    auto &pool = water.surfaces.front();
+    pool.material.cascade = 0;
+    pool.material.opacity = .9f;
+    pool.vertices.clear();
+    for (Vec pos : {Vec{-200, 20, -20}, Vec{200, 20, -20}, Vec{200, 200, -20},
+                    Vec{-200, 20, -20}, Vec{200, 200, -20}, Vec{-200, 200, -20}})
+        pool.vertices.push_back({pos, {0, 0, 1}, {}});
+    auto &wave = water.waves[pool.material.wave];
+    glDeleteTextures(1, &wave);
+    unsigned char flat[] = {128, 128, 0, 128};
+    wave = texture(1, 1, GL_RGBA, flat);
+
+    Post post;
+    prefs.preset(0);
+    post.beginScene();
+    assert(post.capturing);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glFrustum(-2, 2, -2, 2, 2, 1000000);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glRotatef(-90, 1, 0, 0);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_LIGHTING);
+    glEnable(GL_DEPTH_TEST);
+    auto panel = [&](float distance, bool red, bool writesDepth = true) {
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glDepthMask(writesDepth);
+        glColor3f(red, !red, 0);
+        glBegin(GL_QUADS);
+        glVertex3f(-80, distance, -distance * .09f);
+        glVertex3f(80, distance, -distance * .09f);
+        glVertex3f(80, distance, distance * .06f);
+        glVertex3f(-80, distance, distance * .06f);
+        glEnd();
+        glDepthMask(GL_TRUE);
+        assert(sample(24).len() == 0 && sample().len() > .9f);
+        water.draw(atlas, {0, 0, 1}, 0);
+        GLint active;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &active);
+        assert(GLuint(active) == post.target);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &active);
+        assert(GLuint(active) == post.target);
+        return sample(24);
+    };
+    assert(water.poolInView());
+    glPushMatrix();
+    glRotatef(180, 0, 0, 1);
+    assert(!water.poolInView());
+    glPopMatrix();
+    prefs.effect = 1;
+    auto base = panel(160, true);
+    assert(!water.scene.fbo);
+    prefs.effect = 0;
+    auto red = panel(160, true), green = panel(160, false);
+    assert(water.scene.width == 65 && water.scene.height == 65);
+    assert(red.x > green.x + .2f && green.y > red.y + .2f && std::abs(red.z - green.z) < .001f);
+    // A foreground silhouette, sky without depth writes and a ray above
+    // the panel must all retain the authored cubemap.
+    for (Vec miss : {panel(40, true), panel(160, false, false), panel(360, false)})
+        assert((miss - base).len() < .001f);
+    // Letterboxed and resized views preserve both the origin and scissor state.
+    glViewport(3, 4, 59, 57);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(3, 4, 59, 57);
+    red = panel(160, true);
+    green = panel(160, false);
+    assert(water.scene.width == 59 && water.scene.height == 57);
+    assert(red.x > green.x + .2f && green.y > red.y + .2f && glIsEnabled(GL_SCISSOR_TEST));
+    glDisable(GL_SCISSOR_TEST);
+    post.apply(nullptr);
+    glColor3f(1, 1, 1);
+}
 static void testWater() {
     Water empty;
     empty.load("assets/maps/Salvatore/");
@@ -143,6 +222,7 @@ static void testWater() {
         draw(0, 0, 0);
         assert(sample().len() == 0);
         glClearDepth(1);
+        testReflections(water, atlas);
         glDeleteTextures(1, &atlas);
     }
 }
@@ -284,6 +364,6 @@ int main(int, char **) {
     SDL_GL_DeleteContext(context);
     SDL_DestroyWindow(window);
     SDL_Quit();
-    std::cout << "Height fog, depth reconstruction, animated water and local fire lighting passed\n";
+    std::cout << "Height fog, depth reconstruction, animated water, reflections and local fire lighting passed\n";
     return 0;
 }
