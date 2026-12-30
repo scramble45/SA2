@@ -1,0 +1,13 @@
+# Original client, extracted packages, generated assets and compatibility prefixes
+/*.zip
+/*.7z
+/*.rar
+/SuddenAttack2/
+/work/
+/build/
+/dist/
+__pycache__/
+*.pyc
+.env
+*.log
+node_modules/
