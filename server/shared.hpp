@@ -439,9 +439,10 @@ struct World {
                 continue;
             // Several overlapping stair and floor pieces can occupy one tread.
             // The pawn must clear all of them before advancing to the next one.
-            hit.top = std::max(hit.top, b.hi.z);
             if (t < hit.time)
-                hit = {t, tx >= ty ? x : y, hit.top, tx >= ty};
+                hit = {t, tx >= ty ? x : y, b.hi.z, tx >= ty};
+            else if (t == hit.time)
+                hit.top = std::max(hit.top, b.hi.z);
         }
         return hit;
     }
@@ -456,19 +457,34 @@ struct World {
             }
             if (p.ground && hit.top - p.pos.z <= stepHeight + .01f) {
                 Vec raised = {p.pos.x, p.pos.y, hit.top};
-                if (clear(raised, p.height()) && sweep(raised, delta, p.height()).time == 1) {
-                    p.pos = raised + delta;
-                    return;
+                while (raised.z - p.pos.z <= stepHeight + .01f && clear(raised, p.height())) {
+                    Wall next = sweep(raised, delta, p.height());
+                    if (next.time == 1) {
+                        p.pos = raised + delta;
+                        return;
+                    }
+                    if (next.top <= raised.z)
+                        break;
+                    raised.z = next.top;
                 }
             }
             p.pos = p.pos + delta * hit.time;
             delta = delta * (1 - hit.time);
+            // An ascending pawn can touch the side of a crate before its
+            // feet clear the lip. Keep takeoff momentum only while the top
+            // is within this arc. Never apply blocked displacement later.
+            bool rising = !p.ground && p.vel.z > 0 &&
+                          hit.top <= p.pos.z - p.vel.z * p.vel.z / (2 * gravityZ);
             if (hit.alongX) {
                 p.pos.x = hit.edge;
-                delta.x = p.vel.x = 0;
+                delta.x = 0;
+                if (!rising)
+                    p.vel.x = 0;
             } else {
                 p.pos.y = hit.edge;
-                delta.y = p.vel.y = 0;
+                delta.y = 0;
+                if (!rising)
+                    p.vel.y = 0;
             }
         }
     }

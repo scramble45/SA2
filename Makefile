@@ -160,6 +160,8 @@ check-movement: | build
 	build/ladders
 	$(CXX) $(FLAGS) tests/movement.cpp -o build/test-movement
 	build/test-movement
+	$(CXX) $(FLAGS) tests/ledge_jumps.cpp -o build/test-ledge-jumps
+	build/test-ledge-jumps
 check-hit-nodes: | build
 	$(CXX) $(FLAGS) tests/hit-nodes.cpp -o build/test-hit-nodes
 	build/test-hit-nodes

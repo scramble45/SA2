@@ -124,6 +124,22 @@ static void obstacles(World &w) {
     w.move(p, {});
     assert(near(p.pos.x, 4) && near(p.pos.y, 5) && p.vel.y == 0 && w.clear(p.pos, p.height()));
 
+    // Keep an ordinary running jump moving when it brushes the lip.
+    // A higher wall and a low ceiling must still stop the same jump.
+    for (int limit : {0, 1, 2}) {
+        w.boxes = {ground, {{40, -50, 0}, {350, 50, limit == 1 ? 118.f : 100.f}}};
+        if (limit == 2)
+            w.boxes.push_back({{-100, -100, 212}, {350, 100, 240}});
+        p = {};
+        p.vel.x = groundSpeed;
+        for (int i = 0; i < 60 && (!i || !p.ground); ++i) {
+            auto before = p.pos;
+            w.move(p, {0, Forward | (i ? 0 : Jump)});
+            assert(p.pos.x - before.x <= groundSpeed * dt + .001f && w.clear(p.pos, p.height()));
+        }
+        assert(p.ground && (limit ? (near(p.pos.x, 16) && !p.pos.z) : (p.pos.x > 16 && p.pos.z == 100)));
+    }
+
     // Two overlapping stair slices must be cleared in one step.
     w.boxes = {ground, {{28, -50, 0}, {120, 50, 15}}, {{28, -50, 0}, {120, 50, 28}}};
     p = {};

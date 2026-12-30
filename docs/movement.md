@@ -35,7 +35,7 @@ SA2Pawn export 4716 sets LadderSpeed to 300. SA2Pawn lines 1000–1012 delegate 
 
 The walking sweep uses axis-aligned collision bounds, consistent with Epic's description of PHYS_Walking and nonzero-extent tests. [UE3 Collision Technical Guide](https://docs.unrealengine.com/udk/Three/CollisionTechnicalGuide.html)
 
-Each horizontal sweep finds the first blocking box and moves to contact, removing the velocity into the wall while retaining tangent motion. A grounded pawn may clear overlapping stair pieces by raising its bounds up to 28 units and checking headroom over the entire step. Shallow descents maintain ground contact. Steeper drops enter falling physics. The vertical pass chooses the closest ceiling or highest supporting floor.
+Each horizontal sweep finds the first blocking box and moves to contact, removing the velocity into the wall while retaining tangent motion. A grounded pawn may clear overlapping stair pieces by raising its bounds up to 28 units and checking headroom over the entire step. An ascending jump that touches a reachable lip retains its takeoff velocity while the feet rise. The sweep still blocks displacement through the side. A taller wall stops normal velocity immediately. This is a compatibility fix inferred from close jumps in the maps. Shallow descents maintain ground contact. Steeper drops enter falling physics. The vertical pass chooses the closest ceiling or highest supporting floor.
 
 Gravity and the walking speed of 180 remain estimates because the supplied build lacks the original configuration. We assume full directional input before applying the engine acceleration cap. The controller calls native `SA2Pawn.GetSA1MoveAccel`, whose implementation is absent from the scripts. Separate horizontal and vertical passes, collision boxes and the absence of moving platforms, player stacking and swimming limit parity with the original engine.
 
@@ -57,6 +57,8 @@ for test in movement routes map_routes ladders simulation loadout lobby; do
         "/tmp/sa2-$test" || exit 1
 done
 ```
+
+The ledge audit in `tests/ledge_jumps.cpp` looks up to 40 units from walking waypoints in four directions. It tests a standing or crouched jump from rest against the face of each low obstacle with clear headroom and room to land. It checks actual ground contact and height. This samples accessible edges, excluding narrow approaches, diagonal jumps, gaps, and geometry absent from the collision data.
 
 The movement test checks jump height, stance changes, wall sliding, step clearance, landing damage, armor, spawn protection, bot deaths, attacker credit, ladder and water exclusions, respawn, and replay from serialized snapshots. The route checks passed all 128 Warehouse and 1,530 additional-map traversals, with a maximum of 2,308 ticks on the additional maps. The ladder test passed all nine paths.
 
