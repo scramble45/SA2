@@ -1,4 +1,4 @@
-# Warehouse baked lighting
+# Baked lighting and height fog
 
 The renderer uses baked lightmaps from the supplied Warehouse level. Each mapped actor keeps its own lighting, including instances that share a mesh. The data comes from the original level. The conversion into an RGB multiplier approximates the UE3 shader.
 
@@ -36,6 +36,30 @@ The [archive report](archives.md) records the outer package evidence. These find
 The conversion interprets coefficient bytes with gamma 2.2 and combines the three directional components at equal weights, corresponding to a flat tangent-space normal. It estimates sunlight from the dominant light's color and elevation. The shadow transition uses byte values 120–135 around the midpoint of the distance map. These are renderer choices. The original shader response, normal-mapped specular lighting, exposure and post-processing have not been reproduced exactly.
 
 The inventory describes scene actors and does not apply them a second time to the baked illumination. The atlas does not supply dynamic shadows for moving players.
+
+## Per-pixel atmosphere
+
+The client now composites fog over the world and actors before drawing the first-person weapon and HUD. Epic describes the full-screen pass, the constant-density layer and the two hemispheres of exponential fog in its [UE3 Height Fog guide](https://docs.unrealengine.com/udk/Three/HeightFog.html). Three shader records in the supplied `SA2Game/Content/GlobalShaderCache-PC-D3D-SM3.bin` establish the calculations for this game.
+
+| Shader | Constant-table byte offset | Recovered behavior |
+| --- | ---: | --- |
+| `THeightFogVertexShader<1>` | 1460991 | Relative layer heights and screen-to-world direction |
+| `FOneLayerFogPixelShader` | 1457771 | Ray fraction inside the layer, start and extinction distances, base-two transmittance |
+| `TExponentialHeightFogPixelShader<MSAASF_NoMSAA>` | 1458881 | Height integral, radial start distance, opacity ceiling and directional color |
+
+The renderer reconstructs camera depth from the actual projection matrix. This accounts for the Lobby camera's 105-unit near plane and the ordinary two-unit gameplay near plane. The camera transform gives the world vertical and the direction toward the dominant light in view space. A missing directional light falls back to world up. Pixels at clear depth retain the supplied sky.
+
+The constant-density maps are CrossCounter, Lobby, StormVill and WareHouse. Only the part of the sight line below the fog plane contributes. For the other 12 maps the shader uses the height integral `(1 - exp2(-h)) / h`, where `h` is the vertical displacement times the height falloff. The horizontal limit is `ln(2)`. Scattering blends between two colors, with equal weights at `LightTerminatorAngle`.
+
+The [environment table](settings-evidence.md) carries one color per level. `Environment` supplements it with the other color, both brightness factors and the terminator angle from the same fog components. Only Salvatore stores the light-facing color first. The First_5min source package is named `Final_F5min_ArtEnv.umap` and stores the opposite color first in the table. The shader constants prepared by UE3's native code are unavailable. Density normalization, conversion of the angular midpoint to an exponent, gamma 2.2 for color mixing and handling of transparency are approximations. Translucent [fire and smoke](particles.md) share the depth of the opaque surface behind them.
+
+These checks verify the supplemental values against all 16 map packages, identify the original shader records and exercise GLSL with known depths, camera heights and all four graphics presets.
+
+```sh
+python3 tests/test_fog_source.py
+g++ -std=c++17 -O2 -Iserver -Iclient tests/lighting.cpp -o build/test-lighting $(sdl2-config --cflags --libs) -lGL
+(cd build && SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1 ./test-lighting)
+```
 
 ## Lighting moving meshes
 
