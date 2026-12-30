@@ -67,3 +67,15 @@ The tests check action times, frame widths, finite coordinates, idle loop contin
 | --- | --- |
 | Anim_PC_FP_Pistol/Anim_PC_FP_USP45.upk | `f220fa509250d1878ca25be209c5ee791b978e44b9a2116b76be97819a2e6eed` |
 | Anim_PC_FP_Knife/Anim_PC_FP_Gurkha.upk | `b2ae358b0dfc4f21fcc09ebfdedd02ebbf0590974b57a8f41558ab5c334e86ab` |
+
+## Compact pistol rigs
+
+Run `python3 tools/pistols.py` after extracting the original assets. The output in `build/assets/pistols` uses the shared sleeve rigs built by `tools/ak47.py`. It includes the held mesh, first-person mesh, poses, five radio gestures and seven sound effects per pistol. The Desert Eagle uses the production animation set. The parallel TEST set is excluded. Anaconda reload props are hidden in the held mesh.
+
+| Weapon | Source mesh | Archetype export | Samples | Joints | Partial / empty transfer (seconds) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Desert Eagle | Deagle | 63 | 436 | 12 | 1.624209 / 1.692480 |
+| Anaconda | Anaconda | 25 | 356 | 17 | 1.806626 / 1.806626 |
+| B93R | M93R | 26 | 446 | 10 | 1.810995 / 1.448354 |
+
+Transfer times use the reload notification scaled to the multiplayer duration. The Anaconda shares its reload animation across both states. Run `python3 tests/test_pistols.py` for source comparisons and `make check-render` for Warehouse captures. These rigs are staged for gameplay integration and are currently outside the release inventory.

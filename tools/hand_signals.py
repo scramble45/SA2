@@ -41,7 +41,7 @@ def sidearm(archive, out, weapon, pkg, pairs):
     rows = points[sidearms.vertex_order(selection)]
     if not np.allclose(rows.sum(axis=1), 1):
         raise ValueError('Invalid signal skin weights')
-    root = list(bones['f0']).index(b'Bone_Magnum' if weapon == 'Magnum' else b'Bone001')
+    root = sidearms.grip_joint(bones, weapon)
     ids = rows.argmax(axis=1).astype('u1')
     mixed = rows.max(axis=1) < 1
     blends, lookup = np.unique(rows[mixed], axis=0, return_inverse=True)
@@ -54,9 +54,11 @@ def sidearm(archive, out, weapon, pkg, pairs):
 
 
 def build(archive, target):
+    # The compact pistols already include gesture tracks in their main rig.
+    separate = [k for k in SETS if k not in ("Anaconda", "M93R", "Deagle")]
     target.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target) as tmp:
-        for weapon in SETS:
+        for weapon in separate:
             pkg = models.Package(next(models.SOURCE.rglob(f'Anim_PC_FP_{weapon}.upk')))
             pairs = list(clips(pkg, weapon))
             out = Path(tmp)/weapon
@@ -78,7 +80,7 @@ def build(archive, target):
                 bank = target.parent / ('rifles' if weapon in ('M4A1', 'AK47') else '') / weapon
                 if (bank/'joints.bin').read_bytes() != (out/'joints.bin').read_bytes():
                     raise ValueError('Signal rig differs from installed weapon')
-        for weapon in SETS:
+        for weapon in separate:
             folder = target/weapon
             folder.mkdir(exist_ok=True)
             files = ['motion.txt', 'hands.frames', 'joints.frames']

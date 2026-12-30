@@ -172,6 +172,31 @@ int main() {
     {
         World level("assets/warehouse.txt");
         View view(arena(1));
+        auto checkPistol = [&](std::string name, int frames, int joints, int vertices) {
+            auto folder = "pistols/" + name;
+            if (!std::ifstream("assets/" + folder + "/motion.txt"))
+                return;
+            RiggedWeapon rig(folder, frames, joints, vertices);
+            Pawn pistol;
+            pistol.hp = 100;
+            pistol.weapon = USP45;
+            pistol.pos = level.starts[0].front().pos;
+            pistol.yaw = level.starts[0].front().yaw;
+            for (const char *action : {"idle", "fire", "postfire", "reload", "select",
+                                       "go", "bk", "no", "ok", "hold"}) {
+                view.scene(pistol, referenceAspect, 0);
+                glDisable(GL_FOG);
+                glClear(GL_DEPTH_BUFFER_BIT);
+                View::lens(75, referenceAspect, .5f);
+                View::ActorLighting lighting(view, pistol.eye(), &pistol);
+                View::ActorFlashes flashes(view.level.baked, pistol.eye(), &pistol);
+                rig.draw(view.arms(0), 0, action, .5f, view.weaponFX, pistol, 100);
+                saveScreen("pistol-" + name + "-" + action);
+            }
+        };
+        checkPistol("Anaconda", 356, 17, 20853);
+        checkPistol("DesertEagle", 436, 12, 16383);
+        checkPistol("B93R", 446, 10, 24921);
         if (view.fullM4 && view.hasSight) {
             Pawn rifle;
             rifle.pos = level.starts[0].front().pos;

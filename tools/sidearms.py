@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export original SA2 USP45, Magnum and Gurkha meshes with first- and third-person motion."""
+"""Export original SA2 pistol and Gurkha meshes with first- and third-person motion."""
 
 import argparse
 from io import StringIO
@@ -21,6 +21,29 @@ FAMILIES = ('m_blue01', 'm_red01', *characters.PLAYERS)
 MIRROR = np.diag([1., -1., 1.])
 # Action, source sequence, weapon export, hands export, sample stride.
 CLIPS = {
+    'Anaconda': [
+        ('idle', 'FP_Idle_Anaconda', 32, 44, 10),
+        ('fire', 'FP_Prefire_Anaconda', 43, 52, 1),
+        ('fire', 'FP_Postfire_Anaconda', 42, 50, 1),
+        ('reload', 'FP_Reload1_Anaconda', 33, 53, 1),
+        ('select', 'FP_Select_Anaconda', 35, 54, 1),
+    ],
+    'Deagle': [
+        ('idle', 'FP_Idle_Deagle', 82, 107, 10),
+        ('fire', 'FP_Prefire_Deagle', 78, 108, 1),
+        ('fire', 'FP_Postfire_Deagle', 85, 111, 1),
+        ('reload', 'FP_Reload2_Deagle', 88, 105, 1),
+        ('reload1', 'FP_Reload1_Deagle', 87, 116, 1),
+        ('select', 'FP_Select_Deagle', 77, 106, 1),
+    ],
+    'M93R': [
+        ('idle', 'FP_Idle_M93R', 45, 59, 10),
+        ('fire', 'FP_Prefire_M93R', 57, 72, 1),
+        ('fire', 'FP_Postfire_M93R', 56, 71, 1),
+        ('reload', 'FP_Reload2_M93R', 52, 70, 1),
+        ('reload1', 'FP_Reload1_M93R', 53, 69, 1),
+        ('select', 'FP_Select_M93R', 46, 66, 1),
+    ],
     'Magnum': [
         ('idle', 'FP_Idle_Magnum', 27, 38, 10),
         ('fire', 'FP_PreFire_Magnum', 36, 46, 1),
@@ -50,7 +73,8 @@ BODY_CLIPS = {
 }
 
 
-BODY_CLIPS["Magnum"] = BODY_CLIPS["USP45"]
+for pistol in ("Magnum", "Anaconda", "Deagle", "M93R"):
+    BODY_CLIPS[pistol] = BODY_CLIPS["USP45"]
 
 
 def sample_tracks(pkg, index, sequence, bones, stride, *, sockets=False, samples=None):
@@ -119,7 +143,7 @@ def sequence(pkg, weapon, table, hands=False):
     previous, offset = None, 0.
     for action, name, gun_idx, arm_idx, stride in CLIPS[weapon]:
         duration, rotations, positions, omitted = sample_tracks(
-            pkg, arm_idx if hands else gun_idx, name, bones, stride)
+            pkg, arm_idx if hands else gun_idx, name, bones, stride, sockets=True)
         if omitted & weighted:
             raise ValueError(f'Unanimated weighted bone in {name}')
         if action != previous:
@@ -147,12 +171,17 @@ def vertex_order(selection):
     return np.concatenate([indices for parts in selection.values() for _, indices in parts])
 
 
-def weapon_model(archive, pkg, category, name, out):
+def grip_joint(bones, name):
+    joint = ('Bone_' + name).encode() if name in ('Magnum', 'Anaconda', 'M93R') else b'Bone001'
+    return list(bones['f0']).index(joint)
+
+
+def weapon_model(archive, pkg, category, name, out, *, held_only=False):
     base = f'{category}_{name}'
     path = f'- weapons and components/{base}/{base}_000_L0.psk'
     table = models.chunks(archive.read(path))
     bones = models.skeleton(table)
-    helper = list(bones['f0']).index(b'Bone_Magnum' if name == 'Magnum' else b'Bone001')
+    helper = grip_joint(bones, name)
     bind = models.bind_pose(bones)
     points = models.records(table, 'PNTS0000', '(3,)<f4').astype(float)
     motion, transform, frames = StringIO(), [], []
@@ -169,18 +198,21 @@ def weapon_model(archive, pkg, category, name, out):
                 mesh = list(models.mesh(archive, path, posed=moved, selection=selection))
                 indices = vertex_order(selection)
                 rigid = moved[indices]
-                if name == 'Magnum':
+                if name in ('Magnum', 'Anaconda'):
                     # The FP reload prop parks behind the camera. Collapse only its
                     # triangles in the rigid TP grip, preserving the shared vertex order.
                     weights = models.records(table, 'RAWWEIGHTS', '<f4,<u4,<u4')
                     props = np.isin(bones['f0'][weights['f2']], [b'Bone_Magazine', b'Bone_BulletSet'])
                     hidden = np.isin(indices, weights['f1'][props])
                     if not hidden.any() or np.any(hidden.reshape(-1, 3) != hidden[::3, None]):
-                        raise ValueError('Expected separate Magnum reload geometry')
+                        raise ValueError(f'Expected separate {name} reload geometry')
                     rigid[hidden] = 0
                     # Keep the reload prop only in the first-person animation stream.
                     (_, batch), = mesh
                     batch[:, :3] = rigid
+                if held_only:
+                    models.write(archive, out / 'held.bin', [mesh])
+                    return
                 models.write(archive, out / 'weapon.bin', [mesh])
             if category == 'Pistol':
                 frames.append(moved[indices].astype('<f4'))
@@ -292,7 +324,7 @@ def build(path, content, out, weapons=None, families=None):
     with models.source(path) as archive, TemporaryDirectory(dir=out) as tmp:
         rifle = models.skeleton(models.chunks(archive.read(models.RIFLE.format('Upper'))))
         sources = {}
-        for name in dict.fromkeys(weapons or CLIPS):
+        for name in dict.fromkeys(weapons or ('Magnum', 'USP45', 'Gurkha')):
             category = 'Pistol' if BODY_CLIPS[name][0] == 'PT' else 'Knife'
             parent = animation.parent.parent / ('Anim_PC_FP_' + category)
             pkg = models.Package(parent / f'Anim_PC_FP_{name}.upk')
