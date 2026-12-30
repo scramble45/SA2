@@ -93,3 +93,22 @@ Set `SA2_WINDOWS_VERSION=win7` or `SA2_WINDOWS_VERSION=win8` on either Windows c
 | win8 | Win64 | 901 ms | 5796 ms | `0xc0000005` | 0 |
 
 All four screenshots show the same dialog value `0x70020000`. The Windows child status and the Win64 exception address are separate observations. There is no evidence identifying the displayed value as an address. None of these four Proton logs showed a module import error or a matching Discord, Steam overlay, RTSS, ReShade or NVIDIA capture overlay DLL. Host graphics settings and runtimes were left untouched.
+
+## Launcher and game failures
+
+REA 6.5.0 with Ghidra 12.1.4 analyzed the supplied 32-bit `SuddenAttack2.exe`. This analysis covers the launcher. The game results below come from process observations and Proton logs.
+
+* The launcher passes its input to `CommandLineToArgvW` and checks for three parsed elements. A bad count can lead directly to a message box titled SuddenAttack2 showing the input text. This explains the empty dialog in the no-argument GE-Proton run. The loader log showed the launcher and its runtime DLL, with no SA2.exe child observed.
+* The launcher checks a build value using `SuddenAttack2.ver`. The local file contains `00052`. A file alone cannot establish what the unavailable service would have supplied.
+* On a 64-bit Windows host the 32-bit launcher uses `IsWow64Process` to select Win64. The child command includes service-provided session information alongside the lobby and messenger arguments. Direct endpoint tests omit session data. The launcher uses `ShellExecuteExW` with a null working directory, which [uses the current directory](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-shellexecuteinfow). It then waits for the child process.
+
+The Windows checker now records the large address flag and selected working directory. Add `--root` to use the original game root as the child's working directory and save a separate `SA2-check-64-root.txt` or `SA2-check-32-root.txt`. The same switch works after `tools/proton-check.sh windows-check`. Both original games reproduced the CodeMon dialog in each directory. All four loopback controls passed, with zero further connections.
+
+In five Win64 runs (default, win7, win8 and both directory comparisons), the unhandled access violation's instruction address matched a `CodeMon7.cem` frame on the same process and thread in Proton's unwind log. In all five, the address differed from `0x70020000`. The error dialog appeared several seconds before exit. The cause of that first dialog remains unknown. A matching native Windows [Application Error event 1000](https://learn.microsoft.com/en-us/troubleshoot/windows-server/performance/troubleshoot-application-service-crashing-behavior) would help compare the faulting module and exception code.
+
+| Launcher inspection | REA evidence |
+| --- | --- |
+| Ghidra overview | `ev_73301e6b73983ac36f08e33794f2e1cecf842adf6540c958a907e385e67e1b03` |
+| Launch input and error dialog | `ev_8a290536baea155b26b0c35c565b5c025353978971e0f462a4c759b158d0b003` |
+| Build file lookup | `ev_6fc72a8c9cb2a5a9f686e9197161193a8df419d2b0431e584a8102c50ff56786` |
+| Child architecture, service options and working directory | `ev_6eaaf93694876a7a06bb4bcbbaa7e520716acb7f8618c1e89233976e620be0d9` |
