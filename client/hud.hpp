@@ -4,6 +4,10 @@
 #include "presentation.hpp"
 #include "combat_hud.hpp"
 namespace sa {
+inline constexpr char engineName[] = "Aftershock Engine";
+inline std::string windowTitle(const std::string &screen = {}) {
+    return "Sudden Attack 2" + (screen.empty() ? std::string{} : "   /   " + screen) + "   |   " + engineName;
+}
 struct Hud {
     const Arena &level;
     CombatHud combat;
@@ -101,6 +105,53 @@ struct Hud {
         glOrtho(0, width, 1080, 0, -1, 1);
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
+    }
+    // Shown while the sound and menu banks load. No extra wait on startup.
+    void engineSplash(float aspect) {
+        begin(aspect);
+        const float cx = width * .5f;
+        rect(0, 0, width, 1080, 0x07090c);
+        glPushMatrix();
+        glTranslatef(cx, 440, 0);
+        glBegin(GL_TRIANGLE_FAN);
+        color(0x272122);
+        glVertex2f(0, 0);
+        color(0x07090c);
+        for (int i = 0; i <= 64; ++i)
+            glVertex2f(740 * std::cos(i * pi / 32), 430 * std::sin(i * pi / 32));
+        glEnd();
+        // A split peak with a pulse crossing the two strokes.
+        glBegin(GL_QUADS);
+        color(0xffb049);
+        glVertex2f(-15, -113); glVertex2f(15, -113);
+        color(0xff5c21);
+        glVertex2f(-79, 77); glVertex2f(-123, 77);
+        color(0xffb049);
+        glVertex2f(-15, -113); glVertex2f(15, -113);
+        color(0xff8130);
+        glVertex2f(72, -13); glVertex2f(29, -13);
+        color(0xff7026);
+        glVertex2f(46, 22); glVertex2f(91, 22);
+        color(0xff5020);
+        glVertex2f(123, 77); glVertex2f(79, 77);
+        glEnd();
+        glBegin(GL_TRIANGLES);
+        color(0xffb049);
+        glVertex2f(157, -3); glVertex2f(5, -3); glVertex2f(-16, 37);
+        color(0xff7829);
+        glVertex2f(-157, 57); glVertex2f(-5, 57); glVertex2f(16, 17);
+        glEnd();
+        glPopMatrix();
+        auto lettering = [&](std::string word, float y, float h, float spacing, int tint) {
+            float x = cx - (textWidth(word, h) + (word.size() - 1) * spacing) * .5f;
+            for (char letter : word) {
+                std::string glyph(1, letter);
+                text(x, y, h, glyph, tint);
+                x += textWidth(glyph, h) + spacing;
+            }
+        };
+        lettering("AFTERSHOCK", 562, 88, 14, 0xf4f3ef);
+        lettering("ENGINE", 672, 32, 18, 0xff8839);
     }
     void loadingScreen(float aspect) {
         glClearColor(0, 0, 0, 1);

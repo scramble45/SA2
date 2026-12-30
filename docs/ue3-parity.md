@@ -1,4 +1,4 @@
-# SA2 engine compatibility
+# Aftershock Engine compatibility with UE3
 
 We use [UE3 build 10897](https://github.com/CodeRedModding/UnrealEngine3/tree/601d6a1f50a0a4a67e3ee0c352333783408d1ba7) as a native implementation reference. Check the supplied SA2 classes and map overrides before applying stock engine defaults. The [lighting comparison](lighting.md#lighting-moving-meshes) records the first verified matches and differences.
 

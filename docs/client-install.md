@@ -1,5 +1,7 @@
 # SA2 client
 
+The Linux and Windows clients run on **Aftershock Engine**. The startup screen shows the engine name while the client loads the menu and sound files.
+
 Both clients connect directly to your server without Python. Windows 11 x64 includes the system libraries needed by the Windows client. Keep the supplied SDL2.dll next to the EXE. Linux needs SDL2, OpenGL drivers, libcurl and system CA certificates.
 
 If you received a private `SA2-Windows-Full.zip`, extract the whole folder once and start at step 3. Check the existing configuration before replacing anything. The standalone client downloads contain the executable and runtime files. Game data is supplied separately.

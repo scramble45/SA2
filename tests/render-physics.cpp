@@ -175,6 +175,8 @@ int main() {
         if (view.hasWX) {
             Preview preview;
             Hud hud(arena(1));
+            hud.engineSplash(referenceAspect);
+            saveScreen("aftershock");
             for (unsigned i = 1; i <= std::size(primaries) + std::size(blades) - 1; ++i) {
                 Pawn p;
                 p.id = 1;

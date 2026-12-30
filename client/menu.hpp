@@ -1471,7 +1471,7 @@ struct Lobby : Equipment {
         sound.clear(Sound::Transition::Menu);
         bool roomMusic = page == Room;
         sound.menuMusic(roomMusic);
-        SDL_SetWindowTitle(window, "Sudden Attack 2   /   Lobby");
+        SDL_SetWindowTitle(window, windowTitle("Lobby").c_str());
         while (!joining && !quit) {
             auto frame = SDL_GetPerformanceCounter();
             SDL_PumpEvents();

@@ -1650,7 +1650,7 @@ int main(int argc, char **argv) try {
     }
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    auto win = SDL_CreateWindow("SA2  /  Warehouse", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+    auto win = SDL_CreateWindow(windowTitle().c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                 width, height, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     if (!win || !SDL_GL_CreateContext(win))
         throw std::runtime_error(SDL_GetError());
@@ -1668,7 +1668,7 @@ int main(int argc, char **argv) try {
     glClearColor(.05, .06, .07, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     SDL_GL_SwapWindow(win);
-    std::cout << "Renderer " << glGetString(GL_RENDERER) << std::endl;
+    std::cout << "Engine " << engineName << "\nRenderer " << glGetString(GL_RENDERER) << std::endl;
     // Exercise both packaged executables in CI without access to the private game data.
     if (smoke) {
         {
@@ -1692,9 +1692,13 @@ int main(int argc, char **argv) try {
     }
     {
         Canvas canvas;
+        Hud labels;
+        SDL_GL_GetDrawableSize(win, &width, &height);
+        glViewport(0, 0, width, height);
+        labels.engineSplash(float(width) / std::max(1, height));
+        SDL_GL_SwapWindow(win);
         Sound audio;
         audio.adjust(prefs);
-        Hud labels;
         const bool automated = demo || seconds > 0;
         Lobby lobby(win, labels, audio, mapId, sensitivity, name, room, server, selections, automated);
         lobby.bomb = bombMode;
@@ -1711,7 +1715,7 @@ int main(int argc, char **argv) try {
                 error.clear();
                 auto session = std::move(resume);
                 auto &level = arena(mapId);
-                SDL_SetWindowTitle(win, ("Sudden Attack 2   /   " + level.title).c_str());
+                SDL_SetWindowTitle(win, windowTitle(level.title).c_str());
                 SDL_GL_GetDrawableSize(win, &width, &height);
                 glViewport(0, 0, width, height);
                 audio.beginMatch();
