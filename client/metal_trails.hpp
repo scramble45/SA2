@@ -27,20 +27,22 @@ struct MetalTrails {
         // Emit at fixed distances along the simulated trajectory. Never
         // integrate a partial render frame into the next simulation step.
         void advance(float age, float spacing, const Receiver *level) {
-            while (alive && body.ticks < int(age * 60)) {
-                Vec from = body.pos;
-                float start = body.time;
-                alive = body.stepOnce(level);
-                if (!alive)
-                    break;
-                Vec delta = body.pos - from;
+            auto segment = [&](Vec from, Vec to, float start, float end, bool hit) {
+                Vec delta = to - from;
                 float length = delta.len();
-                for (float d = spacing - distance; d <= length && length > 0; d += spacing) {
-                    float k = d / length;
-                    path.push_back({from + delta * k, start + dt * k});
+                float d = spacing - distance;
+                for (; d <= length + .0001f && length > 0; d += spacing) {
+                    float k = std::min(1.f, d / length);
+                    path.push_back({from + delta * k, start + (end - start) * k});
                 }
-                distance = std::fmod(distance + length, spacing);
-            }
+                distance = std::max(0.f, length + spacing - d);
+                // Keep the bend and the final impact even between regular
+                // samples. A straight chord would cut the corner on rebound.
+                if (hit && (path.empty() || path.back().time < end))
+                    path.push_back({to, end});
+            };
+            if (alive && age >= body.time)
+                alive = body.advance(age, level, segment);
             while (!path.empty() && age - path.front().time >= duration)
                 path.pop_front();
         }

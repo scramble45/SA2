@@ -34,7 +34,8 @@ struct Receiver {
         }
     }
     // Moller-Trumbore, both windings. Return a normal facing the hit.
-    bool trace(Vec origin, Vec dir, float range, Vec &point, Vec &normal, Contact *hit = nullptr) const {
+    bool trace(Vec origin, Vec dir, float range, Vec &point, Vec &normal, Contact *hit = nullptr,
+               float minDistance = .05f) const {
         float best = range;
         for (auto &group : groups) {
             if (group.box.ray(origin, dir, best) >= best)
@@ -53,7 +54,7 @@ struct Receiver {
                 if (v < 0 || u + v > 1)
                     continue;
                 float d = f.dot(q) / det;
-                if (d <= .05f || d >= best)
+                if (d <= minDistance || d >= best)
                     continue;
                 best = d;
                 if (hit)

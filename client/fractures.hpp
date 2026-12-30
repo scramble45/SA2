@@ -11,32 +11,80 @@ struct Fractures {
         std::array<Vec, 13> colors;
         static Vec product(Vec a, Vec b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
         Vec travel(float t) const { return velocity * t + acceleration * (.5f * t * t); }
-        bool stepOnce(const Receiver *level) {
-            if ((ticks + 1) / 60.f >= life)
+        struct Segment {
+            float end = 0;
+            Vec point, normal;
+            bool contact = false;
+        } next;
+
+        // Predict to a fixed tick boundary once, even when several render
+        // frames fall within it. Only consume the segment at its actual end.
+        void predict(float boundary, const Receiver *level) {
+            float end = std::min(boundary, life);
+            if (level && hits && acceleration.z < 0 && velocity.z > 0) {
+                // A shard can cross a thin ceiling and return within a tick.
+                float apex = time - velocity.z / acceleration.z;
+                if (apex > time + .000001f && apex < end)
+                    end = apex;
+            }
+            Vec step = travel(end - time);
+            next = {end, pos + step, {}, false};
+            if (!level || !hits)
+                return;
+            float length = step.len();
+            Vec point, normal;
+            if (length <= .000001f || !level->trace(pos, step * (1 / length), length + .00001f,
+                                                     point, normal, nullptr, 0))
+                return;
+            // The swept chord gives the contacted plane. Solve the ballistic
+            // time on that plane so gravity and spin change at impact.
+            float lo = 0, hi = end - time;
+            float gap = (pos - point).dot(normal);
+            for (int i = 0; i < 18; ++i) {
+                float t = .5f * (lo + hi);
+                if (gap + travel(t).dot(normal) > 0)
+                    lo = t;
+                else
+                    hi = t;
+            }
+            Vec impact = pos + travel(hi);
+            next = {std::min(end, time + hi), impact - normal * (impact - point).dot(normal), normal, true};
+        }
+        template <class Callback>
+        bool advance(float age, const Receiver *level, Callback emit) {
+            if (age < time || time >= life)
                 return false;
-            Vec step = travel(dt), point, normal;
-            angle = angle + spin * dt;
-            velocity = velocity + acceleration * dt;
-            time = ++ticks / 60.f;
-            if (level && hits && level->trace(pos, step.unit(), step.len() + .051f, point, normal)) {
-                if (--hits == 0) {
-                    life = 0;
+            while (time < age) {
+                float boundary = (ticks + 1) / 60.f;
+                if (next.end <= time)
+                    predict(boundary, level);
+                if (next.end > age)
+                    break;
+                emit(pos, next.point, time, next.end, next.contact);
+                float elapsed = next.end - time;
+                pos = next.point;
+                angle = angle + spin * elapsed;
+                velocity = velocity + acceleration * elapsed;
+                time = next.end;
+                if (time >= boundary)
+                    ++ticks;
+                if (time >= life)
                     return false;
+                if (next.contact) {
+                    if (--hits == 0) {
+                        life = time;
+                        return false;
+                    }
+                    Vec n = next.normal;
+                    pos = pos + n * .001f;
+                    velocity = product(velocity - n * (2 * velocity.dot(n)), damping);
+                    spin = product(spin, spinDamping);
                 }
-                pos = point + normal * .1f;
-                velocity = product(velocity - normal * (2 * velocity.dot(normal)), damping);
-                spin = product(spin, spinDamping);
-            } else
-                pos = pos + step;
+            }
             return true;
         }
         bool advance(float age, const Receiver *level) {
-            if (age < time || age >= life)
-                return false;
-            while (ticks < int(age * 60))
-                if (!stepOnce(level))
-                    return false;
-            return true;
+            return age < life && advance(age, level, [](Vec, Vec, float, float, bool) {});
         }
     };
     struct Set {
