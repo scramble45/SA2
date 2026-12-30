@@ -44,7 +44,7 @@ with ExitStack() as stack:
         option = f'CQ_Primary {primary}\n' if primary else ''
         sock.sendall(f'SA2R4 {name}\n{option}CQ_CreateRoom {room} 1 -1\n'.encode())
         welcome = expect(stream, b'W')
-        assert b'SP1' in welcome
+        assert b'SP1' in welcome and b'BW1' in welcome
         if target == address and (build / 'assets/hit-nodes/Male.nodes').is_file():
             assert b'HN1' in welcome
         pid = welcome[1]
@@ -113,7 +113,7 @@ with ExitStack() as stack:
     observer.sendall(b'CQ_JoinRoom '+rooms[b'other'][0]+b' 1\n')
     assert listing.readline().split()[2]==b'0'
     assert b'Observer' in until(c,lambda line:b'Observer' in line)
-    s1.sendall(b'CQ_Spread\n')
+    s1.sendall(b'CQ_BulletWhip\nCQ_Spread\n')
     x = float(snap[11])
     for i in range(1, 18):
         s1.sendall(f'I {i} 65 0 0\n'.encode())

@@ -20,3 +20,9 @@ Run `python3 tools/callouts.py` after the base sound export. The cue graph suppl
 The English properties of SA2SystemVoiceTDMPackage.Red and Blue point to SystemVoice_Tdm. Each side has one WinnerKillcount and one Draw wave. The win and defeat random nodes import three equally weighted waves each from SystemVoice_Bomb. Run `python3 tools/callouts.py` to export all 16. Older banks keep the result music without the new voices.
 
 SA2GFxHUD_TopScoreBar.UpdateAutoVoice checks the local team's score against GoalScore minus 20. The replacement plays the encouragement once per round when alive, waiting for the initial briefing to finish. The original per-event cooldown configuration is unknown. SA2PlayerController.ClientFinalRoundEnded schedules sound and text together. We use the one-second GetRoundResultDelay fallback because the configured RoundResultDelay was unavailable. The six-second intermission remains a server choice.
+
+### Bullet flybys
+
+SA2WeaponAttachment.ThirdPersonFireBulletWhip and CheckBulletWhip exclude first-person fire and teammates. The M4A1, M16, AK47 and USP45 attachments reference SA2_Weapon_Flyby_Random_Cue. Gurkha does not. SA2PlayerController.CheckBulletWhip projects the view target's center plus the default 44-unit eye height onto a forward ray from the shooter's center. The server checks level geometry up to that projection and uses the actual shot direction after spread. This approximates UE3 FastTrace using the replacement collision boxes.
+
+The cue uses 19 equally weighted waves with attenuation radii 150 and 300. The modulator inherits pitch 0.95 to 1.05 and minimum volume 0.95 from Engine.u and overrides maximum volume to 1.2. The client interpolates the stereo samples for pitch changes. The overall mix gain and stereo panning are estimates.

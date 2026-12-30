@@ -38,9 +38,10 @@ def connect(stack, nick):
     send(stream, 'SA2R4 '+nick)
     welcome = expect(stream, 'W')
     if nick == 'CheckA':
-        assert {'G4', 'SP1', 'M16', 'HN1'} <= set(welcome)
+        assert {'G4', 'SP1', 'M16', 'HN1', 'BW1'} <= set(welcome)
         send(stream, 'CQ_Spread')
         send(stream, 'CQ_G400')
+        send(stream, 'CQ_BulletWhip')
     return stream
 
 

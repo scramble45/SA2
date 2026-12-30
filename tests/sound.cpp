@@ -34,6 +34,24 @@ int main() {
                     assert(played.count(&sound.clips.at("call-" + team + result + "-" + std::to_string(i))));
             }
         }
+        Pawn ear;
+        std::set<const Sound::Sample *> flybys;
+        for (int i = 0; i < 19; ++i) {
+            sound.clear();
+            auto slot = 1 + sound.next % (sound.voices.size() - 1);
+            sound.flyby(ear, {0, i % 2 ? -80.f : 80.f, -44});
+            auto &v = sound.voices[slot];
+            assert(v.sample && v.pitch >= .95f && v.pitch <= 1.05f);
+            assert((v.left > v.right) == bool(i % 2));
+            flybys.insert(v.sample);
+            std::array<float, 1024> block;
+            Sound::mix(&sound, (Uint8 *)block.data(), sizeof block);
+            assert(v.cursor == 2 * size_t(512 * v.pitch));
+            for (int j = 0; j < 300 && v.sample; ++j)
+                Sound::mix(&sound, (Uint8 *)block.data(), sizeof block);
+            assert(!v.sample);
+        }
+        assert(flybys.size() == 19);
         assert(!sound.call("M-Unknown"));
         for (std::string voice : {"M-", "F-"}) {
             for (char group : std::string("ZXCV"))

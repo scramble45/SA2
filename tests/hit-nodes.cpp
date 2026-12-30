@@ -3,9 +3,52 @@
 #include <chrono>
 
 using namespace sa;
+static void flybys(World world, const Navigation &nav) {
+    world.boxes.clear();
+    Match m(world, nav, 100, 0);
+    assert(m.join(1, "Shooter") && m.join(2, "Listener"));
+    auto &s = m.players.at(1);
+    auto &t = m.players.at(2);
+    s.pos = {0, 0, 0};
+    t.pos = {500, 99, -44};
+    auto hears = [&] {
+        t.flybys.clear();
+        m.bulletWhip(s, {1, 0, 0});
+        assert(s.flybys.empty());
+        return !t.flybys.empty();
+    };
+    assert(hears() && t.flybys[0].y == -99 && t.flybys[0].z == 0);
+    t.pos.y = 100;
+    assert(!hears());
+    t.pos = {-10, 0, 0};
+    assert(!hears());
+    t.pos = {500, 0, 0};
+    world.boxes = {{{250, -10, 0}, {255, 10, 180}}};
+    assert(!hears());
+    world.boxes = {{{600, -10, 0}, {605, 10, 180}}};
+    assert(hears() && t.flybys[0].z == -44);
+    t.duck = true;
+    assert(hears() && t.flybys[0].z == -34);
+    s.weapon = Gurkha;
+    assert(!hears());
+    s.weapon = USP45;
+    assert(hears());
+    t.team = s.team;
+    assert(!hears());
+    t.team ^= 1;
+    t.hp = 0;
+    assert(!hears());
+    t.hp = 100;
+    s.yaw = s.pitch = 0;
+    m.fire(s);
+    assert(t.flybys.size() == 1);
+    m.tick();
+    assert(t.flybys.empty());
+}
 int main() {
     World world("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
+    flybys(world, nav);
     HitTables tables;
     tables.load("build/assets");
     assert(tables.enabled);

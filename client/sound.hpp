@@ -12,6 +12,7 @@ struct Sound {
         float left = 0, right = 0;
         int delay = 0;
         bool loop = false;
+        float pitch = 1, fraction = 0;
     };
     struct Space {
         float gain, pan;
@@ -45,9 +46,20 @@ struct Sound {
             int skip = std::min(frames, v.delay);
             v.delay -= skip;
             for (int j = skip; j < frames; ++j) {
-                output[j * 2] += (*v.sample)[v.cursor++] * v.left * gain;
-                output[j * 2 + 1] += (*v.sample)[v.cursor++] * v.right * gain;
-                if (v.cursor == v.sample->size()) {
+                if (v.pitch == 1) {
+                    output[j * 2] += (*v.sample)[v.cursor++] * v.left * gain;
+                    output[j * 2 + 1] += (*v.sample)[v.cursor++] * v.right * gain;
+                } else {
+                    const float *frame = v.sample->data() + v.cursor;
+                    const float *next = v.cursor + 2 < v.sample->size() ? frame + 2 : frame;
+                    output[j * 2] += (frame[0] + (next[0] - frame[0]) * v.fraction) * v.left * gain;
+                    output[j * 2 + 1] += (frame[1] + (next[1] - frame[1]) * v.fraction) * v.right * gain;
+                    v.fraction += v.pitch;
+                    int advance = int(v.fraction);
+                    v.cursor += 2 * advance;
+                    v.fraction -= advance;
+                }
+                if (v.cursor >= v.sample->size()) {
                     if (!v.loop) {
                         v = {};
                         break;
@@ -139,7 +151,8 @@ struct Sound {
         voices[0] = {clip, 0, .72f, .72f, 0, loop};
         SDL_UnlockAudioDevice(device);
     }
-    void play(const std::string &name, float gain = .6f, float pan = 0, float delay = 0) {
+    void play(const std::string &name, float gain = .6f, float pan = 0, float delay = 0,
+              float pitch = 1) {
         if (!device || gain <= .0001f)
             return;
         pan = std::clamp(pan, -1.f, 1.f);
@@ -150,7 +163,7 @@ struct Sound {
         if (cursor >= sample.size())
             return;
         Voice v{&sample, cursor, gain * std::sqrt(1 - std::max(0.f, pan)),
-                gain * std::sqrt(1 + std::min(0.f, pan)), std::max(0, frames)};
+                gain * std::sqrt(1 + std::min(0.f, pan)), std::max(0, frames), false, pitch};
         SDL_LockAudioDevice(device);
         voices[1 + next++ % (voices.size() - 1)] = v;
         SDL_UnlockAudioDevice(device);
@@ -284,6 +297,15 @@ struct Sound {
         return true;
     }
     static std::string voice(const Pawn &p) { return p.character >= 6 ? "F-" : "M-"; }
+    void flyby(const Pawn &listener, Vec offset) {
+        auto name = voiceVariant("call-Flyby-");
+        if (name.empty())
+            return;
+        auto [gain, pan] = spatial(listener, listener.eye() + offset, 150, 300);
+        float volume = std::uniform_real_distribution<float>(.95f, 1.2f)(rng);
+        float pitch = std::uniform_real_distribution<float>(.95f, 1.05f)(rng);
+        play(name, .55f * gain * volume, pan, 0, pitch);
+    }
     void queueShot(const Pawn &listener, const Pawn &p, int tick, int count) {
         if (!device || count <= 0)
             return;

@@ -84,7 +84,7 @@ struct Fighter : Pawn {
     int contacts = 0;
     float lastFloorZ = 0;
     int landing = 0;
-    std::vector<Vec> route;
+    std::vector<Vec> route, flybys;
     void resetWeapon() {
         contacts = 0;
         trigger = heavy = emptyReload = transferred = pendingReload = false;
@@ -314,13 +314,34 @@ struct Match {
         Vec up = look(p.yaw, p.pitch + pi / 2);
         return (look(p.yaw, p.pitch) + right * (.001f * x) + up * (.001f * y)).unit();
     }
+    // SA2WeaponAttachment uses an eye-derived direction but passes the pawn
+    // center as the ray origin. CheckBulletWhip traces to the closest point
+    // on that forward ray, independently of the impact distance.
+    void bulletWhip(const Fighter &shooter, Vec direction) {
+        if (shooter.weapon == Gurkha)
+            return;
+        Vec origin = shooter.pos + Vec{0, 0, shooter.height() * .5f};
+        for (auto &[id, listener] : players) {
+            if (!listener.active || !listener.hp || listener.bot || listener.team == shooter.team)
+                continue;
+            Vec ear = listener.pos + Vec{0, 0, listener.height() * .5f + 44};
+            float forward = (ear - origin).dot(direction);
+            if (forward < .000001f)
+                continue;
+            Vec offset = direction * forward - (ear - origin);
+            if (offset.dot(offset) < 100 * 100 && world.trace(origin, direction, forward) >= forward)
+                listener.flybys.push_back(offset);
+        }
+    }
     void fire(Fighter &p) {
         p.ammo--;
         p.shots++;
         p.cool += p.item().interval;
         p.shield = 0;
         p.spread.fired = true;
-        hit(p, shotDirection(p));
+        Vec direction = shotDirection(p);
+        bulletWhip(p, direction);
+        hit(p, direction);
     }
     static void hurt(Fighter &p, int damage) {
         if (!p.hp || p.shield > 0)
@@ -595,8 +616,10 @@ struct Match {
             fire(p);
     }
     void tick() {
-        for (auto &[id, p] : players)
+        for (auto &[id, p] : players) {
             p.landing = 0;
+            p.flybys.clear();
+        }
         grenadeEvents.clear();
         ticks++;
         if (intermission) {

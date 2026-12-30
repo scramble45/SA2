@@ -286,6 +286,13 @@ struct Game {
         in >> kind;
         if (kind == "G4" || kind == "G4E")
             return grenadeMessage(in, kind == "G4E");
+        if (kind == "SN_BulletWhip") {
+            Vec offset;
+            if (!(in >> offset) || !std::isfinite(offset.len()) || offset.len() > 100.01f)
+                return false;
+            sound.flyby(self, offset);
+            return true;
+        }
         if (kind == "SN_Landing") {
             int sender, level;
             if (!(in >> sender >> level) || level < 1 || level > 3)
@@ -329,6 +336,8 @@ struct Game {
             while (in >> capability)
                 if (capability == "SP1")
                     stream.output += "CQ_Spread\n";
+                else if (capability == "BW1" && sound.clips.count("call-Flyby-1"))
+                    stream.output += "CQ_BulletWhip\n";
                 else if (capability == "M16" && view.hasM16)
                     stream.output += "CQ_M16\n";
                 else if (capability == "G4" && view.hasG400) {

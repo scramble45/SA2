@@ -40,6 +40,12 @@ def team_voices(content):
 def sources(content):
     yield from team_voices(content)
     root = content / 'SA2_Snd/Snd_Original'
+    flyby = level.Package(next(root.rglob('SA2_Weapon_Flyby.upk')))
+    waves = loadout_audio.cue_waves(flyby, 'SA2_Weapon_Flyby.SA2_Weapon_Flyby_Random_Cue')
+    if len(waves) != 19:
+        raise ValueError('Unexpected bullet flyby bank')
+    for wave in waves:
+        yield 'Flyby', flyby, wave
     for sex in ('Male', 'Female'):
         for prefix in ('Radio', 'Char', 'KillCombo'):
             bank = level.Package(next(root.rglob(f'{prefix}_Common_{sex}.upk')))
