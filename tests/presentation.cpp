@@ -4,6 +4,11 @@
 using namespace sa;
 int main() {
     {
+        KillFeed rapid;
+        for (int i = 0; i < 6; ++i)
+            rapid.add(1, "A", "B", M4A1, true, nullptr, nullptr, i % 2);
+        assert(rapid.rows[0].frame(1) == 12 && rapid.rows[3].frame(1) == 12);
+        assert(rapid.rows.back().frame(1) == 0);
         KillFeed feed;
         Pawn shooter, victim;
         shooter.magnum = shooter.trg = true;
@@ -14,6 +19,19 @@ int main() {
         assert(feed.rows.front().weapon == "TRG21" && feed.rows.back().weapon == "Magnum");
         assert(feed.rows.back().head && feed.rows.back().victimTeam == 1);
         shooter.magnum = false;
+        auto normal = feed.rows.back();
+        auto focus = normal;
+        focus.local = true;
+        auto sample = [&](int f, bool local) {
+            return KillFeed::phase(local ? focus : normal, normal.added + (f + .1f) / 30);
+        };
+        assert(sample(0, false).opacity == 0 && sample(0, true).opacity == 0);
+        assert(sample(3, false).opacity == .25f && sample(3, true).opacity == .5f);
+        assert(sample(7, false).opacity == 1 && sample(7, false).backdrop == 0);
+        assert(sample(7, true).scale == 1.15f && sample(7, true).white > .94f);
+        assert(sample(9, true).scale == 1 && sample(9, true).badge == 0);
+        assert(sample(10, true).badgeScale > 1 && sample(10, false).badgeX < 0);
+        assert(sample(13, true).height > 32 && sample(13, false).badge == 1);
         feed.tick(8);
         assert(feed.rows.size() == 5);
         feed.tick(8.01f);

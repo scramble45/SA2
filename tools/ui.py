@@ -275,6 +275,7 @@ def kill_icons(hud, out):
     # PlaceObject3 uses external image 32 directly for frame 54.
     save(out, 'kill-Magnum', unpacked(hud, 'Magnum_nopack').crop((0, 0, 112, 40)))
     save(out, 'kill-head', sprites[52])
+    save(out, 'kill-wall', sprites[82])
 
 
 def build(root, out):

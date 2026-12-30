@@ -330,15 +330,21 @@ int main() {
                     shooter.trg = i == 3;
                     shooter.magnum = i == 5;
                     log.add(i, "LongPlayerName01", "LongPlayerName02",
-                            i < 4 ? 0 : i < 6 ? 1 : i - 4, i % 2, &shooter, &victim);
+                            i < 4 ? 0 : i < 6 ? 1 : i - 4, i % 2, &shooter, &victim, i == 4 || i == 7, i == 7);
                     if (i == 4 || i == 7) {
                         view.scene(camera, referenceAspect, 0);
                         hud.begin(referenceAspect);
+                        log.tick(i + .24f);
                         hud.killLog(log);
                         saveScreen("kill-feed-" + std::to_string(i));
                     }
                 }
-                assert(hud.killArt.size() == 9);
+                log.tick(7.5f);
+                view.scene(camera, referenceAspect, 0);
+                hud.begin(referenceAspect);
+                hud.killLog(log);
+                saveScreen("kill-feed-wall");
+                assert(hud.killArt.size() == 10);
             }
             // Same character in front and behind. Use the displayed matrices
             // immediately after each draw, before the next actor reuses them.

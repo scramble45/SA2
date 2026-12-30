@@ -175,7 +175,7 @@ struct Game {
             SDL_Delay(1);
     }
     void killNotice(const std::string &killer, const std::string &victim, bool head, int victimID,
-                    Vec direction) {
+                    Vec direction, bool wall = false) {
         // The preceding lethal hit identifies the shooter even for duplicate names.
         bool mine = lethalTarget == victimID ? lethalFrom == id : self.name == killer;
         view.impacts[victimID] = {direction, bool(head), lethalPoint,
@@ -186,8 +186,8 @@ struct Game {
         }
         auto from = pawns.find(lethalFrom), to = pawns.find(victimID);
         killFeed.add(clock, killer, victim, killWeapon, head,
-                 lethalTarget == victimID && from != pawns.end() ? &from->second : nullptr,
-                 to != pawns.end() ? &to->second : nullptr);
+                     lethalTarget == victimID && from != pawns.end() ? &from->second : nullptr,
+                     to != pawns.end() ? &to->second : nullptr, mine || victimID == id, wall);
         lethalTarget = -1;
         if (victimID == id || mine) {
             died = victimID == id;
@@ -492,7 +492,9 @@ struct Game {
                 !std::isfinite(direction.len()) || direction.len() > 1.01f || killWeapon < 0 ||
                 killWeapon > 2 || !label(killer, 16) || !label(victim, 16))
                 return false;
-            killNotice(killer, victim, head, victimID, direction);
+            std::string description;
+            in >> description;
+            killNotice(killer, victim, head, victimID, direction, description == "Wall");
             return true;
         }
         int beforeTime = 600 - tick / 60;

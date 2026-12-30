@@ -7,22 +7,69 @@ struct KillFeed {
     struct Notice {
         std::string killer, victim, weapon;
         int killerTeam, victimTeam;
-        bool head;
+        bool head, local, wall;
+        float added;
+        bool shifted = false;
+        int frame(float now) const {
+            return shifted ? 12 : std::clamp(int((now - added) * 30), 0, 13);
+        }
     };
     std::deque<Notice> rows;
-    float shown = 0;
+    // SA2HUD_KillLog sprite 162. Both named tracks run for 14 frames at 30 Hz.
+    struct Phase {
+        float opacity = 1, scale = 1, x = 0, y = 0, white = 0;
+        float backdrop = 0, top = 0, height = 0;
+        float badge = 0, badgeScale = 1, badgeX = 0, badgeY = 0;
+    };
+    static Phase phase(const Notice &row, float now) {
+        int f = row.frame(now);
+        Phase p;
+        if (row.local) {
+            p.opacity = f < 3 ? 0 : f == 3 ? .5f : 1;
+            if (f >= 5) {
+                static constexpr Phase keys[] = {
+                    {1, 1.08333f, -6.1f, -2.2f, 133.f / 255, 1, 17, 4},
+                    {1, 1.13333f, -9.8f, -3.55f, 213.f / 255, 237.f / 256, 7.71f, 25.08f},
+                    {1, 1.15f, -11, -4, 240.f / 255, 230.f / 256, 4.61f, 32.1f},
+                    {1, 1.075f, -5.5f, -2.05f, 120.f / 255, 230.f / 256, 4.61f, 32.1f},
+                    {1, 1, 0, 0, 0, 230.f / 256, 4.61f, 32.1f}};
+                p = keys[std::min(f - 5, 4)];
+            }
+            if (f >= 10) {
+                p.badge = f == 10 ? .75f : 1;
+                p.badgeScale = f == 10 ? 1.235f : 1;
+                p.badgeX = f == 10 ? -7.5f : 0;
+                p.badgeY = f == 10 ? -3.5f : 0;
+            }
+        } else {
+            static constexpr int alpha[] = {0, 0, 0, 64, 128, 199, 242, 256};
+            p.opacity = alpha[std::min(f, 7)] / 256.f;
+            p.badge = f < 9 ? 0 : f == 9 ? 26.f / 256 : f == 10 ? 199.f / 256 : 1;
+            p.badgeX = f == 9 ? -6.95f : f == 10 ? -1.7f : 0;
+        }
+        return p;
+    }
+    float shown = 0, clock = 0;
+    void rotate() {
+        rows.pop_front();
+        // SwapRow starts surviving entries on frame 13 or 27.
+        for (auto &row : rows)
+            row.shifted = true;
+    }
     void add(float now, const std::string &killer, const std::string &victim, int slot, bool head,
-             const Pawn *from, const Pawn *to) {
+             const Pawn *from, const Pawn *to, bool local = false, bool wall = false) {
         if (rows.size() == 5)
-            rows.pop_front();
+            rotate();
         const char *weapon = slot == 3 ? "G400" : from ? from->item(slot).name : loadout[slot].name;
-        rows.push_back({killer, victim, weapon, from ? from->team : -1, to ? to->team : -1, head});
-        shown = now;
+        rows.push_back({killer, victim, weapon, from ? from->team : -1, to ? to->team : -1,
+                        head, local, wall, now});
+        clock = shown = now;
     }
     // SA2GFxHUD_KillLog.Tick rotates one row and restarts the shared timer.
     void tick(float now) {
+        clock = now;
         if (!rows.empty() && now - shown > 3.f) {
-            rows.pop_front();
+            rotate();
             shown = now;
         }
     }

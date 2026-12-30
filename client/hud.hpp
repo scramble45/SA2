@@ -232,6 +232,9 @@ struct Hud {
         float y = 18;
         for (const auto &row : feed.rows) {
             float x = width - 290;
+            auto phase = KillFeed::phase(row, feed.clock);
+            if (phase.backdrop)
+                rect(x - 300, y + phase.top, 565, phase.height, 0, phase.backdrop * 76 / 255);
             auto name = [&](const std::string &s, float center, int team) {
                 float span = 0;
                 for (unsigned char c : s)
@@ -242,17 +245,29 @@ struct Hud {
             };
             name(row.killer, x - 100, row.killerTeam);
             name(row.victim, x + 188, row.victimTeam);
-            if (auto *art = icon(row.weapon))
-                art->draw(x, y + 3);
-            else if (row.weapon == "M4A1")
+            if (auto *art = icon(row.weapon)) {
+                if (phase.white) {
+                    // GL_BLEND interpolates the primary color to the environment
+                    // color by texture RGB, retaining the source alpha channel.
+                    glPushAttrib(GL_TEXTURE_BIT);
+                    const GLfloat whiteEnv[] = {1, 1, 1, 1};
+                    glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, whiteEnv);
+                    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_BLEND);
+                }
+                art->fit(x + phase.x, y + 3 + phase.y, art->w * phase.scale, art->h * phase.scale,
+                         phase.opacity, phase.white ? int(phase.white * 255) * 0x010101 : 0xffffff);
+                if (phase.white)
+                    glPopAttrib();
+            } else if (row.weapon == "M4A1")
                 weapon.draw(x + 2, y + 4);
             else
                 text(x + 56, y + 10, 24, row.weapon, white, .5f);
-            if (row.head) {
-                if (auto *art = icon("head"))
-                    art->draw(x - 255, y + 2);
+            if ((row.wall || row.head) && phase.badge > 0) {
+                if (auto *art = icon(row.wall ? "wall" : "head"))
+                    art->fit(x - 300 + phase.badgeX, y + 9 + phase.badgeY,
+                             art->w * phase.badgeScale, art->h * phase.badgeScale, phase.badge);
                 else
-                    text(x - 211, y + 12, 18, "HEADSHOT", yellow, 1);
+                    text(x - 211, y + 12, 18, row.wall ? "WALL SHOT" : "HEADSHOT", yellow, 1);
             }
             y += 40;
         }

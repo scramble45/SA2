@@ -88,4 +88,8 @@ Sprite 152 supplies the following weapon frames. The extractor reads the origina
 | Gurkha | 19 | 120 |
 | Magnum | 54 | Magnum_nopack |
 
-Team text uses the movie's orange and blue constants. The client fits long names to the available space. Text positioning, the local player's highlight and animated transitions still need comparison with the original movie. Older data packs retain a weapon-name fallback.
+Team text uses the movie's orange and blue constants. The client fits long names to the available space. Name placement and text effects are approximate. Older data packs retain a weapon-name fallback.
+
+Sprite 162 runs at 30 Hz. Its normal timeline occupies frames 1–14. The local killer or victim gets the focus timeline on frames 15–28. The client samples weapon opacity, scale, white flash, position and the black backing rectangle on those keys. Sprite 157 scales shape 155, a black rectangle with alpha 76/255. Rotation moves surviving rows to frame 13 or 27 so only the newest row animates. It approximates the movie's blur and text filters with the existing HUD shadow.
+
+The movie checks for Wall Shot before Head Shot. A confirmed lethal hit through cover appends `Wall` to the server's K event, including for observers. The client draws sprite 85's frame 12 (subimage 82) for that event. Headshots still count for awards when the wall icon takes precedence.

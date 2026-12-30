@@ -43,7 +43,7 @@ def inventory(root=ROOT):
     for name in ("radar cone teammate timer score ammo crosshair damage health-red health-blue "
                  "health-plain scoreboard row-red row-blue m4a1-icon").split():
         sprite(name)
-    for name in "G400 USP45 TRG21 AK47 M4A1 M16 Gurkha Magnum head".split():
+    for name in "G400 USP45 TRG21 AK47 M4A1 M16 Gurkha Magnum head wall".split():
         sprite("kill-" + name)
     for name in "wall0 wall1 wall2 wall3 floor body spray hit dot streak head spot".split():
         sprite("blood/" + name)
