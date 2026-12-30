@@ -6,7 +6,7 @@ using namespace sa;
 struct Game {
     World world{"assets/warehouse.txt"};
     View view;
-    Hud hud;
+    Hud &hud;
     Sound sound;
     net::Stream stream;
     std::map<int, Pawn> pawns;
@@ -19,9 +19,9 @@ struct Game {
     std::string kill;
     int captain = 0;
     bool inBattle = false;
-    Game(const std::string &host, const std::string &port, const std::string &room,
+    Game(Hud &ui, const std::string &host, const std::string &port, const std::string &room,
          const std::string &name)
-        : stream(net::dial(host, port)) {
+        : hud(ui), stream(net::dial(host, port)) {
         stream.output = "SA2R2 " + name + "\nCQ_CreateRoom " + room + " 1\n";
     }
     ~Game() {
@@ -177,10 +177,7 @@ struct Game {
     }
     void render(float ratio, float delta, bool tab, bool aim, bool paused) {
         if (started < 0) {
-            glClearColor(.05, .06, .07, 1);
-            glClear(GL_COLOR_BUFFER_BIT);
-            hud.begin(ratio);
-            hud.text(hud.width / 2, 328, 25, "JOINING WAREHOUSE", hud.white, .5);
+            hud.loadingScreen(ratio);
             return;
         }
         self.yaw = yaw;
@@ -200,8 +197,8 @@ struct Game {
         gunner.reload = std::max(0.f, self.reload - (clock - updated));
         view.weapon(gunner, ratio, clock, age, aim);
         hud.begin(ratio);
-        hud.draw(world, self, pawns, tick, a, b, goal, end, tab, .65f - (clock - hurt) * 2,
-                 .2f - (clock - hit), clock - killTime < 4 ? kill : "", paused, clock - started < 6);
+        hud.draw(self, pawns, tick, a, b, goal, end, tab, .65f - (clock - hurt) * 2,
+                 .2f - (clock - hit), clock - killTime < 4 ? kill : "", paused);
     }
 };
 void capture(const std::string &path, int w, int h) {
@@ -266,7 +263,10 @@ int main(int argc, char **argv) try {
     SDL_GL_SwapWindow(win);
     std::cout << "Renderer " << glGetString(GL_RENDERER) << std::endl;
     {
-        Game g(host, port, room, name);
+        Hud ui;
+        ui.loadingScreen(float(width) / height);
+        SDL_GL_SwapWindow(win);
+        Game g(ui, host, port, room, name);
         SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
         bool playing = true, paused = false, full = false, press = false, waitRelease = false;
         auto menu = [&](bool open) {

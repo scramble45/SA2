@@ -1,14 +1,53 @@
 #pragma once
 #include "view.hpp"
 namespace sa {
+struct Sprite {
+    int w, h;
+    GLuint tex;
+    explicit Sprite(std::string name) {
+        std::ifstream in("assets/" + name + ".rgba", std::ios::binary);
+        readBytes(in, &w, 4);
+        readBytes(in, &h, 4);
+        if (w < 1 || w > 4096 || h < 1 || h > 4096)
+            throw std::runtime_error("Invalid sprite " + name);
+        std::vector<unsigned char> pixels(w * h * 4);
+        readBytes(in, pixels.data(), pixels.size());
+        tex = texture(w, h, GL_RGBA, pixels.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    Sprite(const Sprite &) = delete;
+    ~Sprite() { glDeleteTextures(1, &tex); }
+    void draw(float x, float y, float alpha = 1) const {
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glColor4f(1, 1, 1, alpha);
+        glBegin(GL_QUADS);
+        glTexCoord2f(0, 0);
+        glVertex2f(x, y);
+        glTexCoord2f(1, 0);
+        glVertex2f(x + w, y);
+        glTexCoord2f(1, 1);
+        glVertex2f(x + w, y + h);
+        glTexCoord2f(0, 1);
+        glVertex2f(x, y + h);
+        glEnd();
+        glDisable(GL_TEXTURE_2D);
+    }
+};
 struct Hud {
+    Sprite map{"minimap"}, rim{"radar"}, cone{"cone"}, teammate{"teammate"}, timer{"timer"};
+    Sprite score{"score"}, ammo{"ammo"}, reticle{"crosshair"}, damage{"damage"};
+    Sprite redHP{"health-red"}, blueHP{"health-blue"}, board{"scoreboard"};
+    Sprite redRow{"row-red"}, blueRow{"row-blue"}, loading{"loading"}, weapon{"m4a1-icon"};
+
     GLuint font;
     unsigned char advance[96];
-    const int red = 0xff6455, blue = 0x57baff, white = 0xf1f5f7, grey = 0xa6b4bf, yellow = 0xffcb58,
+    const int red = 0xf48f8f, blue = 0x8bf5ff, white = 0xf1f5f7, grey = 0xa6b4bf, yellow = 0xffcb58,
               dark = 0x081018;
     float width = 1280;
     Hud() {
-        std::ifstream in("assets/hud.bin", std::ios::binary);
+        std::ifstream in("assets/agency.bin", std::ios::binary);
         readBytes(in, advance, 96);
         std::vector<unsigned char> atlas(1024 * 384);
         readBytes(in, atlas.data(), atlas.size());
@@ -28,6 +67,8 @@ struct Hud {
     }
     void text(float x, float y, float h, std::string s, int c = 0xffffff, float align = 0) {
         float k = h / 44;
+        x -= 3 * k;
+        y -= 8 * k;
         for (unsigned char ch : s)
             if (ch >= 32 && ch < 128)
                 x -= align * k * advance[ch - 32];
@@ -63,149 +104,162 @@ struct Hud {
         glDisable(GL_TEXTURE_2D);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        width = 720 * aspect;
+        width = 1080 * aspect;
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
-        glOrtho(0, width, 720, 0, -1, 1);
+        glOrtho(0, width, 1080, 0, -1, 1);
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
     }
-    void radar(const Pawn &p, const World &world, const std::map<int, Pawn> &all) {
-        float x = 26, y = 26;
-        rect(x, y, 204, 105, dark, .76);
-        auto project = [&](Vec v) {
-            return Vec{x + 9 + (v.x + 1551) * .046f, y + 14 + (v.y + 896) * .046f, 0};
-        };
-        for (auto &b : world.boxes) {
-            if (b.hi.z < 1272 || b.lo.z > 1360)
-                continue;
-            Vec a = project(b.lo), z = project(b.hi);
-            float l = std::max(x, a.x), t = std::max(y, a.y), w = std::min(x + 204, z.x) - l,
-                  h = std::min(y + 105, z.y) - t;
-            if (w > 0 && h > 0)
-                rect(l, t, std::max(w, 1.f), std::max(h, 1.f), 0x94a5b2, .58);
-        }
-        for (auto &[id, f] : all)
-            if (f.hp && f.team == p.team && id != p.id) {
-                auto a = project(f.pos);
-                rect(a.x - 2, a.y - 2, 5, 5, p.team ? blue : red);
-            }
-        auto a = project(p.pos);
-        color(yellow);
-        glBegin(GL_TRIANGLES);
-        for (float k : {0.f, 2.4f, -2.4f})
-            glVertex2f(a.x + 7 * std::cos(p.yaw + k), a.y + 7 * std::sin(p.yaw + k));
-        glEnd();
-        rect(x, y + 105, 204, 2, p.team ? blue : red, .9);
-        text(x, y + 112, 14, "WAREHOUSE   /   " + std::string(p.team ? "BLUE" : "RED"), white);
+    void loadingScreen(float aspect) {
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        begin(aspect);
+        loading.draw((width - loading.w) / 2, 0);
     }
-    static std::string two(int v) { return (v < 10 ? "0" : "") + std::to_string(v); }
-    void draw(const World &w, const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b,
-              int goal, int end, bool tab, float hurt, float hit, const std::string &kill, bool paused,
-              bool help) {
+    void radar(const Pawn &p, const std::map<int, Pawn> &all) {
+        // SA2GFxHUD_Radar rotates the map under a fixed camera cone.
+        float angle = -p.yaw - 16634 * 2 * pi / 65536;
+        float c = std::cos(angle), s = std::sin(angle);
+        float u = .13f * (p.pos.x + 1612), v = .13f * (p.pos.y + 1205);
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, map.tex);
+        color(white);
+        glBegin(GL_TRIANGLE_FAN);
+        glTexCoord2f(u / map.w, v / map.h);
+        glVertex2f(115, 113);
+        for (int i = 0; i <= 80; i++) {
+            float x = 112 * std::cos(i * pi / 40), y = 112 * std::sin(i * pi / 40);
+            glTexCoord2f((u + c * x + s * y) / map.w, (v - s * x + c * y) / map.h);
+            glVertex2f(115 + x, 113 + y);
+        }
+        glEnd();
+        glDisable(GL_TEXTURE_2D);
+        rim.draw(0, 0);
+        cone.draw(34, 4);
+        for (auto &[id, t] : all) {
+            if (t.team != p.team || !t.hp || p.id == id)
+                continue;
+            auto d = (t.pos - p.pos) * .13f;
+            float scale = 100 / std::max(100.f, std::hypot(d.x, d.y));
+            teammate.draw(105.5f + scale * (c * d.x - s * d.y), 103.5f + scale * (s * d.x + c * d.y));
+        }
+    }
+    static std::string padded(int value, int places = 3) {
+        auto number = std::to_string(value);
+        return std::string(std::max(0, places - int(number.size())), '0') + number;
+    }
+    void scoreboard(const Pawn &p, const std::map<int, Pawn> &all, int a, int b, int end) {
+        float cx = width / 2;
+        board.draw(cx - 524, 268);
+        text(cx, 274, 36, "WAREHOUSE", white, .5);
+        if (end) {
+            std::string result = a == b ? "DRAW" : a > b ? "RED WINS" : "BLUE WINS";
+            text(cx, 192, 46, result + "    /    NEXT ROUND IN " + std::to_string((end + 59) / 60),
+                 white, .5);
+        }
+        for (int side = 0; side < 2; side++) {
+            int color = side ? blue : red;
+            float x = cx - 520 + side * 523;
+            text(x + 257, 274, 36, side ? "BLUE TEAM" : "RED TEAM", color, .5);
+            text(x + 180, 347, 25, "PLAYER", grey, .5);
+            text(x + 331, 347, 25, "CLAN", grey, .5);
+            text(x + 440, 347, 25, "K", grey, .5);
+            text(x + 491, 347, 25, "D", grey, .5);
+            int y = 375;
+            for (auto &[id, t] : all) {
+                if (t.team != side)
+                    continue;
+                if (id == p.id)
+                    (side ? blueRow : redRow).draw(x, y + 2);
+                if (!t.hp)
+                    text(x + 52, y + 7, 29, "DOWN", red, .5);
+                text(x + 180, y + 7, 29, t.name, t.hp ? white : grey, .5);
+                text(x + 440, y + 7, 29, std::to_string(t.kills), white, .5);
+                text(x + 491, y + 7, 29, std::to_string(t.deaths), white, .5);
+                y += 45;
+            }
+            text(x + 443, 745, 29, "TEAM KILLS", white, 1);
+            text(x + 486, 745, 29, std::to_string(side ? b : a), color, .5);
+        }
+    }
+    void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
+              bool tab, float hurt, float hit, const std::string &kill, bool paused) {
         float cx = width / 2;
         if (hurt > 0) {
+            damage.draw(cx - damage.w * .5f, 300, hurt * 1.5f);
             for (int i = 0; i < 60; i++) {
                 float opacity = hurt * (1 - i / 60.f);
                 for (float x : {float(i), width - i - 1})
-                    rect(x, 0, 1, 720, 0xb6090b, opacity);
-                for (float y : {float(i), 719.f - i})
+                    rect(x, 0, 1, 1080, 0xb6090b, opacity);
+                for (float y : {float(i), 1079.f - i})
                     rect(0, y, width, 1, 0xb6090b, opacity);
             }
         }
-        radar(p, w, all);
-        rect(cx - 139, 16, 278, 50, dark, .83);
-        rect(cx - 139, 16, 79, 4, red);
-        rect(cx + 60, 16, 79, 4, blue);
-        text(cx - 100, 20, 32, two(a), red, .5);
-        text(cx + 100, 20, 32, two(b), blue, .5);
+        radar(p, all);
+        timer.draw(4, 237);
         int remain = std::max(0, 600 - ticks / 60);
-        text(cx, 20, 20, two(remain / 60) + ":" + two(remain % 60), white, .5);
-        text(cx, 44, 13, "GOAL  " + std::to_string(goal), grey, .5);
-        text(width - 26, 24, 16, kill, yellow, 1);
+        text(120, 238, 45, padded(remain / 60, 2) + ":" + padded(remain % 60, 2), white, .5);
+        text(119, 293, 28,
+             "MY KILLS   " + std::to_string(p.kills) + "   /   " + std::to_string(p.deaths), white, .5);
+        score.draw(cx - 261.5f, 0);
+        text(cx - 109, 2, 55, padded(a), red, .5);
+        text(cx + 109, 2, 55, padded(b), blue, .5);
+        text(cx, 5, 48, padded(goal), 0xcccccc, .5);
+        if (!kill.empty()) {
+            auto first = kill.find(' '), last = kill.rfind(' ');
+            text(width - 234, 27, 32, kill.substr(0, first), white, 1);
+            weapon.draw(width - 220, 30);
+            text(width - 88, 27, 32, kill.substr(last + 1), white, .5);
+            if (kill.find("   HEADSHOT   ") != std::string::npos)
+                text(width - 176, 62, 23, "HEADSHOT", yellow, .5);
+        }
         if (p.hp && !end) {
-            float r = 5 + std::hypot(p.vel.x, p.vel.y) * .012f;
-            for (int k : {-1, 1}) {
-                float d = k < 0 ? -r - 8 : r;
-                rect(cx + d - 1, 358, 10, 4, dark, .65);
-                rect(cx - 2, 360 + d - 1, 4, 10, dark, .65);
-                rect(cx + d, 359, 8, 2, 0x8aff87);
-                rect(cx - 1, 360 + d, 2, 8, 0x8aff87);
-            }
+            reticle.draw(cx - reticle.w * .5f, 540 - reticle.h * .5f);
             if (hit > 0) {
                 color(white);
                 glLineWidth(2);
                 glBegin(GL_LINES);
                 for (int i : {-1, 1})
                     for (int j : {-1, 1}) {
-                        glVertex2f(cx + i * 6, 360 + j * 6);
-                        glVertex2f(cx + i * 13, 360 + j * 13);
+                        glVertex2f(cx + i * 8, 540 + j * 8);
+                        glVertex2f(cx + i * 17, 540 + j * 17);
                     }
                 glEnd();
             }
             if (p.shield > 0)
-                text(cx, 415, 13, "SPAWN PROTECTION", yellow, .5);
+                text(cx, 646, 24, "SPAWN PROTECTION", yellow, .5);
             if (p.reload > 0) {
-                text(cx, 450, 14, "RELOADING", white, .5);
-                rect(cx - 65, 474, 130, 4, dark);
-                rect(cx - 65, 474, 130 * (1 - p.reload / reloadTime), 4, yellow);
+                text(cx, 673, 25, "RELOADING", white, .5);
+                rect(cx - 98, 708, 196, 5, dark);
+                rect(cx - 98, 708, 196 * (1 - p.reload / reloadTime), 5, yellow);
             }
         }
-        rect(26, 625, 225, 68, dark, .77);
-        rect(26, 625, 4, 68, p.team ? blue : red);
-        for (int i = 0; i < 2; i++) {
-            int value = i ? p.armor : p.hp, c = i ? blue : p.hp < 35 ? red : white;
-            text(43, 633 + i * 27, 15, i ? "AP" : "HP", c);
-            text(113, 629 + i * 27, 21, std::to_string(value), c, 1);
-            rect(126, 640 + i * 27, 107, 7, 0x45505a);
-            rect(126, 640 + i * 27, 1.07f * value, 7, c);
-        }
-        rect(width - 227, 625, 201, 68, dark, .77);
-        rect(width - 30, 625, 4, 68, yellow);
-        text(width - 211, 630, 15, "M4A1", white);
-        text(width - 43, 631, 12, "AUTO", grey, 1);
-        text(width - 107, 648, 32, two(p.ammo), p.ammo < 6 ? red : white, 1);
-        text(width - 99, 658, 20, "/ " + std::to_string(p.reserve), grey);
-        if (help)
-            text(cx, 674, 14, "WASD  MOVE     /     LMB  FIRE     /     R  RELOAD     /     TAB  SCORE",
-                 white, .5);
+        (p.team ? blueHP : redHP).draw(0, 881);
+        text(93, 1013, 60, std::to_string(p.hp), p.hp < 35 ? red : white, .5);
+        text(241, 1013, 60, std::to_string(p.armor), white, .5);
+        float x = width - 372;
+        ammo.draw(x, 899);
+        text(x + 245, 938, 43, "M4A1", white, 1);
+        text(x + 246, 988, 84, padded(p.ammo), p.ammo < 6 ? red : 0xf4f4f4, 1);
+        text(x + 361, 1011, 59, padded(p.reserve), 0x9dc1ce, 1);
         if (!p.hp && !end) {
-            rect(cx - 155, 289, 310, 72, dark, .85);
-            text(cx, 298, 23, "ELIMINATED", red, .5);
-            text(cx, 329, 16, "RESPAWN IN " + std::to_string(int(std::ceil(p.dead))), white, .5);
+            text(cx, 724, 40, "RESPAWN", white, .5);
+            rect(cx - 258, 774, 516, 24, dark, .9);
+            rect(cx - 255, 777, 510 * std::clamp(1 - p.dead / 10, 0.f, 1.f), 18, 0x96e059);
         }
-        if (tab || end) {
-            int y = 133;
-            rect(cx - 313, y, 626, 97 + all.size() * 25, dark, .95);
-            std::string winner = a == b ? "DRAW" : a > b ? "RED WINS" : "BLUE WINS";
-            text(cx, y + 12, 24,
-                 end ? winner + "   /   NEXT ROUND " + std::to_string((end + 59) / 60)
-                     : "TEAM DEATHMATCH",
-                 white, .5);
-            text(cx - 285, y + 55, 14, "SQUAD     PLAYER", grey);
-            text(cx + 266, y + 55, 14, "KILLS         DEATHS", grey, 1);
-            y += 80;
-            for (int team : {0, 1})
-                for (auto &[id, f] : all)
-                    if (f.team == team) {
-                        int c = team ? blue : red;
-                        if (id == p.id)
-                            rect(cx - 293, y, 585, 24, c, .16f);
-                        text(cx - 285, y, 16, team ? "BLUE" : "RED", c);
-                        text(cx - 201, y, 16, f.name, f.hp ? white : grey);
-                        text(cx + 158, y, 16, std::to_string(f.kills), white, 1);
-                        text(cx + 257, y, 16, std::to_string(f.deaths), white, 1);
-                        y += 25;
-                    }
-        }
+        if (tab || end)
+            scoreboard(p, all, a, b, end);
         if (paused) {
-            rect(0, 0, width, 720, dark, .73);
-            text(cx, 254, 30, "WAREHOUSE", white, .5);
-            text(cx, 317, 18, "ESC OR CLICK TO RESUME     /     Q TO LEAVE", yellow, .5);
-            text(cx, 286, 14, "MATCH STILL IN PROGRESS", grey, .5);
-            text(cx, 362, 15, "SPACE  JUMP      CTRL  CROUCH      SHIFT  WALK      RMB  FOCUS", white,
+            rect(0, 0, width, 1080, dark, .74);
+            text(cx, 346, 65, "WAREHOUSE", white, .5);
+            text(cx, 426, 27, "MATCH STILL IN PROGRESS", grey, .5);
+            text(cx, 493, 38, "ESC OR CLICK TO RESUME     /     Q TO LEAVE", yellow, .5);
+            text(cx, 584, 29, "WASD  MOVE      SPACE  JUMP      CTRL  CROUCH      SHIFT  WALK", white,
                  .5);
-            text(cx, 396, 15, "F11  FULLSCREEN      TAB  SCORE      R  RELOAD", white, .5);
+            text(cx, 627, 29,
+                 "LMB  FIRE      RMB  FOCUS      R  RELOAD      TAB  SCORE      F11  FULLSCREEN", white,
+                 .5);
         }
     }
 };

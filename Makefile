@@ -26,7 +26,7 @@ data:
 	python3 tools/warehouse.py
 	python3 tools/models.py
 	python3 tools/sfx.py
-	python3 tools/font.py
+	python3 tools/ui.py
 check: native
 	python3 tools/server_contract.py
 	python3 tests/test_lighting.py
