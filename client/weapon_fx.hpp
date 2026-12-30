@@ -22,9 +22,9 @@ class WeaponFX {
         }
     };
     struct Shot {
-        int slot, serial;
+        int slot, serial, tick;
         float start;
-        bool ak47;
+        bool ak47, drawn = false;
     };
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
@@ -113,7 +113,53 @@ void main() {
         program.UseProgram(0);
     }
 
+    std::vector<Shot> &historyFor(const Pawn &p, float now) {
+        if (recent.size() >= 2 * maxPlayers && !recent.count(p.id))
+            recent.clear();
+        auto &history = recent[p.id];
+        history.erase(std::remove_if(history.begin(), history.end(),
+                                     [&](const Shot &s) {
+                                         return now - s.start >= 1 || s.slot != p.weapon ||
+                                                s.ak47 != p.ak47 || now < s.start;
+                                     }),
+                      history.end());
+        return history;
+    }
+
   public:
+    void forget(int id) { recent.erase(id); }
+    // Record at snapshot receipt, even if several snapshots drain before a draw.
+    // Keep the newest flash immediate. Use server time to separate older shots
+    // delivered in the same frame and weapon cadence for missing serials.
+    void record(const Pawn &p, float start, int tick, int count) {
+        if (!installed() || p.weapon == Gurkha || !p.hp || p.draw || count <= 0)
+            return;
+        auto &history = historyFor(p, start);
+        if (!history.empty() && history.back().serial == p.shots)
+            return;
+        if (!history.empty() && (history.back().serial > p.shots || tick < history.back().tick))
+            history.clear();
+        count = std::min(count, 12);
+        if (!history.empty())
+            count = std::min(count, p.shots - history.back().serial);
+        float spacing = p.item().interval;
+        if (!history.empty() && tick >= 0 && history.back().tick >= 0) {
+            float gap = (float(tick) - history.back().tick) * dt;
+            float shift =
+                history.back().start - (start - (count == 1 ? gap : std::max(gap, count * spacing)));
+            if (shift > 0)
+                for (auto &shot : history)
+                    if (!shot.drawn)
+                        shot.start -= shift;
+        }
+        for (int i = count - 1; i >= 0; --i) {
+            if (i * spacing >= 1)
+                continue;
+            if (history.size() >= 12)
+                history.erase(history.begin());
+            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47});
+        }
+    }
     WeaponFX() {
         std::ifstream input("assets/weapon-fx/bursts.txt");
         if (input)
@@ -145,20 +191,10 @@ void main() {
         if (!installed() || !p.hp || p.weapon == Gurkha || shotAge < 0 || shotAge >= 1 ||
             (!prefs.flash && !prefs.shell))
             return;
-        if (recent.size() >= 2 * maxPlayers && !recent.count(p.id))
-            recent.clear();
-        auto &history = recent[p.id];
-        history.erase(std::remove_if(history.begin(), history.end(),
-                                     [&](const Shot &s) {
-                                         return now - s.start >= 1 || s.slot != p.weapon ||
-                                                s.ak47 != p.ak47 || now < s.start;
-                                     }),
-                      history.end());
-        if (!p.draw && (history.empty() || history.back().serial != p.shots)) {
-            if (history.size() >= 12)
-                history.erase(history.begin());
-            history.push_back({p.weapon, p.shots, now - shotAge, p.ak47});
-        }
+        // Standalone previews have no network snapshots.
+        auto &history = historyFor(p, now);
+        if (!p.draw && (history.empty() || history.back().serial != p.shots))
+            record(p, now - shotAge, -1, 1);
         if (history.empty())
             return;
         GLfloat m[16];
@@ -176,6 +212,7 @@ void main() {
         glLoadIdentity();
         program.UseProgram(program.program);
         for (auto &shot : history) {
+            shot.drawn = true;
             float age = now - shot.start;
             for (bool shell : {false, true}) {
                 if (shell ? !prefs.shell : !prefs.flash)

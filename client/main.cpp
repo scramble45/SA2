@@ -369,7 +369,7 @@ struct Game {
                 p.pos.len() > 100000 || p.character < 0 || p.character >= int(families.size()) ||
                 families[p.character].team != p.team || p.weapon < 0 || p.weapon > 2 ||
                 !std::isfinite(p.draw) || p.draw < 0 || p.draw > 1.2f || !std::isfinite(p.reload) ||
-                p.reload < 0 || p.reload > reloadTime || p.hp < 0 || p.hp > 100)
+                p.reload < 0 || p.reload > reloadTime || p.hp < 0 || p.hp > 100 || p.shots < 0)
                 return false;
             p.ak47 = rifles & (1u << i);
             if (p.ak47 && p.weapon == M4A1) {
@@ -382,8 +382,11 @@ struct Game {
                 auto &old = pawns.at(p.id);
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
-                if (p.weapon != old.weapon || !p.hp)
+                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47;
+                if (!continuous || p.shots < old.shots) {
                     firedAt.erase(p.id);
+                    view.weaponFX.forget(p.id);
+                }
                 if (p.weapon != old.weapon) {
                     if (p.id == id) {
                         shot = -10;
@@ -400,6 +403,8 @@ struct Game {
                 }
                 if (p.shots > old.shots) {
                     sound.shot(self, p, world);
+                    if (continuous)
+                        view.weaponFX.record(p, clock, tick, p.shots - old.shots);
                     if (p.id != id && p.hp && old.hp && p.weapon == old.weapon)
                         firedAt[p.id] = clock;
                     if (p.id == id) {
@@ -525,6 +530,9 @@ struct Game {
                 ++it;
         for (auto it = firedAt.begin(); it != firedAt.end();)
             it = state.count(it->first) ? std::next(it) : firedAt.erase(it);
+        for (const auto &[pid, pawn] : pawns)
+            if (!state.count(pid))
+                view.weaponFX.forget(pid);
         pawns.swap(state);
         return true;
     }

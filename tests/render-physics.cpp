@@ -189,6 +189,28 @@ int main() {
             view.weapon(shooter, referenceAspect, 1.2f, .01f);
             glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, fresh.data());
             assert(switched == fresh);
+
+            // Same two shots delivered normally, together, or as a serial gap.
+            auto burst = [&](float first, int count, int ticks) {
+                fx.forget(shooter.id);
+                if (first > 0) {
+                    shooter.shots = 1;
+                    fx.record(shooter, first, 120 - ticks, 1);
+                }
+                shooter.shots = 2;
+                fx.record(shooter, 1, 120, count);
+                fx.record(shooter, 1, 120, count);
+                view.scene(camera, referenceAspect, 0);
+                view.weapon(shooter, referenceAspect, 1.012f, .012f);
+                glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, fresh.data());
+                return fresh;
+            };
+            auto single = burst(0, 1, 0);
+            auto paired = burst(1 - 6 * dt, 1, 6);
+            assert(single != paired);
+            assert(paired == burst(1, 1, 6));
+            assert(burst(0, 2, 0) == burst(1 - shooter.item().interval, 1, 6));
+            assert(single == burst(1, 1, 75));
         }
         for (int slot : {M4A1, USP45}) {
             Pawn shooter = camera;
