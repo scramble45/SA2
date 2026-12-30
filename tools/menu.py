@@ -3,14 +3,13 @@
 
 import argparse
 from pathlib import Path
-from struct import unpack_from
 
 from PIL import Image, ImageChops
 
 if __package__:
-    from .ui import Package, Sprites, gfx_tags, save, stretch_x, texture, u16
+    from .ui import Package, Sprites, gfx_tags, save, stretch_x, texture, u16, unpacked
 else:
-    from ui import Package, Sprites, gfx_tags, save, stretch_x, texture, u16
+    from ui import Package, Sprites, gfx_tags, save, stretch_x, texture, u16, unpacked
 
 
 # SA2_Map_Kit image IDs for the 614 x 346 preview and 682 x 269 room banner.
@@ -42,23 +41,6 @@ def named_sprites(pkg, movie):
         filename = tag[at + 1:at + 1 + tag[at]].decode('ascii')
         sprites.pages[u16(tag)] = filename.removesuffix('.tga')
     return sprites
-
-
-def unpacked(pkg, name):
-    """Read a lossless, uncompressed UI texture, stored in little-endian BGRA order."""
-    index, = [i for i, e in pkg.exports.items() if e.kind == 'Texture2D' and e.name == name]
-    entry = pkg.exports[index]
-    props, pos = pkg.properties(index)
-    pos += 16 + unpack_from('<I', pkg.data, pos + 8)[0]
-    mips, flags, count, size, start = unpack_from('<5I', pkg.data, pos)
-    end = start + size
-    if (props['Format'] != 'PF_A8R8G8B8' or not mips or flags or count != size
-            or start != pos + 20 or end + 8 > entry.offset + entry.size):
-        raise ValueError(f'Unexpected menu texture layout for {name}')
-    w, h = unpack_from('<II', pkg.data, end)
-    if (w, h) != (props['SizeX'], props['SizeY']) or size != 4*w*h:
-        raise ValueError(f'Invalid texture dimensions for {name}')
-    return Image.frombytes('RGBA', (w, h), pkg.data[start:end], 'raw', 'BGRA')
 
 
 def buttons(pkg, out, names):

@@ -1,6 +1,7 @@
 #pragma once
 #include "view.hpp"
 #include "awards.hpp"
+#include "presentation.hpp"
 namespace sa {
 struct Hud {
     const Arena &level;
@@ -217,9 +218,48 @@ struct Hud {
             rect(width - margin, 0, margin, 1080, 0);
         }
     }
+    std::map<std::string, Sprite> killArt;
+    void killLog(const KillFeed &feed) {
+        auto icon = [&](const std::string &key) -> Sprite * {
+            auto it = killArt.find(key);
+            if (it != killArt.end())
+                return &it->second;
+            if (!std::ifstream("assets/kill-" + key + ".rgba"))
+                return nullptr;
+            return &killArt.try_emplace(key, "kill-" + key).first->second;
+        };
+        auto tint = [](int team) { return team == 0 ? 0xed7611 : team == 1 ? 0x7ca4fc : 0xffffff; };
+        float y = 18;
+        for (const auto &row : feed.rows) {
+            float x = width - 290;
+            auto name = [&](const std::string &s, float center, int team) {
+                float span = 0;
+                for (unsigned char c : s)
+                    if (c >= 32 && c < 128)
+                        span += advance[c - 32];
+                float size = std::min(24.f, 44 * 148 / std::max(span, 1.f));
+                text(center, y + 10 + (24 - size) / 2, size, s, tint(team), .5f);
+            };
+            name(row.killer, x - 100, row.killerTeam);
+            name(row.victim, x + 188, row.victimTeam);
+            if (auto *art = icon(row.weapon))
+                art->draw(x, y + 3);
+            else if (row.weapon == "M4A1")
+                weapon.draw(x + 2, y + 4);
+            else
+                text(x + 56, y + 10, 24, row.weapon, white, .5f);
+            if (row.head) {
+                if (auto *art = icon("head"))
+                    art->draw(x - 255, y + 2);
+                else
+                    text(x - 211, y + 12, 18, "HEADSHOT", yellow, 1);
+            }
+            y += 40;
+        }
+    }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
-              bool tab, float hurt, float angle, float hit, const std::string &kill, int killWeapon,
-              const std::string &enemyName, int reticleFrame, const char *killRifle = nullptr, int grenadeAmmo = -1,
+              bool tab, float hurt, float angle, float hit, const KillFeed &feed,
+              const std::string &enemyName, int reticleFrame, int grenadeAmmo = -1,
               bool showResult = true) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
@@ -246,21 +286,7 @@ struct Hud {
         text(cx - 109, 2, 55, padded(a), red, .5);
         text(cx + 109, 2, 55, padded(b), blue, .5);
         text(cx, 5, 48, padded(goal), 0xcccccc, .5);
-        if (!kill.empty()) {
-            auto first = kill.find(' '), last = kill.rfind(' ');
-            text(width - 234, 27, 32, kill.substr(0, first), white, 1);
-            if (killWeapon == M4A1 && !killRifle)
-                weapon.draw(width - 220, 30);
-            else
-                text(width - 176, 27, 30,
-                     killWeapon == 3 ? "G400"
-                     : killRifle     ? killRifle
-                                     : loadout[killWeapon].name,
-                     white, .5f);
-            text(width - 88, 27, 32, kill.substr(last + 1), white, .5);
-            if (kill.find("   HEADSHOT   ") != std::string::npos)
-                text(width - 176, 62, 23, "HEADSHOT", yellow, .5);
-        }
+        killLog(feed);
         if (p.hp && !end) {
             if (!p.sniper() || grenadeAmmo >= 0)
                 aim(cx, enemyName, reticleFrame);

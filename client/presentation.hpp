@@ -1,7 +1,33 @@
 #pragma once
 #include "shared.hpp"
+#include <deque>
 
 namespace sa {
+struct KillFeed {
+    struct Notice {
+        std::string killer, victim, weapon;
+        int killerTeam, victimTeam;
+        bool head;
+    };
+    std::deque<Notice> rows;
+    float shown = 0;
+    void add(float now, const std::string &killer, const std::string &victim, int slot, bool head,
+             const Pawn *from, const Pawn *to) {
+        if (rows.size() == 5)
+            rows.pop_front();
+        const char *weapon = slot == 3 ? "G400" : from ? from->item(slot).name : loadout[slot].name;
+        rows.push_back({killer, victim, weapon, from ? from->team : -1, to ? to->team : -1, head});
+        shown = now;
+    }
+    // SA2GFxHUD_KillLog.Tick rotates one row and restarts the shared timer.
+    void tick(float now) {
+        if (!rows.empty() && now - shown > 3.f) {
+            rows.pop_front();
+            shown = now;
+        }
+    }
+};
+
 // The server counts down six seconds at 60 Hz. Use its clock so late joiners
 // see the result at the same time as players who witnessed the final kill.
 struct TeamAnnouncements {

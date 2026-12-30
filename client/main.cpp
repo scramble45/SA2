@@ -71,10 +71,9 @@ struct Game {
     std::deque<Input> pending;
     Pawn self;
     int id = 0, tick = 0, a = 0, b = 0, goal = 0, end = 0, seq = 0;
-    float yaw = 0, pitch = 0, clock = 0, shot = -10, hurt = -10, hit = -10, killTime = -10,
+    float yaw = 0, pitch = 0, clock = 0, shot = -10, hurt = -10, hit = -10,
           started = -1, updated = 0;
-    std::string kill;
-    const char *killRifle = nullptr;
+    KillFeed killFeed;
     std::string typed;
     bool typing = false;
     struct Message {
@@ -185,26 +184,21 @@ struct Game {
             fallback.died();
             fallback.revenge = lethalTarget == victimID && lethalFrom != id ? lethalFrom : -1;
         }
-        killRifle = killWeapon == M4A1 && lethalTarget == victimID && pawns.count(lethalFrom) &&
-                       (pawns.at(lethalFrom).ak47 || pawns.at(lethalFrom).m16 || pawns.at(lethalFrom).trg)
-                         ? pawns.at(lethalFrom).item(M4A1).name : nullptr;
+        auto from = pawns.find(lethalFrom), to = pawns.find(victimID);
+        killFeed.add(clock, killer, victim, killWeapon, head,
+                 lethalTarget == victimID && from != pawns.end() ? &from->second : nullptr,
+                 to != pawns.end() ? &to->second : nullptr);
         lethalTarget = -1;
         if (victimID == id || mine) {
             died = victimID == id;
             opponent = died ? killer : victim;
             markTime = clock;
         }
-        kill = killer + "   " +
-               (head              ? "HEADSHOT"
-                : killWeapon == 3 ? "G400"
-                : killRifle       ? killRifle
-                                  : loadout[killWeapon].name) +
-               "   " + victim;
-        killTime = clock;
         if (!serverAwards && mine && victimID != id)
             queueAwards(fallback.score(tick, victimID, !a && !b, head, killWeapon == Gurkha,
                                        false, sound.rng() % 2));
-        std::cout << kill << std::endl;
+        std::cout << killer << "   " << (head ? "HEADSHOT" : killFeed.rows.back().weapon)
+                  << "   " << victim << std::endl;
     }
     void queueAwards(unsigned flags) {
         if (flags) {
@@ -434,6 +428,7 @@ struct Game {
             inBattle = false;
             pending.clear();
             newRound = true;
+            killFeed = {};
             stream.output += "CQ_RoomCurrent\n";
             return true;
         }
@@ -891,10 +886,11 @@ struct Game {
             }
         }
         Vec source = attackedFrom - self.eye();
+        killFeed.tick(clock);
         hud.draw(self, pawns, tick, a, b, goal, end, tab, clock - hurt,
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
-                 clock - killTime < 4 ? kill : "", killWeapon, picked ? pawns.at(picked).name : "",
-                 reticle.frame(), killRifle,
+                 killFeed, picked ? pawns.at(picked).name : "",
+                 reticle.frame(),
                  hand.stage >= 0 ? int(hand.available) : -1, announcer.showing);
         if (idle.remaining && !end && self.hp)
             hud.text(hud.width / 2, 265, 30,

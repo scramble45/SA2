@@ -70,3 +70,22 @@ Each team has eight rows at 45 px intervals. The first red row begins at (4,107)
 | `SA2Fonts.upk` | `a55b556f22103d93f1513a51461feec939bb1de86d2a3ee46057d8aa85c4b322` |
 
 I checked the round radar, top scores, bottom portraits and ammunition, and respawn progress against [a 2016 Warehouse recording](https://www.youtube.com/watch?v=opUf8ACVqbo&t=197s). Its 120-point match differs from the scripted 100-point test preset. The playback reference informs layout only. The art comes from the supplied build.
+
+## Kill feed
+
+The original `SA2HUD_KillLog` movie places five copies of sprite 162 in sprite 163 at 40-pixel intervals. Its AddKillLog method fills the first free row and rotates when full. SA2Game.u export 17968 sets the shared timeout to three seconds. SA2GFxHUD_KillLog lines 16–24 and 88 restart the clock after each rotation or new event. The client copies team and weapon data when the hit arrives so that changing weapons or leaving the match does not alter an existing row.
+
+Sprite 152 supplies the following weapon frames. The extractor reads the original shape bounds for the packed sprites. Magnum uses a separate lossless texture. The headshot graphic comes from sprite 85, subimage 52.
+
+| Weapon | Frame | Image |
+| --- | --- | --- |
+| G400 | 2 | 86 |
+| USP45 | 3 | 88 |
+| TRG21 | 5 | 92 |
+| AK47 | 11 | 104 |
+| M4A1 | 12 | 106 |
+| M16 | 14 | 110 |
+| Gurkha | 19 | 120 |
+| Magnum | 54 | Magnum_nopack |
+
+Team text uses the movie's orange and blue constants. The client fits long names to the available space. Text positioning, the local player's highlight and animated transitions still need comparison with the original movie. Older data packs retain a weapon-name fallback.

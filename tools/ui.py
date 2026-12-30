@@ -57,6 +57,23 @@ def texture(pkg, name):
     return Image.frombytes('RGBA', (width, height), pkg.data[start:end], 'bcn', codec)
 
 
+def unpacked(pkg, name):
+    """Read a lossless, uncompressed UI texture, stored in little-endian BGRA order."""
+    index, = [i for i, e in pkg.exports.items() if e.kind == 'Texture2D' and e.name == name]
+    entry = pkg.exports[index]
+    props, pos = pkg.properties(index)
+    pos += 16 + unpack_from('<I', pkg.data, pos + 8)[0]
+    mips, flags, count, size, start = unpack_from('<5I', pkg.data, pos)
+    end = start + size
+    if (props['Format'] != 'PF_A8R8G8B8' or not mips or flags or count != size
+            or start != pos + 20 or end + 8 > entry.offset + entry.size):
+        raise ValueError(f'Unexpected menu texture layout for {name}')
+    w, h = unpack_from('<II', pkg.data, end)
+    if (w, h) != (props['SizeX'], props['SizeY']) or size != 4*w*h:
+        raise ValueError(f'Invalid texture dimensions for {name}')
+    return Image.frombytes('RGBA', (w, h), pkg.data[start:end], 'raw', 'BGRA')
+
+
 class Sprites:
     """Resolve DefineSubImage (1008) references via DefineExternalImage2 (1009)."""
 
@@ -239,6 +256,27 @@ def scoreboard(hud, sprites):
     return panel
 
 
+def kill_icons(hud, out):
+    # SA2HUD_KillLog sprite 152. DefineShape bounds are in twips.
+    movie = 'SA2HUD_KillLog'
+    sprites = Sprites(hud, movie)
+    shapes = {u16(data): data for kind, data in gfx_tags(hud, movie) if kind == 2}
+    for name, index in [('G400', 86), ('USP45', 88), ('TRG21', 92), ('AK47', 104),
+                        ('M4A1', 106), ('M16', 110), ('Gurkha', 120)]:
+        bits = Bits(shapes[index + 1][2:])
+        n = bits.get(5)
+        x, right, y, bottom = (bits.get(n, True) // 20 for _ in range(4))
+        image = sprites[index]
+        if name == 'M4A1':
+            save(out, 'm4a1-icon', image)
+        canvas = Image.new('RGBA', (112, 40))
+        canvas.alpha_composite(image.resize((right - x, bottom - y), Image.Resampling.LANCZOS), (x, y))
+        save(out, 'kill-' + name, canvas)
+    # PlaceObject3 uses external image 32 directly for frame 54.
+    save(out, 'kill-Magnum', unpacked(hud, 'Magnum_nopack').crop((0, 0, 112, 40)))
+    save(out, 'kill-head', sprites[52])
+
+
 def build(root, out):
     out.mkdir(parents=True, exist_ok=True)
     ui = root / 'SA-RE/UI'
@@ -277,7 +315,7 @@ def build(root, out):
     panel = ammo[5].resize((372, 181), Image.Resampling.LANCZOS)
     panel.alpha_composite(ammo[11], (251, 98))
     save(out, 'ammo', panel)
-    save(out, 'm4a1-icon', Sprites(hud, 'SA2HUD_KillLog')[106])
+    kill_icons(hud, out)
     save(out, 'health-plain', health(hp, 'blue', atlas, widths, -1))
     sights = Sprites(hud, 'SA2HUD_Crosshair')
     save(out, 'crosshair', sights[17])

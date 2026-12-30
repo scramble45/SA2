@@ -320,6 +320,26 @@ int main() {
         q.pos.y += 69;
         {
             Hud hud;
+            if (std::ifstream("assets/kill-Magnum.rgba")) {
+                KillFeed log;
+                Pawn shooter, victim;
+                victim.team = 1;
+                for (int i = 0; i < 8; ++i) {
+                    shooter.ak47 = i == 1;
+                    shooter.m16 = i == 2;
+                    shooter.trg = i == 3;
+                    shooter.magnum = i == 5;
+                    log.add(i, "LongPlayerName01", "LongPlayerName02",
+                            i < 4 ? 0 : i < 6 ? 1 : i - 4, i % 2, &shooter, &victim);
+                    if (i == 4 || i == 7) {
+                        view.scene(camera, referenceAspect, 0);
+                        hud.begin(referenceAspect);
+                        hud.killLog(log);
+                        saveScreen("kill-feed-" + std::to_string(i));
+                    }
+                }
+                assert(hud.killArt.size() == 9);
+            }
             // Same character in front and behind. Use the displayed matrices
             // immediately after each draw, before the next actor reuses them.
             Pawn viewer = camera, target = p;

@@ -3,6 +3,31 @@
 #include <cassert>
 using namespace sa;
 int main() {
+    {
+        KillFeed feed;
+        Pawn shooter, victim;
+        shooter.magnum = shooter.trg = true;
+        victim.team = 1;
+        for (int i = 0; i < 6; ++i)
+            feed.add(i, "Same", std::to_string(i), i == 5 ? USP45 : M4A1, i == 5, &shooter, &victim);
+        assert(feed.rows.size() == 5 && feed.rows.front().victim == "1");
+        assert(feed.rows.front().weapon == "TRG21" && feed.rows.back().weapon == "Magnum");
+        assert(feed.rows.back().head && feed.rows.back().victimTeam == 1);
+        shooter.magnum = false;
+        feed.tick(8);
+        assert(feed.rows.size() == 5);
+        feed.tick(8.01f);
+        assert(feed.rows.size() == 4 && feed.rows.front().victim == "2");
+        feed.add(9, "Same", "Same", 3, false, &shooter, &shooter);
+        feed.tick(11.5f);
+        assert(feed.rows.size() == 5 && feed.rows[3].weapon == "Magnum");
+        assert(feed.rows.back().weapon == "G400");
+        for (int i = 0; i < 5; ++i)
+            feed.tick(13 + i * 4);
+        assert(feed.rows.empty());
+        feed.add(34, "Same", "Same", USP45, false, nullptr, nullptr);
+        assert(feed.rows.front().weapon == "USP45" && feed.rows.front().killerTeam == -1);
+    }
     using T = TeamAnnouncements;
     for (bool blue : {false, true}) {
         T team;
