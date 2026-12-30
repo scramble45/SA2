@@ -933,7 +933,7 @@ struct Game {
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
                  killFeed, picked ? pawns.at(picked).name : "",
                  reticle.frame(),
-                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock);
+                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock, camera.eye().z);
         if (idle.remaining && !end && self.hp)
             hud.text(hud.width / 2, 265, 30,
                      "INACTIVE   /   RETURNING TO ROOM IN " + std::to_string(idle.remaining) + "s",

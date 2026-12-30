@@ -341,6 +341,31 @@ int main() {
                 assert(radar(.8f, 0) == quiet);
                 assert(radar(.2f, 1) == radar(0, 1));
                 hud.radioStart.clear();
+                if (std::ifstream("assets/teammate-dead.rgba")) {
+                    auto absent = radar(0, 1);
+                    assert(quiet != absent);
+                    float level = viewer.eye().z - caller.height() * .5f;
+                    caller.pos.z = level + 100;
+                    assert(radar(0, 0) == quiet);
+                    caller.pos.z += 1;
+                    auto above = radar(0, 0);
+                    assert(above != quiet && above != absent);
+                    saveScreen("radar-up");
+                    caller.pos.z = level - 100;
+                    assert(radar(0, 0) == quiet);
+                    caller.pos.z -= 1;
+                    auto below = radar(0, 0);
+                    assert(below != above && below != quiet && below != absent);
+                    saveScreen("radar-down");
+                    caller.hp = 0;
+                    caller.dead = autoRespawnDelay - 4.99f;
+                    auto dead = radar(0, 0);
+                    assert(dead != below && dead != absent && dead != quiet);
+                    saveScreen("radar-dead");
+                    assert(radar(0, 1) == absent);
+                    caller.dead = autoRespawnDelay - 5;
+                    assert(radar(0, 0) == absent);
+                }
             }
             if (std::ifstream("assets/kill-Magnum.rgba")) {
                 KillFeed log;

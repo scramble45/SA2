@@ -300,7 +300,8 @@ def build(root, out):
     hud = Package(ui / 'SA2HUD.upk')
     radar = Sprites(hud, 'SA2HUD_Radar')
     for name, index in [('minimap', 11), ('radar', 47), ('timer', 53), ('cone', 55),
-                        ('teammate', 98), ('overview', 111)]:
+                        ('teammate', 98), ('teammate-up', 100), ('teammate-down', 102),
+                        ('teammate-dead', 104), ('overview', 111)]:
         save(out, name, radar[index])
     radio_waves(out, radar)
     score = Sprites(hud, 'SA2HUD_TopScoreBar')

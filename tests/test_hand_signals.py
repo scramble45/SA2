@@ -39,6 +39,13 @@ class HandSignals(unittest.TestCase):
                 self.assertGreater(np.ptp(hands[..., 3], axis=0).max(), 10)
                 self.assertLess(np.abs(joints[:, 1] - np.eye(3, 4)).max(), 1e-4)
 
+    def test_player_icons(self):
+        hud = models.Package(next(models.SOURCE.rglob('SA2HUD.upk')))
+        radar = ui.Sprites(hud, 'SA2HUD_Radar')
+        for suffix, index in zip(('', '-up', '-down', '-dead'), (98, 100, 102, 104)):
+            rgba = (ASSETS/f'teammate{suffix}.rgba').read_bytes()[8:]
+            self.assertEqual(rgba, radar[index].convert('RGBA').tobytes())
+
     def test_waves(self):
         hud = models.Package(next(models.SOURCE.rglob('SA2HUD.upk')))
         radar = ui.Sprites(hud, 'SA2HUD_Radar')

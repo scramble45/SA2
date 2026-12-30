@@ -130,7 +130,10 @@ struct Hud {
             wave->fit(x - 6 - dx, top, -wave->w, wave->h, alpha, 0x80dfe0);
         }
     }
-    void radar(const Pawn &p, const std::map<int, Pawn> &all, float clock = 0) {
+    std::array<std::optional<Sprite>, 3> teammateIcons;
+    std::array<bool, 3> checkedIcons{};
+    void radar(const Pawn &p, const std::map<int, Pawn> &all, float clock = 0,
+               std::optional<float> eyeZ = {}) {
         // SA2GFxHUD_Radar rotates the map under a fixed camera cone.
         float angle = -p.yaw - offset * 2 * pi / 65536;
         float c = std::cos(angle), s = std::sin(angle);
@@ -154,16 +157,37 @@ struct Hud {
         cone.draw(34, 4);
         c = std::cos(angle + base);
         s = std::sin(angle + base);
+        int visible = 0;
         for (auto &[id, t] : all) {
-            if (t.team != p.team || !t.hp || p.id == id)
+            if (visible == 8)
+                break;
+            if (t.team != p.team || p.id == id || (!t.hp && t.dead <= autoRespawnDelay - 5))
                 continue;
+            ++visible;
             auto d = (t.pos - p.pos) * unit;
             float scale = 100 / std::max(100.f, std::hypot(d.x, d.y));
             float x = 116 + scale * (c * d.x - s * d.y), y = 114 + scale * (s * d.x + c * d.y);
+            // UE3 pawn locations are cylinder centers. Our positions are feet.
+            float dz = t.pos.z + t.height() * .5f - eyeZ.value_or(p.eye().z);
+            int frame = !t.hp ? 3 : dz > 100 ? 1 : dz < -100 ? 2 : 0;
+            if (frame && !checkedIcons[frame - 1]) {
+                constexpr const char *names[] = {"teammate-up", "teammate-down", "teammate-dead"};
+                std::string name = names[frame - 1];
+                if (std::ifstream("assets/" + name + ".rgba"))
+                    teammateIcons[frame - 1].emplace(name);
+                checkedIcons[frame - 1] = true;
+            }
+            if (frame && !teammateIcons[frame - 1]) {
+                if (!t.hp)
+                    continue;
+                frame = 0;
+            }
             auto signal = radioStart.find(id);
             if (signal != radioStart.end())
                 radioIcon(x, y, clock - signal->second);
-            teammate.draw(x - 10.5f, y - 10.5f);
+            constexpr float top[] = {9.5f, 10.5f, 7.5f, 10.f};
+            auto &icon = frame ? *teammateIcons[frame - 1] : teammate;
+            icon.draw(x - (frame == 3 ? 10.f : 9.5f), y - top[frame]);
         }
     }
     static std::string padded(int value, int places = 3) {
@@ -304,7 +328,7 @@ struct Hud {
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const KillFeed &feed,
               const std::string &enemyName, int reticleFrame, int grenadeAmmo = -1,
-              bool showResult = true, float clock = 0) {
+              bool showResult = true, float clock = 0, std::optional<float> eyeZ = {}) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -325,7 +349,7 @@ struct Hud {
                 it = radioStart.erase(it);
             else
                 ++it;
-        radar(p, all, clock);
+        radar(p, all, clock, eyeZ);
         timer.draw(4, 237);
         int remain = std::max(0, 600 - ticks / 60);
         text(120, 238, 45, padded(remain / 60, 2) + ":" + padded(remain % 60, 2), white, .5);
