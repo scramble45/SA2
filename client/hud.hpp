@@ -2,9 +2,11 @@
 #include "view.hpp"
 #include "awards.hpp"
 #include "presentation.hpp"
+#include "combat_hud.hpp"
 namespace sa {
 struct Hud {
     const Arena &level;
+    CombatHud combat;
     float zeroX = 1612, zeroY = 1205, unit = .13f, offset = 16634;
     Sprite map, rim{"radar"}, cone{"cone"}, teammate{"teammate"}, timer{"timer"};
     Sprite score{"score"}, ammo{"ammo"}, reticle{"crosshair"}, damage{"damage"};
@@ -49,18 +51,23 @@ struct Hud {
         glVertex2f(x, y + h);
         glEnd();
     }
-    void text(float x, float y, float h, std::string s, int c = 0xffffff, float align = 0) {
-        float k = h / 44;
-        x -= 3 * k;
-        y -= 8 * k;
+    float textWidth(const std::string &s, float h) const {
+        float span = 0;
         for (unsigned char ch : s)
             if (ch >= 32 && ch < 128)
-                x -= align * k * advance[ch - 32];
+                span += advance[ch - 32];
+        return span * h / 44;
+    }
+    void text(float x, float y, float h, const std::string &s, int c = 0xffffff, float align = 0,
+              float alpha = 1) {
+        float k = h / 44;
+        x -= 3 * k + align * textWidth(s, h);
+        y -= 8 * k;
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, font);
         for (int shadow = 1; shadow >= 0; shadow--) {
             float px = x + shadow * 1.3f, py = y + shadow * 1.5f;
-            color(shadow ? 0 : c, shadow ? .7f : 1.f);
+            color(shadow ? 0 : c, (shadow ? .7f : 1.f) * alpha);
             glBegin(GL_QUADS);
             for (unsigned char ch : s) {
                 if (ch < 32 || ch >= 128)
@@ -277,9 +284,13 @@ struct Hud {
             auto it = killArt.find(key);
             if (it != killArt.end())
                 return &it->second;
-            if (!std::ifstream("assets/kill-" + key + ".rgba"))
-                return nullptr;
-            return &killArt.try_emplace(key, "kill-" + key).first->second;
+            std::string path = "kill-" + key;
+            if (!std::ifstream("assets/" + path + ".rgba")) {
+                path = "primaries/" + key + "/icon";
+                if (!std::ifstream("assets/" + path + ".rgba"))
+                    return nullptr;
+            }
+            return &killArt.try_emplace(key, path).first->second;
         };
         auto tint = [](int team) { return team == 0 ? 0xed7611 : team == 1 ? 0x7ca4fc : 0xffffff; };
         float y = 18;
@@ -289,17 +300,17 @@ struct Hud {
             if (phase.backdrop)
                 rect(x - 300, y + phase.top, 565, phase.height, 0, phase.backdrop * 76 / 255);
             auto name = [&](const std::string &s, float center, int team) {
-                float span = 0;
-                for (unsigned char c : s)
-                    if (c >= 32 && c < 128)
-                        span += advance[c - 32];
-                float size = std::min(24.f, 44 * 148 / std::max(span, 1.f));
+                float size = std::min(24.f, 44 * 148 / std::max(textWidth(s, 44), 1.f));
                 text(center, y + 10 + (24 - size) / 2, size, s, tint(team), .5f);
             };
             name(row.killer, x - 100, row.killerTeam);
             name(row.victim, x + 188, row.victimTeam);
             if (auto *art = icon(row.weapon)) {
-                if (phase.white) {
+                // Storage cards are full-color rather than the brighter
+                // 112x40 kill sprites. Lift dark weapons against the strip.
+                bool card = art->w > 112 || art->h > 40;
+                float flash = card ? std::max(.6f, phase.white) : phase.white;
+                if (flash) {
                     // GL_BLEND interpolates the primary color to the environment
                     // color by texture RGB, retaining the source alpha channel.
                     glPushAttrib(GL_TEXTURE_BIT);
@@ -307,9 +318,12 @@ struct Hud {
                     glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, whiteEnv);
                     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_BLEND);
                 }
-                art->fit(x + phase.x, y + 3 + phase.y, art->w * phase.scale, art->h * phase.scale,
-                         phase.opacity, phase.white ? int(phase.white * 255) * 0x010101 : 0xffffff);
-                if (phase.white)
+                float fit = std::min(112.f / art->w, 40.f / art->h);
+                float w = art->w * fit, h = art->h * fit;
+                art->fit(x + phase.x + (112 - w) * phase.scale / 2,
+                         y + 3 + phase.y + (40 - h) * phase.scale / 2, w * phase.scale, h * phase.scale,
+                         phase.opacity, flash ? int(flash * 255) * 0x010101 : 0xffffff);
+                if (flash)
                     glPopAttrib();
             } else if (row.weapon == "M4A1")
                 weapon.draw(x + 2, y + 4);
@@ -372,6 +386,63 @@ struct Hud {
             bombSprites.at("glow").fit(cx - 54.5f, 87.5f, 111.75f, 93, alpha * pulse);
         }
     }
+    std::map<std::string, std::optional<Sprite>> hitArt;
+    Sprite *hitSprite(const std::string &key) {
+        auto [it, added] = hitArt.try_emplace(key);
+        if (added && std::ifstream("assets/menu-details/hit-" + key + ".rgba"))
+            it->second.emplace("menu-details/hit-" + key);
+        return it->second ? &*it->second : nullptr;
+    }
+    void hitFeedback(float clock, bool alive) {
+        for (size_t i = 0; i < combat.rows.size(); ++i) {
+            auto &row = combat.rows[i];
+            float alpha = row.alpha(clock);
+            if (alpha <= 0)
+                continue;
+            // HitDamage sprite 8. Allow long player names and center the
+            // complete line, keeping the respawn gauge clear when dead.
+            std::string label = row.killer ? "[Killer HP]" : "[Hit Damage]";
+            std::string value = std::to_string(row.value) + "%";
+            float y = (alive ? 940.f : 1068.f) - combat.rise(i, clock);
+            float nameWidth = textWidth(row.name, 23);
+            float x = (width - textWidth(label, 25) - nameWidth - textWidth(value, 37) - 26) / 2;
+            text(x, y + 10, 25, label, row.killer ? 0xa2c7db : 0xff6226, 0, alpha);
+            x += textWidth(label, 25) + 13;
+            text(x, y + 12, 23, row.name, white, 0, alpha);
+            text(x + nameWidth + 13, y, 37, value, row.killer ? 0xfe1f1f : 0xff7e00, 0, alpha);
+        }
+        float alpha = combat.visibility(clock);
+        if (!alive || alpha <= 0)
+            return;
+        auto *body = hitSprite("body");
+        if (!body)
+            return;
+        constexpr float scale = .74f;
+        float x = 116 - scale * (body->w * .5f + 80 * (1 - alpha)), y = 347;
+        body->fit(x, y, body->w * scale, body->h * scale, alpha);
+        constexpr const char *marks[] = {"bullet-small", "bullet-medium", "bullet-large",
+                                        "knife-horizontal", "knife-vertical"};
+        for (auto it = combat.injuries.rbegin(); it != combat.injuries.rend(); ++it) {
+            float fade = std::clamp((19 - (clock - it->added) * 30) / 4, 0.f, alpha);
+            if (fade <= 0)
+                continue;
+            float cx = x + it->at.x * scale, cy = y + it->at.y * scale;
+            if (auto *mark = prefs.blood ? hitSprite(marks[it->kind]) : nullptr) {
+                mark->fit(cx - mark->w * scale / 2, cy - mark->h * scale / 2,
+                          mark->w * scale, mark->h * scale, fade);
+            } else {
+                rect(cx - 5, cy - 5, 10, 10, yellow, fade);
+            }
+        }
+    }
+    // WeaponStat sprite 16 shows unused digits at 59/256 opacity.
+    void ammoCount(float right, float y, float size, int value, int color) {
+        std::string digits = std::to_string(value);
+        if (digits.size() < 3)
+            text(right - textWidth(digits, size), y, size, std::string(3 - digits.size(), '0'),
+                 color, 1, 59.f / 256);
+        text(right, y, size, digits, color, 1);
+    }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const KillFeed &feed,
               const std::string &enemyName, int reticleFrame, int grenadeAmmo = -1,
@@ -401,15 +472,19 @@ struct Hud {
         int playTicks = end ? ticks - (360 - end) : ticks;
         int remain = objective ? objective->seconds() : std::max(0, 600 - playTicks / 60);
         bool stopped = end || (objective && objective->stopped());
-        text(120, 238, 45, padded(remain / 60, 2) + ":" + padded(remain % 60, 2),
-             stopped ? 0x797b7c : white, .5);
-        text(119, 293, 28,
-             "MY KILLS   " + std::to_string(p.kills) + "   /   " + std::to_string(p.deaths), white, .5);
+        text(120, 238, 45, padded(remain / 60, 2) + " : " + padded(remain % 60, 2),
+             stopped ? 0x797b7c : 0xdfdfdf, .5);
+        std::string kd = std::to_string(p.kills) + " / " + std::to_string(p.deaths);
+        float statSize = std::min(27.f, 44 * 92 / std::max(1.f, textWidth(kd, 44)));
+        text(12, 300, 20, "KILLS / DEATHS", 0xdfdfdf);
+        text(230, 296 + (27 - statSize) / 2, statSize, kd, yellow, 1);
         score.draw(cx - 261.5f, 0);
         text(cx - 109, 2, 55, padded(a), red, .5);
         text(cx + 109, 2, 55, padded(b), blue, .5);
         text(cx, 5, 48, padded(goal), 0xcccccc, .5);
         killLog(feed);
+        if (prefs.hitMarker && !end && !tab)
+            hitFeedback(clock, p.hp > 0);
         if (p.hp && !end) {
             if (precision < .75f && (!p.sniper() || grenadeAmmo >= 0))
                 aim(cx, enemyName, reticleFrame);
@@ -443,18 +518,22 @@ struct Hud {
             text(93, 1013, 60, std::to_string(p.hp), p.hp < 35 ? red : white, .5);
             text(241, 1013, 60, std::to_string(p.armor), white, .5);
             float x = width - 372;
-            if (grenadeAmmo >= 0) {
+            if (grenadeAmmo >= 0 || p.weapon != Gurkha) {
                 ammo.draw(x, 899);
-                text(x + 245, 938, 43, "G400", white, 1);
-                text(x + 246, 988, 84, padded(grenadeAmmo), white, 1);
-                text(x + 361, 1011, 59, padded(0), 0x9dc1ce, 1);
-            } else if (p.weapon != Gurkha) {
-                ammo.draw(x, 899);
-                text(x + 245, 938, 43, p.item().name, white, 1);
-                text(x + 246, 988, 84, padded(p.ammo), p.ammo < 6 ? red : 0xf4f4f4, 1);
-                text(x + 361, 1011, 59, padded(p.reserve), 0x9dc1ce, 1);
+                bool grenade = grenadeAmmo >= 0;
+                text(x + 245, 938, 43, grenade ? "G400" : p.item().name, white, 1);
+                int count = grenade ? grenadeAmmo : p.ammo;
+                bool low = !grenade && count <= p.item().capacity / 5;
+                ammoCount(x + 246, 988, 84, count, low ? red : 0xf4f4f4);
+                if (!grenade && p.weapon == M4A1 && p.actionType() == FireAction::Launcher) {
+                    if (auto *infinite = hitSprite("infinite"))
+                        infinite->draw(x + 283, 1029);
+                    else
+                        text(x + 361, 1011, 59, "INF", 0x9dc1ce, 1);
+                } else
+                    ammoCount(x + 361, 1011, 59, grenade ? 0 : p.reserve, 0x9dc1ce);
             } else
-                text(width - 38, 984, 48, "Gurkha", white, 1);
+                text(width - 38, 984, 48, p.item().name, white, 1);
         }
         if (tab || (end && showResult))
             scoreboard(p, all, a, b, showResult ? end : 0);
@@ -514,33 +593,38 @@ struct Hud {
         if (age < .45f)
             badge(15, (age / .45f - .5f) * 240, 260, .72f);
     }
-    void status(const Pawn &p, int replaceSeconds, int quickDelay, const std::string &opponent,
-                bool died, float elapsed) {
+    void killMark(const std::string &opponent, bool died, float elapsed) {
         float cx = width * .5f;
         if (!opponent.empty() && elapsed >= 0 && elapsed < (died ? 41 : 44) / 32.f) {
             glPushMatrix();
             glTranslatef(cx - 960, 0, 0);
             float fade =
                 std::clamp(std::min(elapsed * 6, ((died ? 41 : 44) / 32.f - elapsed) * 6), 0.f, 1.f);
+            float size = std::min(22.f, 44 * 184 / std::max(1.f, textWidth(opponent, 44)));
             if (died) {
                 detail("death").fit(771, 331, 386, 58, .7f * fade);
                 if (elapsed >= .25f) {
-                    text(896, 343, 28, "Death by", 0xa6df72, 1);
-                    detail("grade-00").draw(915, 339);
-                    text(969, 347, 22, opponent, 0xe5e5e5);
+                    text(896, 343, 28, "Death by", 0xa6df72, 1, fade);
+                    detail("grade-00").draw(915, 339, fade);
+                    text(969, 347 + (22 - size) / 2, size, opponent, 0xe5e5e5, 0, fade);
                 }
             } else {
                 detail("killed").fit(838, 354, 342, 43, .8f * fade);
                 if (elapsed < .19f)
                     detail("killed-flash").draw(838, 348, 1 - elapsed / .19f);
                 else {
-                    text(902, 357, 28, "Killed", white, 1);
-                    detail("grade-00").fit(917, 356, 38, 38);
-                    text(967, 363, 22, opponent, 0xe5e5e5);
+                    text(902, 357, 28, "Killed", 0xffe2d4, 1, fade);
+                    detail("grade-00").fit(917, 356, 38, 38, fade);
+                    text(967, 363 + (22 - size) / 2, size, opponent, 0xe5e5e5, 0, fade);
                 }
             }
             glPopMatrix();
         }
+    }
+    void status(const Pawn &p, int replaceSeconds, int quickDelay, const std::string &opponent,
+                bool died, float elapsed) {
+        float cx = width * .5f;
+        killMark(opponent, died, elapsed);
         if (!p.hp) {
             float since = autoRespawnDelay - p.dead;
             int progress = int(std::floor(100 * since / autoRespawnDelay));

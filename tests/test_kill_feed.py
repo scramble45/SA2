@@ -1,11 +1,12 @@
 """Check the original KillLog timelines against the HUD playback assumptions."""
 from pathlib import Path
 from struct import unpack_from
+from tempfile import TemporaryDirectory
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import models, ui
+from tools import menu_details, models, ui
 
 
 def timeline(sprite):
@@ -26,6 +27,26 @@ def timeline(sprite):
 
 @unittest.skipUnless((models.SOURCE / 'UI/SA2HUD.upk').is_file(), 'Extract game content first')
 class KillFeed(unittest.TestCase):
+    def test_hit_feedback(self):
+        hud = ui.Package(models.SOURCE / 'UI/SA2HUD.upk')
+        attack = {ui.u16(d): d for k, d in ui.gfx_tags(hud, 'SA2HUD_AttackEnemy') if k == 39}
+        labels = [(frame, d.rstrip(b'\0')) for frame, k, d in timeline(attack[22]) if k == 43]
+        self.assertEqual(labels, [(1, b'active'), (11, b'out'), (21, b'off')])
+        damage = list(ui.gfx_tags(hud, 'SA2HUD_HitDamage'))
+        self.assertEqual(sum(k == 26 and ui.u16(d, 3) == 9 for k, d in damage), 4)
+        self.assertEqual([ui.u16(d, 2) for k, d in damage if k == 39 and ui.u16(d) == 9], [45])
+        with TemporaryDirectory() as temp:
+            out = Path(temp)
+            menu_details.combat(hud, out)
+            ui.kill_icons(hud, out)
+            self.assertEqual(unpack_from('<II', (out/'hit-body.rgba').read_bytes()), (194, 455))
+            self.assertEqual(unpack_from('<II', (out/'hit-infinite.rgba').read_bytes()), (74, 36))
+            for name in ('AK103', 'Dragunov', 'Famas', 'KSG12', 'M249', 'M870', 'P90', 'PSG1',
+                         'SSG69', 'WinchesterM73', 'Anaconda', 'B93R', 'DesertEagle'):
+                pixels = (out/f'kill-{name}.rgba').read_bytes()
+                self.assertEqual(unpack_from('<II', pixels), (112, 40))
+                self.assertTrue(any(pixels[11::4]))
+
     def test_movie(self):
         hud = ui.Package(models.SOURCE / 'UI/SA2HUD.upk')
         data = hud.properties(64)[0]['RawData']

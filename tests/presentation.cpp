@@ -1,8 +1,47 @@
 #include "presentation.hpp"
 #include "grenades.hpp"
+#include "combat_hud.hpp"
 #include <cassert>
 using namespace sa;
 int main() {
+    {
+        CombatHud hud;
+        Pawn enemy;
+        enemy.id = 8;
+        enemy.name = "Rival";
+        HitEvent hit{2, 8, M4A1, false, {0, 0, 80}, {1, 0, 0}, false, false, 34, 2};
+        for (int viewer : {8, 7})
+            hud.onHit(hit, enemy, viewer, 1, hit.damage);
+        assert(hud.target < 0 && hud.rows[0].name.empty());
+        hud.onHit(hit, enemy, 2, 1, hit.damage);
+        assert(hud.rows[0].name == "Rival" && hud.rows[0].value == 34);
+        assert(hud.rows[0].alpha(1) == 0 && hud.rows[0].alpha(1.5f) == 1);
+        assert(hud.rows[0].alpha(2.4f) < .2f && hud.rows[0].alpha(2.5f) == 0);
+        assert(hud.visibility(1) == 0 && hud.visibility(1.2f) == 1 && hud.visibility(1.7f) == 0);
+        assert(hud.injuries[0].at.y == 191);
+        enemy.character = 6;
+        assert(CombatHud::anchor(hit, enemy).y == 123);
+        hit.node = 12;
+        hit.slot = Gurkha;
+        hud.onHit(hit, enemy, 2, 1.25f, 10, true);
+        assert(hud.injuries[0].kind == CombatHud::Vertical && hud.injuries[0].at.x == 36);
+        assert(hud.injuries[1].kind == CombatHud::Medium && hud.visibility(1.26f) == 1);
+        assert(hud.rise(0, 1.5f) == 40 && hud.rise(1, 1.5f) == 80);
+        hit.node = -1;
+        hit.to = ++enemy.id;
+        hit.head = true;
+        hud.onHit(hit, enemy, 2, 1.4f, 0);
+        assert(hud.rows[0].value == 10); // no invented damage on legacy servers
+        assert(hud.injuries[0].at.y < 40 && hud.injuries[1].added < 0);
+        hud.damage("Other", 23, 1.5f);
+        hud.damage("Third", 51, 1.6f);
+        enemy.hp = 5;
+        hud.killedBy(enemy, 1.7f);
+        assert(hud.rows[0].killer && hud.rows[0].value == 5);
+        assert(hud.rows[3].value == 10 && hud.rise(3, 2) == 160);
+        hud = {};
+        assert(hud.target == -1 && hud.rows[0].name.empty() && hud.visibility(2) == 0);
+    }
     {
         PrecisionAim aim;
         assert(aim.update(true, true, true, true, .1f));

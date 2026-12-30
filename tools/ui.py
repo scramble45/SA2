@@ -270,8 +270,13 @@ def kill_icons(hud, out):
     movie = 'SA2HUD_KillLog'
     sprites = Sprites(hud, movie)
     shapes = {u16(data): data for kind, data in gfx_tags(hud, movie) if kind == 2}
-    for name, index in [('G400', 86), ('USP45', 88), ('TRG21', 92), ('AK47', 104), ('MP5', 102),
-                        ('M4A1', 106), ('M16', 110), ('CM901', 116), ('Gurkha', 120)]:
+    # The SSG69 archetype's ItemName and frame 7 both use the label "Scout".
+    for name, index in [('G400', 86), ('USP45', 88), ('DesertEagle', 90), ('TRG21', 92),
+                        ('Dragunov', 94), ('SSG69', 96), ('M870', 98), ('M249', 100),
+                        ('MP5', 102), ('AK47', 104), ('M4A1', 106), ('Famas', 108),
+                        ('M16', 110), ('CM901', 116), ('Anaconda', 118), ('Gurkha', 120),
+                        ('P90', 123), ('B93R', 125), ('AK103', 128), ('WinchesterM73', 142),
+                        ('KSG12', 146), ('PSG1', 148)]:
         bits = Bits(shapes[index + 1][2:])
         n = bits.get(5)
         x, right, y, bottom = (bits.get(n, True) // 20 for _ in range(4))

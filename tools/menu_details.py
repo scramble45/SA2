@@ -3,6 +3,7 @@
 
 import argparse
 from pathlib import Path
+from struct import unpack_from
 
 from PIL import Image, ImageDraw
 
@@ -60,6 +61,25 @@ def respawn(hud, out):
     # Grade sprite 142 has 68 frames. Frame 1 is grade_00.
     for grade in range(68):
         save(out, f'grade-{grade:02d}', marks[6 + 2 * grade])
+
+
+def combat(hud, out):
+    # AttackEnemy uses external images with 4-pixel texture block padding.
+    # IDs 1–13 are the five named children of sprite 16, 17 is the body.
+    names = {1: 'knife-vertical', 4: 'knife-horizontal', 7: 'bullet-small',
+             10: 'bullet-medium', 13: 'bullet-large', 17: 'body'}
+    for kind, data in gfx_tags(hud, 'SA2HUD_AttackEnemy'):
+        if kind != 1009 or u16(data) not in names:
+            continue
+        width, height = unpack_from('<HH', data, 6)
+        key = data[12:12+data[11]].decode('ascii').removesuffix('.tga')
+        image = texture(hud, key)
+        if not (0 <= image.width-width < 4 and 0 <= image.height-height < 4):
+            raise ValueError(f'Unexpected AttackEnemy image bounds for {key}')
+        save(out, 'hit-' + names.pop(u16(data)), image.crop((0, 0, width, height)))
+    if names:
+        raise ValueError(f'Missing AttackEnemy sprites {names}')
+    save(out, 'hit-infinite', named_sprites(hud, 'SA2HUD_WeaponStat')[13])
 
 
 def solid_shapes(hud, name):
@@ -141,6 +161,7 @@ def build(content, out):
         save(out, f'kill-event-{index}', image)
     escape(hud, out)
     respawn(hud, out)
+    combat(hud, out)
     replace_weapon(hud, out)
     dialogs(ui, out)
 
