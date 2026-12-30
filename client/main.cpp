@@ -1512,12 +1512,12 @@ int main(int argc, char **argv) try {
     int width = prefs.width, height = prefs.height;
     bool maximum = false, manual = false;
     float seconds = 0, sensitivity = prefs.input().speed();
-    int mapId = 1, character = -1;
+    int mapId = 1;
     bool bombMode = false, explicitMap = false;
     std::string rotation;
     std::vector<int> playlist;
-    int pistolCard = USP45, extendedCard = -1, meleeCard = Gurkha;
-    bool demo = false, quick = false, cm901 = false, mp5 = false, ak47 = false, m16 = false, trg = false, magnum = false;
+    Equipment::Overrides selections;
+    bool demo = false, quick = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
         if (opt == "--check-server")
@@ -1560,39 +1560,14 @@ int main(int argc, char **argv) try {
             if (!mapId)
                 throw std::runtime_error("Unknown map " + val);
         } else if (opt == "--secondary") {
-            pistolCard = USP45;
-            for (int i = 0; i < 3; ++i)
-                if (val == extraPistols[i].name)
-                    pistolCard = Lobby::firstPistol + i;
-            if (pistolCard == USP45 && val != "USP45" && val != "Magnum")
-                throw std::runtime_error("Expected --secondary USP45, Magnum, DesertEagle, Anaconda or B93R");
-            magnum = val == "Magnum";
+            selections.select(USP45, val);
         } else if (opt == "--melee") {
-            meleeCard = Gurkha;
-            for (int i = Lobby::firstBlade; i < Lobby::cardCount; ++i)
-                if (val == Lobby::card(i).name)
-                    meleeCard = i;
-            if (meleeCard == Gurkha && val != "Gurkha")
-                throw std::runtime_error("Expected --melee Gurkha, CombatKnife, TigerStripe or Axe");
+            selections.select(Gurkha, val);
         } else if (opt == "--primary") {
-            extendedCard = -1;
-            for (int i = Lobby::firstPrimary; i < Lobby::firstBlade; ++i)
-                if (val == Lobby::card(i).name)
-                    extendedCard = i;
-            if (extendedCard < 0 && val != "M4A1" && val != "CM901" && val != "AK47" && val != "M16" && val != "TRG21" && val != "MP5")
-                throw std::runtime_error("Unknown primary weapon " + val);
-            trg = val == "TRG21";
-            cm901 = val == "CM901";
-            mp5 = val == "MP5";
-            m16 = val == "M16";
-            ak47 = val == "AK47";
-            if (ak47 && !std::ifstream("assets/AK47/weapon.bin"))
-                throw std::runtime_error("Missing AK47 assets");
+            selections.select(M4A1, val);
         } else if (opt == "--character") {
-            for (size_t k = 0; k < families.size(); k++)
-                if (val == families[k].key)
-                    character = k;
-            if (character < 0)
+            selections.character = Equipment::familyID(val);
+            if (selections.character < 0)
                 throw std::runtime_error("Unknown character " + val);
         } else if (opt == "--fly") {
             if (val.empty() || val.size() > 62 || val.front() == '-' || val.back() == '-' ||
@@ -1714,52 +1689,12 @@ int main(int argc, char **argv) try {
         Sound audio;
         audio.adjust(prefs);
         Hud labels;
-        Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, server);
+        const bool automated = demo || seconds > 0;
+        Lobby lobby(win, labels, audio, mapId, sensitivity, name, room, server, selections, automated);
         lobby.bomb = bombMode;
         lobby.rotateMaps = !rotation.empty();
         lobby.playlist = playlist;
-        if ((extendedCard >= 0 || meleeCard != Gurkha) && !lobby.arsenal)
-            throw std::runtime_error("Update game data for additional weapons and melee");
-        if (extendedCard >= 0)
-            lobby.primary = extendedCard;
-        lobby.melee = meleeCard;
-        if (pistolCard >= Lobby::firstPistol) {
-            if (!audio.extraSidearms)
-                throw std::runtime_error("Missing pistol update assets");
-            lobby.secondary = pistolCard;
-        }
-        if (magnum) {
-            if (!lobby.magnumAvailable)
-                throw std::runtime_error("Missing Magnum game data");
-            lobby.secondary = Lobby::magnumCard;
-        }
-        if (trg) {
-            if (!lobby.trgAvailable)
-                throw std::runtime_error("Missing TRG21 game data");
-            lobby.primary = Lobby::trgCard;
-        }
-        if (cm901) {
-            if (!lobby.cmAvailable)
-                throw std::runtime_error("CM901 needs the current game data update");
-            lobby.primary = Lobby::cmCard;
-        }
-        if (mp5) {
-            if (!lobby.mp5Available)
-                throw std::runtime_error("Missing MP5 game data");
-            lobby.primary = Lobby::mp5Card;
-        }
-        if (m16) {
-            if (!lobby.m16Available)
-                throw std::runtime_error("Missing M16 game data");
-            lobby.primary = Lobby::m16Card;
-        }
-        if (ak47) {
-            if (!lobby.akAvailable)
-                throw std::runtime_error("Update the AK47 game data before selecting this weapon");
-            lobby.primary = Lobby::akCard;
-        }
         std::string error;
-        const bool automated = demo || seconds > 0;
         bool quit = false, idleReturn = false;
         std::unique_ptr<RoomSession> resume;
         float played = 0;
@@ -1781,7 +1716,7 @@ int main(int argc, char **argv) try {
                 auto maps = session ? std::vector<int>{} : lobby.roomRotation();
                 if (!session)
                     session = std::make_unique<RoomSession>(server);
-                Game g(ui, audio, *session, room, name, character, lobby.listedID,
+                Game g(ui, audio, *session, room, name, lobby.character(), lobby.listedID,
                        lobby.primary, lobby.secondary, lobby.melee, lobby.bomb, maps);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;

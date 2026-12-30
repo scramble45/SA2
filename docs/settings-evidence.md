@@ -98,6 +98,12 @@ The display menu exposes the 12 fields in the table above. SDL display sizes ext
 
 The other pages support two saved profiles, 31 key or mouse assignments, click/hold, acceleration, inversion, sound previews, four independent [SA1 sound styles](legacy-audio.md), firing effects and HUD choices. The four crosshair choices use original SA2HUD_Crosshair image sequences starting at 7, 29, 50 and 71. The mapping of those sequences to buttons and the spread response are inferred. Enemy tint uses line of sight. The original [controls inventory](controls-evidence.md) also includes unavailable actions and service features. Community, clan and rank services, recording, complete teammate labels and every original command are still incomplete.
 
+### Saved equipment
+
+Equip a character for each team and choose a primary, sidearm and melee weapon in Inventory. The client saves each change and the last selected team immediately to `build/sa2-loadout.ini`. It restores them in the lobby and on `--quick` launches. The server still balances teams when you join. Apply the M4A1 sight choice in Options to save it in `build/sa2-settings.ini`. Keep both files when updating on Linux or Windows.
+
+The flags `--character`, `--primary`, `--secondary` and `--melee` override individual choices for one launch. Demo and timed runs skip the equipment file. If an update is missing an equipped item, the client temporarily uses the stock item for that slot. With a custom `SA2_SETTINGS` path, the equipment file uses the same path with `.loadout` appended.
+
 ### Enemy identification
 
 The supplied SA2GFxHUD_Crosshair and SA2GFxHUD_CustomAim ScriptText select a pawn before filtering teammates. The class defaults enable names out to 1,000,000 units. Automatic color affects the reticle independently of the enemy name. The HUD movie centers EnemyName below the crosshair. Colors are approximations. Native PickPawn internals remain unverified. The client tests the displayed skeleton using the server hit nodes, with a box fallback for old asset sets and baked melee poses.

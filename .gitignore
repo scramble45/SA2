@@ -39,6 +39,8 @@ SuddenAttack2Assets/
 *.pose
 *.dyn
 sa2-settings.ini
+sa2-loadout.ini
+sa2-loadout.ini.tmp
 /work/
 /build/
 /dist/

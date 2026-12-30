@@ -1,15 +1,16 @@
 #pragma once
 #include "lobby_chat.hpp"
+#include "loadout.hpp"
 #include "hud.hpp"
 #include "preview.hpp"
 #include "sound.hpp"
 #include <optional>
 namespace sa {
-struct Lobby {
+struct Lobby : Equipment {
     SDL_Window *window;
     Hud &ui;
     Sound &sound;
-    int &mapID, &character;
+    int &mapID;
     float &sensitivity;
     std::string &player, &room;
     const Master &master;
@@ -251,19 +252,25 @@ struct Lobby {
     enum Page { Home, Room, Characters, Maps, Settings, Players, Directory, Exit } page = Room;
     bool click = false, held = false, joining = false, quit = false;
     float x = 0, y = 0, rotation = 164, scale = 1;
-    int left = 0, bottom = 0, viewW = 0, viewH = 0, team = 0, field = 0, inspect = -1;
+    int left = 0, bottom = 0, viewW = 0, viewH = 0, field = 0, inspect = -1;
 
     std::string hover, lastHover;
     std::map<std::string, Sprite> art;
     static constexpr int gold = 0xffcf43, paper = 0xf3f5f7, muted = 0xa3b7ca, black = 0x151a23;
-    Lobby(SDL_Window *win, Hud &u, Sound &snd, int &level, int &who, float &sens, std::string &nick,
-          std::string &code, const Master &server)
-        : window(win), ui(u), sound(snd), mapID(level), character(who), sensitivity(sens), player(nick),
+    std::array<bool, families.size()> characterAvailable{};
+    Lobby(SDL_Window *win, Hud &u, Sound &snd, int &level, float &sens, std::string &nick,
+          std::string &code, const Master &server, const Overrides &cli, bool automated)
+        : window(win), ui(u), sound(snd), mapID(level), sensitivity(sens), player(nick),
           room(code), master(server) {
-        if (character < 0)
-            character = 0;
-        team = families[character].team;
-        equipped[team] = character;
+        for (size_t i = 0; i < families.size(); ++i) {
+            const auto &f = families[i];
+            characterAvailable[i] = f.installed() && std::ifstream("assets/" + f.prefix() + "soldier.bin") &&
+                                    std::ifstream("assets/preview/" + f.prefix() + "soldier.pose") &&
+                                    std::ifstream("assets/inventory/portrait-" + f.key + ".rgba") &&
+                                    std::ifstream("assets/menu/character-" + f.key + ".rgba");
+        }
+        restore(cli, automated, [&](int id) { return weaponAvailable(id); },
+                [&](int id) { return characterAvailable[id]; });
     }
     Sprite &image(const std::string &name) {
         return art.try_emplace(name, "menu/" + name).first->second;
@@ -374,17 +381,8 @@ struct Lobby {
     };
     std::optional<Scenery> scenery;
     Preview heroModel;
-    static constexpr int akCard = 3, m16Card = 4, trgCard = 5, magnumCard = 6, mp5Card = 7, cmCard = 8, firstPistol = 9;
-    static constexpr int firstPrimary = firstPistol + std::size(extraPistols);
-    static constexpr int firstBlade = firstPrimary + std::size(primaries);
-    static constexpr int cardCount = firstBlade + std::size(blades) - 1;
     static_assert(firstPrimary + 1 == Preview::newRifles && firstBlade + 1 == Preview::newBlades);
     bool arsenal = View::arsenalInstalled();
-    static int weaponCategory(int id) {
-        if (id >= firstPrimary)
-            return id >= firstBlade ? Gurkha : M4A1;
-        return id >= firstPistol || id == magnumCard ? USP45 : id >= akCard ? M4A1 : id;
-    }
     bool magnumAvailable = std::ifstream("assets/Magnum/weapon.frames").good() &&
                            std::ifstream("assets/inventory/weapon-magnum.rgba").good() &&
                            std::ifstream("assets/audio/magnum-shot.wav").good();
@@ -403,17 +401,22 @@ struct Lobby {
                         std::ifstream("assets/inventory/weapon-m16.rgba").good();
     bool akAvailable = std::ifstream("assets/AK47/weapon.bin").good() &&
                        std::ifstream("assets/inventory/weapon-ak47.rgba").good();
-    int primary = M4A1, secondary = USP45, melee = Gurkha;
-    static const Tuning &card(int id) {
-        if (id >= firstBlade)
-            return blades[id - firstBlade + 1].item;
+    bool weaponAvailable(int id) const {
+        if (id < 0 || id >= cardCount)
+            return false;
         if (id >= firstPrimary)
-            return primaries[id - firstPrimary].item;
+            return arsenal;
         if (id >= firstPistol)
-            return extraPistols[id - firstPistol];
-        static constexpr const Tuning *legacy[] = {&loadout[M4A1], &loadout[USP45], &loadout[Gurkha],
-            &ak47Tuning, &m16Tuning, &trgTuning, &magnumTuning, &mp5Tuning, &cm901Tuning};
-        return *legacy[id];
+            return sound.extraSidearms;
+        switch (id) {
+        case akCard: return akAvailable;
+        case m16Card: return m16Available;
+        case trgCard: return trgAvailable;
+        case cmCard: return cmAvailable;
+        case mp5Card: return mp5Available;
+        case magnumCard: return magnumAvailable;
+        default: return true;
+        }
     }
     Sprite &thumbnail(int id) {
         if (id >= firstPrimary && id < firstBlade) {
@@ -426,7 +429,7 @@ struct Lobby {
         return inv("weapon-" + name);
     }
     int viewed = 0, inventoryTab = 1, filter = 0, firstRow = 0, previewWeapon = -1;
-    int equipped[2] = {0, 1};
+    bool focusSelection = false, saveFailed = false;
     bool slots = false, description = false;
     float zoom = 1, pan = 0;
     Page returnPage = Home, optionParent = Room;
@@ -483,7 +486,7 @@ struct Lobby {
         glRotatef(yaw, 0, 0, 1);
         int item = storage ? previewWeapon : primary;
         // Preview 3 is the cinematic AK prop. Show the equipped weapon in the lobby.
-        heroModel.draw(storage ? viewed : character,
+        heroModel.draw(storage ? viewed : character(),
                        item >= cmCard ? item + 1
                        : item == mp5Card ? 8
                        : item == magnumCard ? 7
@@ -499,7 +502,8 @@ struct Lobby {
             returnPage = page;
         switchTo(Characters);
         catalog = shop;
-        viewed = character;
+        viewed = character();
+        focusSelection = true;
         inventoryTab = weapons ? 0 : 1;
         firstRow = filter = 0;
         zoom = 1;
@@ -510,37 +514,33 @@ struct Lobby {
     }
     bool catalog = false;
     void equip() {
-        if (!inventoryTab && !catalog && previewWeapon >= firstPrimary) {
-            Pawn p;
-            if (previewWeapon >= firstBlade) {
-                melee = previewWeapon;
-                p.weapon = Gurkha;
-                p.melee = melee - firstBlade + 1;
-            } else {
-                primary = previewWeapon;
-                p.primary = primary - firstPrimary + 1;
-            }
-            sound.extendedSound(p, "equip", .45f);
+        if (catalog)
+            return;
+        if (inventoryTab == 1 && filter <= 2 && characterAvailable[viewed] && viewed != character()) {
+            // Selecting the other team's current model only changes sides. Its
+            // visible model may be a temporary fallback or a CLI override.
+            saveFailed = viewed == equipped[1 - team] ? !swapTeam() : !equipCharacter(viewed);
+            sound.play("equip", .45f);
             return;
         }
-        if (!inventoryTab && !catalog && previewWeapon == Gurkha) {
-            melee = Gurkha;
+        if (inventoryTab || !weaponAvailable(previewWeapon) ||
+            previewWeapon == weapon(weaponCategory(previewWeapon)))
+            return;
+        saveFailed = !equipWeapon(previewWeapon);
+        if (previewWeapon >= firstPrimary) {
+            Pawn p;
+            if (previewWeapon >= firstBlade) {
+                p.weapon = Gurkha;
+                p.melee = melee - firstBlade + 1;
+            } else
+                p.primary = primary - firstPrimary + 1;
+            sound.extendedSound(p, "equip", .45f);
+        } else if (previewWeapon == Gurkha)
             sound.play("knife-equip", .45f);
-        }
-        if (!inventoryTab && !catalog && weaponCategory(previewWeapon) == USP45) {
-            secondary = previewWeapon;
+        else if (previewWeapon == secondary)
             sound.play(secondary >= firstPistol ? std::string(card(secondary).name) + "-equip" : secondary == magnumCard ? "magnum-equip" : "usp-equip", .45f);
-        }
-        if (!inventoryTab && !catalog && weaponCategory(previewWeapon) == M4A1) {
-            primary = previewWeapon;
+        else
             sound.play(primary == cmCard ? "cm901-equip" : primary == mp5Card ? "mp5-lobby" : primary == trgCard ? "trg-equip" : primary == m16Card ? "m16-equip" : primary == akCard && sound.clips.count("ak-equip") ? "ak-equip" : "equip", .45f);
-        }
-        if (inventoryTab == 1 && !catalog) {
-            character = viewed;
-            team = families[character].team;
-            equipped[team] = character;
-            sound.play("equip", .45f);
-        }
     }
     void toolbar() {
         bool storage = page == Characters;
@@ -710,20 +710,18 @@ struct Lobby {
             int x = 939 + 449 * team;
             ui.detail("grade-00").draw(x, 490);
             labelAt(x + 50, 492, 25, player);
-            labelAt(x + 398, 495, 20, families[character].name, gold, 1);
+            labelAt(x + 398, 495, 20, families[character()].name, gold, 1);
         } else {
             labelAt(1250, 445, 27, std::to_string(scores[0]), ui.red, 1);
             labelAt(1465, 445, 27, std::to_string(scores[1]), ui.blue);
         }
         bool swap = inside(1341, 441, 48, 40);
         ui.detail(swap ? "room-swap-hover" : "room-swap").draw(1346, 443);
-        if (press("swap", 1341, 441, 48, 40)) {
-            team ^= 1;
-            character = equipped[team];
-        }
+        if (press("swap", 1341, 441, 48, 40))
+            saveFailed = !swapTeam();
         ui.rect(557, 933, 295, 95, 0x071019, .72f);
         labelAt(576, 944, 25, player);
-        labelAt(576, 982, 21, families[character].name, team ? ui.blue : ui.red);
+        labelAt(576, 982, 21, families[character()].name, team ? ui.blue : ui.red);
         labelAt(834, 982, 21, card(primary).name, gold, 1);
         if (press("player", 557, 933, 295, 95))
             openInventory(false);
@@ -779,9 +777,9 @@ struct Lobby {
         labelAt(1705, 376, 26, "16 PLAYERS", muted, .5);
         labelAt(1144, 448, 28, "RED TEAM", ui.red, .5);
         labelAt(1590, 448, 28, "BLUE TEAM", ui.blue, .5);
-        float row = 945 + 447 * families[character].team;
+        float row = 945 + 447 * team;
         labelAt(row, 504, 30, player);
-        labelAt(row + 392, 504, 28, families[character].name, gold, 1);
+        labelAt(row + 392, 504, 28, families[character()].name, gold, 1);
         ui.rect(918, 573, 894, 256, black, .94f);
         edit(1, 964, 598, 780, "PLAYER", player);
         edit(2, 964, 660, 780, "ROOM", room);
@@ -833,6 +831,8 @@ struct Lobby {
             if (press(tabs[i], px, 104, 202, 54)) {
                 filter = firstRow = 0;
                 inventoryTab = i;
+                viewed = character();
+                focusSelection = true;
                 previewWeapon = i == 0 ? primary : -1;
                 zoom = 1;
                 pan = 0;
@@ -858,34 +858,40 @@ struct Lobby {
             if (press(filters[inventoryTab][i], x, 159, 139, 47)) {
                 filter = i;
                 firstRow = 0;
+                focusSelection = true;
+                if (inventoryTab == 1 && i <= 2)
+                    viewed = i ? equipped[i - 1] : character();
+                else if (!inventoryTab && i <= 3)
+                    previewWeapon = i ? weapon(i - 1) : primary;
             }
         }
         bool people = inventoryTab == 1;
         std::vector<int> list;
         if (people) {
             for (int id : {16, 17, 10, 11, 8, 9, 2, 1, 0, 3, 4, 5, 6, 7, 12, 13, 14, 15})
-                if (!filter || families[id].team == filter - 1)
+                if (characterAvailable[id] && (!filter || families[id].team == filter - 1))
                     list.push_back(id);
         } else if (!inventoryTab) {
             std::vector<int> order{M4A1, akCard, m16Card, cmCard, trgCard, mp5Card};
-            if (arsenal)
-                for (int id = firstPrimary; id < firstBlade; ++id)
-                    order.push_back(id);
-            order.insert(order.end(), {USP45, magnumCard, firstPistol, firstPistol + 1, firstPistol + 2, Gurkha});
-            if (arsenal)
-                for (int id = firstBlade; id < cardCount; ++id)
-                    order.push_back(id);
-            for (int id : order) {
-                if (id >= firstPistol && id < firstPrimary && !sound.extraSidearms)
-                    continue;
-                if ((id == cmCard && !cmAvailable) || (id == mp5Card && !mp5Available) || (id == akCard && !akAvailable) || (id == m16Card && !m16Available) ||
-                    (id == trgCard && !trgAvailable) || (id == magnumCard && !magnumAvailable))
-                    continue;
-                if (!filter || filter == weaponCategory(id) + 1)
+            for (int id = firstPrimary; id < firstBlade; ++id)
+                order.push_back(id);
+            order.insert(order.end(), {USP45, magnumCard});
+            for (int id = firstPistol; id < firstPrimary; ++id)
+                order.push_back(id);
+            order.push_back(Gurkha);
+            for (int id = firstBlade; id < cardCount; ++id)
+                order.push_back(id);
+            for (int id : order)
+                if (weaponAvailable(id) && (!filter || filter == weaponCategory(id) + 1))
                     list.push_back(id);
-            }
             if (std::find(list.begin(), list.end(), previewWeapon) == list.end())
                 previewWeapon = list.empty() ? -1 : list.front();
+        }
+        if (focusSelection) {
+            const auto it = std::find(list.begin(), list.end(), people ? viewed : previewWeapon);
+            if (it != list.end())
+                firstRow = std::max(0, int(it - list.begin()) / 3 - 2);
+            focusSelection = false;
         }
         int scroll = std::max(0, (int(list.size()) + 2) / 3 - 3);
         if (scroll) {
@@ -992,6 +998,7 @@ struct Lobby {
                         labelAt(x + 9, y + 8, 17, card(entry).name);
                         if (press("slot" + std::to_string(i), x, y, 204, 114)) {
                             previewWeapon = entry;
+                            focusSelection = true;
                             inventoryTab = filter = firstRow = 0;
                         }
                     } else
@@ -1531,6 +1538,8 @@ struct Lobby {
             }
             if (page == Home || page == Room)
                 chatPanel();
+            if (saveFailed && (page == Home || page == Room || page == Characters))
+                labelAt(448, 892, 23, "Could not save loadout", ui.red, .5f);
             if (!hover.empty() && hover != lastHover)
                 sound.play("over", .22f);
             lastHover = hover;

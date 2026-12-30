@@ -1,6 +1,102 @@
 #include "options.hpp"
+#include "loadout.hpp"
 #include <cassert>
 using namespace sa;
+
+static void equipment() {
+    const auto path = Equipment::path();
+    assert(path == "build/test-settings.ini.loadout");
+    std::filesystem::remove(path);
+    const auto all = [](int) { return true; };
+    Equipment game;
+    game.restore({}, false, all, all);
+    assert(game.primary == M4A1 && game.secondary == USP45 && game.melee == Gurkha);
+    assert(game.team == 0 && game.character() == 0 && game.equipped[1] == 1);
+    assert(!std::filesystem::exists(path));
+    for (int id = 0; id < Equipment::cardCount; ++id) {
+        int category = Equipment::weaponCategory(id);
+        assert(Equipment::weaponID(category, Equipment::card(id).name) == id);
+        assert(game.equipWeapon(id));
+        Equipment reopened;
+        reopened.restore({}, false, all, all);
+        assert(reopened.weapon(category) == id);
+    }
+    for (size_t id = 0; id < families.size(); ++id) {
+        assert(game.equipCharacter(int(id)));
+        Equipment reopened;
+        reopened.restore({}, false, all, all);
+        assert(reopened.character() == int(id) && reopened.team == families[id].team);
+    }
+    const int red = Equipment::familyID("f_red03"), blue = Equipment::familyID("f_blue06");
+    assert(game.equipCharacter(red) && game.equipCharacter(blue));
+    assert(game.equipWeapon(Equipment::cmCard));
+    const int pistol = Equipment::weaponID(USP45, "B93R"), axe = Equipment::weaponID(Gurkha, "Axe");
+    assert(game.equipWeapon(pistol) && game.equipWeapon(axe));
+    Equipment opened;
+    opened.restore({}, false, all, all);
+    assert(opened.character() == blue && opened.equipped[0] == red);
+    assert(opened.swapTeam());
+    opened.restore({}, false, all, all);
+    assert(opened.character() == red && opened.equipped[1] == blue);
+
+    // A one-off stock loadout must win over the file, even when an unrelated
+    // slot is subsequently equipped by hand. Timed/demo sessions stay isolated.
+    Equipment::Overrides cli;
+    cli.select(M4A1, "M4A1");
+    cli.select(USP45, "USP45");
+    cli.select(Gurkha, "Gurkha");
+    cli.character = 1;
+    opened.restore(cli, false, all, all);
+    assert(opened.character() == 1 && opened.primary == M4A1 &&
+           opened.secondary == USP45 && opened.melee == Gurkha);
+    assert(opened.equipWeapon(Equipment::magnumCard));
+    opened.restore({}, true, all, all);
+    assert(opened.primary == M4A1 && opened.character() == 0);
+    assert(opened.equipCharacter(1) && opened.equipWeapon(USP45));
+    cli.select(M4A1, "Dragunov");
+    opened.restore(cli, true, all, all);
+    assert(opened.character() == 1 && opened.primary == Equipment::weaponID(M4A1, "Dragunov"));
+    try {
+        opened.restore(cli, false, [](int) { return false; }, all);
+        assert(false);
+    } catch (const std::runtime_error &e) {
+        assert(std::string(e.what()).find("Dragunov") != std::string::npos);
+    }
+    try {
+        cli.select(USP45, "CM901");
+        assert(false);
+    } catch (const std::runtime_error &) {
+    }
+
+    // Missing assets temporarily fall back in just the affected slots.
+    opened.restore({}, false, [](int id) { return id != Equipment::cmCard; },
+                   [red](int id) { return id != red; });
+    assert(opened.primary == M4A1 && opened.melee == axe && opened.secondary == Equipment::magnumCard);
+    assert(opened.character() == 0 && opened.equipped[1] == blue);
+    assert(opened.equipWeapon(pistol));
+    opened.restore({}, false, all, all);
+    assert(opened.character() == red && opened.primary == Equipment::cmCard &&
+           opened.secondary == pistol && opened.melee == axe);
+    Options previous;
+    previous.read();
+    assert(previous.m4Sight && previous.brightness == 74 && previous.character == 2);
+
+    std::ofstream(path, std::ios::binary)
+        << "team=blue\r\nred=f_blue01\r\nblue=f_red01\r\nprimary=Anaconda\r\n"
+           "secondary=Axe\r\nmelee=FutureKnife\r\nunknown=keep\r\n";
+    opened.restore({}, false, all, all);
+    assert(opened.character() == 1 && opened.equipped[0] == 0);
+    assert(opened.primary == M4A1 && opened.secondary == USP45 && opened.melee == Gurkha);
+    assert(opened.equipCharacter(blue));
+    std::ifstream in(path);
+    std::ostringstream saved;
+    saved << in.rdbuf();
+    assert(saved.str().find("melee=FutureKnife") != std::string::npos &&
+           saved.str().find("unknown=keep") != std::string::npos);
+    in.close();
+    std::filesystem::remove(path);
+}
+
 int main() {
     SDL_setenv("SA2_SETTINGS", "build/test-settings.ini", 1);
     AttackButtons input;
@@ -92,11 +188,12 @@ int main() {
     assert(restored.input().keys[MoveForward] == 0 && restored.input().keys[Refill] == SDL_SCANCODE_W);
     assert(restored.height == 960 && restored.brightness == 74 && restored.character == 2 &&
            restored.lighting == 3);
+    equipment();
     std::ofstream(Options::path())
         << "width=-1\nmode=3\nfps=20\nbrightness=600\nprofile=-30\nprofile0.bind0=41\n";
     Options bad;
     bad.read();
     assert(bad.input().keys[0] == 0 && bad.cap() == 62 && bad.brightness == 50 &&
            !bad.differentDisplay(initial));
-    std::cout << "Graphic presets, control profiles, persistence and invalid preferences passed\n";
+    std::cout << "Graphic presets, control profiles, loadout persistence and invalid preferences passed\n";
 }
