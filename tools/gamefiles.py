@@ -67,6 +67,7 @@ def inventory(root=ROOT):
         sprite(f"menu-details/kill-event-{index}")
     add("weapon-fx/bursts.txt")
     add("weapon-fx/g400.txt")
+    sprite("weapon-fx/g400-scorch")
     for surface in ("Metal", "Wood", "Clay", "StagnantWater", "Water"):
         add(f"weapon-fx/g400-{surface}.txt")
     for sheet in (2789, 2792, 2829, 2861, 2864, 2874, 2878, 2880, 2888, 2896, 2908,

@@ -251,7 +251,9 @@ struct Game {
         } else if (e.kind == 2) {
             sound.call("G400-explosion", gain, pan);
             unsigned seed = unsigned(e.owner) + unsigned(e.tick);
-            view.weaponFX.explode(e.pos, clock, seed, sound.surface(e.pos));
+            auto surface = sound.surface(e.pos);
+            view.blastDecals.explode(view.level.receiver, e.pos, surface, clock);
+            view.weaponFX.explode(e.pos, clock, seed, surface);
             blastShake.begin(e.pos, self, clock, seed);
         } else if (pawns.count(e.victim) && pawns.count(e.owner)) {
             auto &victim = pawns.at(e.victim);
@@ -684,6 +686,7 @@ struct Game {
             }
         for (const auto &g : grenades.flights)
             view.projectile(g.sample(elapsed), g.age * dt + elapsed, g.vel.len());
+        view.blastDecals.draw(view.level.receiver, clock);
         view.blood.scene(view.level.receiver, camera, clock);
         view.weaponFX.drawExplosions(clock);
         post.apply(&view.env);

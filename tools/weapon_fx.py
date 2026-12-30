@@ -155,6 +155,10 @@ def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
     for i in sorted(TEXTURES.values()):
         source = wp if i >= 22000 else env
         fx.save(out, str(i), fx.texture(source, source.exports[i].name))
+    # M_Grenade_Decal_03 modulates the scene with clamp(texture + 0.06).
+    # Store its complement so black borders leave the framebuffer unchanged.
+    decal = fx.texture(wp, 'T_Grenade_Decal_10').convert('RGB')
+    fx.save(out, 'g400-scorch', decal.point(lambda x: max(0, 240 - x)))
     explosion(wp, env, out)
     rng = np.random.default_rng(870109)
     with (out/'bursts.txt').open('w', encoding='ascii', newline='\n') as table:

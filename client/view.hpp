@@ -1,4 +1,5 @@
 #pragma once
+#include "blast_decals.hpp"
 #include "blood.hpp"
 #include "light_volume.hpp"
 #include "locomotion.hpp"
@@ -611,6 +612,7 @@ struct View {
     bool hasAK = std::ifstream("assets/AK47/weapon.bin").good();
     LevelView level;
     WeaponFX weaponFX;
+    BlastDecals blastDecals;
     Blood blood;
     void wound(const HitEvent &hit, const Pawn &victim, float time, bool local) {
         if (!prefs.blood || !hit.located())

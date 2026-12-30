@@ -184,6 +184,50 @@ int main() {
         std::vector<unsigned char> beforeBlast(960 * 540 * 3), blastPixels(beforeBlast.size());
         view.scene(camera, referenceAspect, 0);
         glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, beforeBlast.data());
+        {
+            auto &marks = view.blastDecals;
+            assert(marks.scorch && marks.fade(5) == 1 && marks.fade(10) == 0);
+            assert(std::abs(marks.fade(7.55f) - .5f) < .001f);
+            Receiver corner;
+            std::vector<float> points;
+            auto quad = [&](Vec a, Vec b, Vec c, Vec d) {
+                for (auto v : {a, b, c, a, c, d})
+                    points.insert(points.end(), {v.x, v.y, v.z, 0, 0, 0, 0, 0, 0, 0});
+            };
+            quad({-200,-200,0}, {200,-200,0}, {200,200,0}, {-200,200,0});
+            quad({60,-200,0}, {60,200,0}, {60,200,200}, {60,-200,200});
+            corner.add(points);
+            marks.explode(corner, {0,0,1}, "Water", 0);
+            marks.explode(corner, {0,0,1}, "StagnantWater", 0);
+            marks.explode(corner, {0,0,90}, "Stone", 0);
+            assert(marks.marks.empty());
+            marks.explode(corner, {0,0,1}, "Stone", 0);
+            assert(marks.marks.size() == 2);
+            assert(marks.marks.front().points.size() == 6 && marks.marks.back().points.size() == 6);
+            marks.draw(corner, 10);
+            assert(marks.marks.empty());
+            Vec floor, normal;
+            assert(view.level.receiver.trace({-1210, 200, 1220}, {0,0,-1}, 100, floor, normal));
+            marks.explode(view.level.receiver, floor + normal, "Stone", 0);
+            assert(!marks.marks.empty());
+            prefs.blood = 0;
+            int previous = 0;
+            for (float age : {0.f, 7.55f, 10.f}) {
+                view.scene(camera, referenceAspect, 0);
+                marks.draw(view.level.receiver, age);
+                glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, blastPixels.data());
+                int darkening = 0;
+                for (size_t i = 0; i < blastPixels.size(); ++i)
+                    darkening += int(beforeBlast[i]) - blastPixels[i];
+                if (age < 10)
+                    assert(darkening > 10000 && (!previous || darkening < previous));
+                else
+                    assert(beforeBlast == blastPixels && marks.marks.empty());
+                previous = darkening;
+                saveScreen("g400-scorch-" + std::to_string(int(age * 100)));
+            }
+            prefs.blood = 1;
+        }
         assert(Sound::grenadeSurface("Clay") == "dust");
         assert(Sound::grenadeSurface("Water") == "stagntwater");
         assert(Sound::grenadeSurface("StagWater") == "stagntwater");

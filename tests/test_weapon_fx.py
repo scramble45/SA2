@@ -42,6 +42,14 @@ class WeaponFXTest(unittest.TestCase):
     def test_grenade_materials(self):
         pkg = fx.Package(fx.SOURCE/'Archetypes/AT_Original/ImpactInfos/ImpactInfos.upk')
         wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
+        self.assertEqual(pkg.path(-36), wp.path(14265))
+        self.assertEqual(wp.properties(14265)[0]['Parent'], 124)
+        self.assertEqual(wp.properties(124)[0]['BlendMode'], 'BLEND_Modulate')
+        self.assertEqual(wp.properties(14165)[0]['Texture'], 22468)
+        self.assertAlmostEqual(wp.properties(13929)[0]['R'], .06)
+        fade, = wf.loadout_audio.tagged(wp, 14265, 'ScalarParameterValues', array=True)
+        self.assertEqual(fade['CycleTime'], 7)
+        np.testing.assert_allclose(fx.curve(wp, 14265, fade['ParameterValueCurve']), [[.3, 1], [1, 0]])
         rows = wf.loadout_audio.tagged(pkg, 6, 'ImpactEffects', array=True)
         for row in rows:
             self.assertEqual(row['GrenadeImpactSound'], row['GrenadeImpactWallSound'])
@@ -56,7 +64,10 @@ class WeaponFXTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             out = Path(d)
             wf.build(out=out)
-            self.assertEqual(len(list(out.glob('*.rgba'))), 27)
+            self.assertEqual(len(list(out.glob('*.rgba'))), 28)
+            mark = np.fromfile(out/'g400-scorch.rgba', 'u1', offset=8).reshape(512, 512, 4)
+            self.assertFalse(mark[0, 0, :3].any())
+            np.testing.assert_array_equal(mark[256, 256, :3], [188, 187, 188])
             for surface, count in [('Metal', 26), ('Wood', 36), ('Clay', 30),
                                    ('Water', 42), ('StagnantWater', 34)]:
                 with (out/f'g400-{surface}.txt').open() as stream:
