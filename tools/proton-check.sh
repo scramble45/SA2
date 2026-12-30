@@ -66,6 +66,8 @@ if [[ $mode == windows-check ]]; then
     cp "build/$exe" "$run/game/"
 fi
 test -f "$run/game/$exe"
+# The Win64 splash starts at y=809 and extends to y=1014 even on a shorter desktop.
+desktop=1920x1080x24
 exec bwrap --die-with-parent --new-session --unshare-all --hostname localhost --clearenv \
     --ro-bind /usr /usr --ro-bind /etc /etc --symlink /usr/bin /bin \
     --symlink /usr/lib /lib --symlink /usr/lib /lib64 --proc /proc --dev /dev \
@@ -83,7 +85,7 @@ exec bwrap --die-with-parent --new-session --unshare-all --hostname localhost --
     --setenv SA2_WINDOWS_VERSION "${SA2_WINDOWS_VERSION:-}" \
     --setenv SA2_C_DRIVE "${SA2_C_DRIVE:-0}" "${redists[@]}" \
     --setenv PROTON_LOG_DIR /local "${graphics[@]}" \
-    xvfb-run -a -s '-screen 0 1280x800x24' /bin/bash -c '
+    xvfb-run -a -s "-screen 0 $desktop" /bin/bash -c '
     ip address show lo
     if [[ -d /redist ]]; then
         setup_runtime() {

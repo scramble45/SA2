@@ -11,6 +11,12 @@ For repeatable tests on this Linux host, first extract the 7z as described in th
 
 The separate playable implementation uses local data from the supplied client. It defines a new protocol. Its results are not evidence of the original retail network service.
 
+## Bottles startup comparison
+
+In an offline copy of the Bottles 67.13 Gaming configuration, running `Binaries/Win64/SA2.exe` directly used Windows 10, GE-Proton11-20, fsync and DXVK 2.7.1. The saved shortcut launched `SuddenAttack2.exe` with no arguments and stayed at the launcher's small dialog. Its esync setting fell back to the runner default.
+
+The direct run showed the CodeMon Game Protection System splash, followed by error `0x70020000` for about five seconds. The console reported `0xc0000005` on exit. The original 1280×800 test desktop missed the 351×205 splash at (919, 809). The 1920×1080 Proton probe now captures both windows. Neither observation establishes a kernel driver requirement or explains the error.
+
 ## REA executable follow-up for character and lobby work
 
 REA's GNU objdump adapter read the actual client executables without running them. The section and symbol requests completed on both files.
