@@ -673,6 +673,7 @@ struct Game {
         post.beginScene();
         view.scene(camera, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f,
                    tick * dt + clock - updated);
+        float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
         for (auto &[pid, p] : pawns)
             if (!p.hp && p.dead >= 5) {
                 view.fallen(p, world, delta, clock);
@@ -681,9 +682,8 @@ struct Game {
                 view.shadow(world, f.pos, 40);
                 auto hand = grenades.hand(pid);
                 view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100, &world,
-                           hand.stage, hand.available);
+                           hand.stage, hand.available, hand.ticks * dt + elapsed);
             }
-        float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
         for (const auto &g : grenades.flights)
             view.projectile(g.sample(elapsed), g.age * dt + elapsed, g.vel.len());
         view.blood.scene(view.level.receiver, camera, clock);

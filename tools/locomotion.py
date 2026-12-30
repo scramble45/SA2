@@ -12,8 +12,8 @@ if __package__:
 else:
     import level, loadout_audio, models, preview_poses, secondary, sidearms
 
-CATEGORIES = ('AR', 'PT', 'KN')
-TYPES = ('EWAT_Default', 'EWAT_Pistol', 'EWAT_Knife')
+CATEGORIES = ('AR', 'PT', 'KN', 'GN')
+TYPES = ('EWAT_Default', 'EWAT_Pistol', 'EWAT_Knife', 'EWAT_SpecialWeapon')
 DIRECTIONS = ('F', 'RF', 'R', 'RB', 'B', 'LB', 'L', 'LF')
 MODES = ('Walk', 'Run', 'Sit')
 STAGES = ('Start', 'Fall', 'PreLand', 'Land')
@@ -103,7 +103,7 @@ def animation_tree(tree, gender, sequences):
     aim, = nodes('SA2Anim_AimOffset')
     profiles = {r['ProfileName']: r for r in rows(aim, 'Profiles')}
     offsets = []
-    for name in ('Rifle', 'Pistol', 'Knife'):
+    for name in ('Rifle', 'Pistol', 'Knife', 'Grenade'):
         profile = profiles[name]
         values = {}
         for bone, first, end in nested_array(tree, aim, profile['AimComponents']):
@@ -131,7 +131,7 @@ def write_motion(output, rig, settings):
     aim = np.zeros((len(offsets), 2, len(bones), 7), '<f4')
     aim[..., 3] = 1
     with output.open('wb') as stream:
-        stream.write(pack('<4sIII', b'MOT1', len(bones), spine, helper))
+        stream.write(pack('<4sIII', b'MOT2', len(bones), spine, helper))
         stream.write(speeds.tobytes())
         for i, name in enumerate(names):
             parent = bones['f3'][i]
@@ -146,12 +146,15 @@ def write_motion(output, rig, settings):
         stream.write(aim.tobytes())
 
 
-def action_names(content):
+def action_names(content, grenade=False):
     """Resolve each weapon's original attachment archetype and stance overrides."""
     source = content / secondary.ARCH
     props = models.Package(source / 'WeaponAttachmentProperties/WeaponAttachmentProperties.upk')
     actions = {}
-    for slot, weapon in enumerate(('M4A1', 'USP45', 'Gurkha')):
+    weapons = ('G400',) if grenade else ('M4A1', 'USP45', 'Gurkha')
+    stages = ('EACTION_SELECT', 'EACTION_IDLE', 'EACTION_PINOUT_TAKE',
+              'EACTION_PINOUT_TAKEN', 'EACTION_FIRING')
+    for slot, weapon in enumerate(weapons):
         pkg = models.Package(source / 'Weapons' / f'SA2Weapon_{weapon}.upk')
         attachment, = [e.name for e in pkg.imports.values() if e.name.startswith('WAProp_')]
         index, = [i for i, e in props.exports.items() if e.name == attachment]
@@ -159,16 +162,19 @@ def action_names(content):
             parent = props.exports[entry].archetype
             values = props.properties(entry)[0]
             mode = values.get('Mode') or props.properties(parent)[0]['Mode']
-            if mode not in ('EACTION_SELECT', 'EACTION_RELOADING'):
+            if mode not in (stages if grenade else ('EACTION_SELECT', 'EACTION_RELOADING')):
                 continue
             node = entry if 'StateInfos' in values else parent
             for row in loadout_audio.tagged(props, node, 'StateInfos', array=True):
                 info = secondary.substruct(props, node, row['Info'])
                 crouch = ('EAStateStand', 'EAStateCrouched').index(row['State'])
                 key = (6 if mode == 'EACTION_RELOADING' else 0) + slot*2 + crouch
-                if key in actions or info['bLooping'] or info['Rate'] != 1:
+                if grenade:
+                    key = stages.index(mode)*2 + crouch
+                looping = mode in ('EACTION_IDLE', 'EACTION_PINOUT_TAKEN')
+                if key in actions or info['bLooping'] != looping or info['Rate'] <= 0:
                     raise ValueError(f'Unexpected {attachment} action {mode}')
-                actions[key] = info['AnimName'], info['BlendTime']
+                actions[key] = info['AnimName'], info['BlendTime'], info['Rate']
     if set(actions) != set(range(10)):
         raise ValueError('Missing attachment action')
     return actions
@@ -185,7 +191,7 @@ def action_deltas(pkg, index, bones, inverse):
     if (not values['bIsAdditive'] or not np.allclose(dr @ br[0], tr, rtol=0, atol=2e-6)
             or not np.allclose(dt + bt[0], tt, rtol=0, atol=1e-5)):
         raise ValueError(f'Invalid additive target for {values["SequenceName"]}')
-    # These ten source clips have no exact half-turns. Recover the shortest
+    # These source clips have no exact half-turns. Recover the shortest
     # quaternion from the skew part of the validated rotation matrix.
     w = .5 * np.sqrt(np.maximum(0, 1 + np.trace(dr, axis1=2, axis2=3)))
     if w.min() < .001:
@@ -208,7 +214,7 @@ def action_deltas(pkg, index, bones, inverse):
 def write_actions(output, pkg, rig, actions):
     bones, _, _, parts, _ = rig
     inverse = next(iter(parts.values()))[2]
-    wanted = {name for name, _ in actions.values()}
+    wanted = {name for name, _, _ in actions.values()}
     clips = {}
     for i, entry in pkg.exports.items():
         if entry.kind != 'AnimSequence' or '.AnimSets.' not in pkg.path(entry.outer):
@@ -220,11 +226,11 @@ def write_actions(output, pkg, rig, actions):
             clips[name] = i
     with output.open('wb') as stream:
         stream.write(pack('<4sII', b'ACT1', len(bones), len(actions)))
-        for slot, (name, blend) in sorted(actions.items()):
+        for slot, (name, blend, rate) in sorted(actions.items()):
             index = clips[name]
             rows = action_deltas(pkg, index, bones, inverse)
             seconds = pkg.properties(index)[0]['SequenceLength']
-            stream.write(pack('<IIff', slot, len(rows), seconds, blend))
+            stream.write(pack('<IIff', slot, len(rows), seconds/rate, blend))
             stream.write(rows.tobytes())
 
 
@@ -232,6 +238,7 @@ def build(archive_path, content, target, families=None):
     target.mkdir(parents=True, exist_ok=True)
     tree = models.Package(content / TREE)
     actions = action_names(content)
+    grenade = action_names(content, grenade=True)
     with models.source(archive_path) as archive, TemporaryDirectory(dir=target) as temp:
         for gender in ('Male', 'Female'):
             selected = [k for k in dict.fromkeys(families or sidearms.FAMILIES)
@@ -241,7 +248,7 @@ def build(archive_path, content, target, families=None):
             pkg = secondary.third_person(content, gender)
             names = dict(sequences(pkg))
             settings = animation_tree(tree, gender, names)
-            if len(names) != 98 or max(map(len, names)) > 16:
+            if len(names) != 124 or max(map(len, names)) > 16:
                 raise ValueError('Invalid movement clip inventory')
             for key in selected:
                 rig = sidearms.body_model(archive, content, key, gender, pkg)
@@ -252,7 +259,8 @@ def build(archive_path, content, target, families=None):
                 preview_poses.write(output, rig, (list(bones['f0']), clips), None)
                 write_motion(output.with_suffix('.motion'), rig, settings)
                 write_actions(output.with_suffix('.actions'), pkg, rig, actions)
-                print(key, len(clips), 'movement and stance clips,', len(actions), 'actions', flush=True)
+                write_actions(output.with_suffix(".grenade"), pkg, rig, grenade)
+                print(key, len(clips), 'movement and stance clips,', len(actions)+len(grenade), 'actions', flush=True)
         for file in Path(temp).rglob('*'):
             if file.is_file():
                 destination = target / file.relative_to(temp)

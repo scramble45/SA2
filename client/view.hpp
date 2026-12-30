@@ -840,7 +840,7 @@ struct View {
         glPopMatrix();
     }
     void actor(const Pawn &p, float time, float shotAge = 100, const World *world = nullptr,
-               int grenadeStage = -1, bool inHand = true) {
+               int grenadeStage = -1, bool inHand = true, float grenadeElapsed = 0) {
         if (grenadeStage >= 0)
             shotAge = 100;
         actorLight(p.pos + Vec{0, 0, p.height() * .55f});
@@ -859,7 +859,7 @@ struct View {
         bool strike = p.hp && p.weapon == Gurkha && p.draw <= 0 &&
                       shotAge < (p.heavy ? 1.08f : loadout[Gurkha].interval);
         bool animated =
-            p.hp && !strike && model.movement.sample(p, time, model.base, model.bodyOnlyCount, world);
+            p.hp && !strike && model.movement.sample(p, time, model.base, model.bodyOnlyCount, world, grenadeStage, grenadeElapsed);
         // Legacy poses include the assembled rifle. Skeletal poses carry a
         // separate weapon on the same socket for all three slots.
         bool swap = p.hp && (animated || p.weapon != M4A1);

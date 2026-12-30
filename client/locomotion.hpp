@@ -36,19 +36,20 @@ struct Locomotion : PoseBank {
         int action = -1, shots = 0;
         float actionStart = 0;
         float changed = 0, duration = 0;
-        Matrices previous, from;
+        Matrices previous, from, lastGrenade, grenadeFrom;
+        int grenadeKey = -1;
         Dynamics hair;
     };
     std::map<int, State> players;
     std::vector<Joint> joints;
     std::vector<Offset> aim, interpolated;
-    std::array<Action, 10> actions;
+    std::array<Action, 10> actions, grenadeActions;
     Dynamics initialHair;
     Matrices extra, correction;
     unsigned spine = 0, helper = 0;
     bool checked = false;
-    float reference[3][3][8]{};
-    static constexpr const char *types[] = {"AR", "PT", "KN"};
+    float reference[4][3][8]{};
+    static constexpr const char *types[] = {"AR", "PT", "KN", "GN"};
     static constexpr const char *gaits[] = {"Walk", "Run", "Sit"};
     static constexpr const char *direction[] = {"F", "RF", "R", "RB", "B", "LB", "L", "LF"};
     static constexpr const char *jumps[] = {"M_Jump_", "M_F_jump_", "M_R_jump_", "M_B_jump_",
@@ -68,16 +69,16 @@ struct Locomotion : PoseBank {
                 throw std::runtime_error("Invalid movement offset");
     }
 
-    void loadActions(const std::string &path) {
-        std::ifstream file(path + ".actions", std::ios::binary);
+    void loadActions(const std::string &path, std::array<Action, 10> &bank) {
+        std::ifstream file(path, std::ios::binary);
         if (!file)
             return;
         uint32_t header[3];
         readBytes(file, header, sizeof header);
-        if (header[0] != 0x31544341 || header[1] != joints.size() || header[2] != actions.size())
+        if (header[0] != 0x31544341 || header[1] != joints.size() || header[2] != bank.size())
             throw std::runtime_error("Mismatched action set " + path);
-        for (size_t index = 0; index < actions.size(); ++index) {
-            Action &clip = actions[index];
+        for (size_t index = 0; index < bank.size(); ++index) {
+            Action &clip = bank[index];
             uint32_t slot;
             readBytes(file, &slot, 4);
             readBytes(file, &clip.count, 4);
@@ -98,12 +99,15 @@ struct Locomotion : PoseBank {
         std::ifstream file(path + ".pose", std::ios::binary), data(path + ".motion", std::ios::binary);
         if (!file || !data)
             return;
-        readPoses(file, count, 98);
+        uint32_t header[4];
+        readBytes(data, header, sizeof header);
+        int groups = header[0] == 0x32544f4d ? 4 : 3;
+        readPoses(file, count, 26 * groups + 20);
         auto requireClip = [&](const std::string &name) {
             if (!clips.count(name))
                 throw std::runtime_error("Missing movement clip " + name + " in " + path);
         };
-        for (int type = 0; type < 3; ++type) {
+        for (int type = 0; type < groups; ++type) {
             for (int mode = 0; mode < 3; ++mode)
                 for (int heading = 0; heading < 8; ++heading)
                     requireClip(stride(type, mode, heading));
@@ -113,16 +117,14 @@ struct Locomotion : PoseBank {
         for (auto stem : jumps)
             for (auto stage : {"Start", "Fall", "PreLand", "Land"})
                 requireClip(std::string(stem) + stage);
-        uint32_t header[4];
-        readBytes(data, header, sizeof header);
         spine = header[2];
         helper = header[3];
-        if (header[0] != 0x31544f4d || header[1] != bones - 1 || spine >= bones - 1 ||
+        if ((groups == 3 && header[0] != 0x31544f4d) || header[1] != bones - 1 || spine >= bones - 1 ||
             helper >= bones - 1)
             throw std::runtime_error("Mismatched movement skeleton " + base);
-        readBytes(data, reference, sizeof reference);
-        for (auto &type : reference)
-            for (auto &mode : type)
+        readBytes(data, reference, groups * sizeof reference[0]);
+        for (int i = 0; i < groups; ++i)
+            for (auto &mode : reference[i])
                 for (float speed : mode)
                     if (!(speed > 0 && speed < 2000))
                         throw std::runtime_error("Invalid stride speed");
@@ -133,10 +135,12 @@ struct Locomotion : PoseBank {
             if (j.parent >= (i ? i : 1) || j.upper > 1 || !(j.pivot.len() < 10000))
                 throw std::runtime_error("Invalid movement joint");
         }
-        offsets(data, aim, 6 * joints.size());
+        offsets(data, aim, 2 * groups * joints.size());
         if (data.peek() != EOF)
             throw std::runtime_error("Unexpected movement data");
-        loadActions(path);
+        loadActions(path + ".actions", actions);
+        if (groups == 4)
+            loadActions(path + ".grenade", grenadeActions);
         // The preview uses the same PSK in the same bone order. Reuse any
         // authored hair chains, with no dependency on the preview pack.
         if (std::ifstream("assets/preview/" + base + "soldier.dyn"))
@@ -232,6 +236,11 @@ struct Locomotion : PoseBank {
             state.action = -1;
             return;
         }
+        applyAction(clip, elapsed,
+                    std::min({1.f, elapsed / clip.blend, (clip.seconds + fade - elapsed) / fade}));
+    }
+
+    void applyAction(const Action &clip, float elapsed, float weight) {
         float frame = std::clamp(elapsed / clip.seconds, 0.f, 1.f) * (clip.count - 1);
         auto a = std::min(clip.count - 2, uint32_t(frame));
         float mix = frame - a;
@@ -245,7 +254,6 @@ struct Locomotion : PoseBank {
             out.w = start.w * (1 - mix) + end.w * mix * sign;
             out.offset = start.offset * (1 - mix) + end.offset * mix;
         }
-        float weight = std::min({1.f, elapsed / clip.blend, (clip.seconds + fade - elapsed) / fade});
         adjust(interpolated.data(), weight, true);
     }
 
@@ -320,7 +328,7 @@ struct Locomotion : PoseBank {
         // The common jump has a rifle grip. Retain the active weapon pose
         // above the authored spine branch, following its translated pivot.
         if (!p.ground)
-            PoseBank::sample(clips.at(ready(p.weapon, p.duck)), 0, current);
+            PoseBank::sample(clips.at(ready(state.weapon, p.duck)), 0, current);
         Vec pivot = joints[spine].pivot;
         Vec shift = transform(extra[spine], pivot) - transform(current[spine], pivot);
         for (size_t i = 0; i < bones; ++i) {
@@ -352,7 +360,7 @@ struct Locomotion : PoseBank {
     }
 
     bool sample(const Pawn &p, float time, const std::string &base, size_t count,
-                const World *world = nullptr) {
+                const World *world = nullptr, int stage = -1, float elapsed = 0) {
         if (!p.hp || p.weapon < M4A1 || p.weapon > Gurkha)
             return false;
         if (!checked)
@@ -362,6 +370,8 @@ struct Locomotion : PoseBank {
         if (players.size() >= 2 * maxPlayers && !players.count(p.id))
             players.clear();
         auto &s = players[p.id];
+        bool grenade = stage >= 0 && stage < 5 && !grenadeActions.front().keys.empty();
+        int weapon = grenade ? 3 : int(p.weapon);
         float delta = time - s.lastTime;
         if (delta < 0 || delta > .35f)
             s = {};
@@ -387,11 +397,11 @@ struct Locomotion : PoseBank {
             mode = Crouching;
         if (!fresh) {
             bool turn = mode < Standing && std::abs(std::remainder(angle - s.angle, 2 * pi)) > pi / 4;
-            if (s.mode != mode || s.weapon != p.weapon || turn) {
+            if (s.mode != mode || s.weapon != weapon || turn) {
                 s.from = s.previous;
                 s.changed = time;
                 s.duration = .10f;
-                if (s.weapon != p.weapon || mode == Airborne)
+                if (s.weapon != weapon || mode == Airborne)
                     s.duration = .15f;
                 else if (s.mode < Crouching && mode < Crouching && s.mode != mode)
                     s.duration = .25f;
@@ -403,11 +413,11 @@ struct Locomotion : PoseBank {
         } else if (p.ground && s.mode == Airborne)
             s.landed = time;
         s.mode = mode;
-        s.weapon = p.weapon;
+        s.weapon = weapon;
         s.lastTime = time;
         s.angle = angle;
         if (p.ground || ladder)
-            ground(s, p.weapon, mode, speed, delta);
+            ground(s, weapon, mode, speed, delta);
         if (mode == Airborne || (s.landed >= 0 && time - s.landed < .3f))
             jump(s, p, time, world);
         if (!s.from.empty()) {
@@ -419,8 +429,30 @@ struct Locomotion : PoseBank {
         }
         normalize();
         s.previous = current;
-        equipment(s, p, time);
-        const auto *profile = aim.data() + (2 * p.weapon + (p.pitch < 0)) * joints.size();
+        if (grenade) {
+            s.action = -1;
+            int key = 2 * stage + int(p.duck);
+            if (key != s.grenadeKey) {
+                s.grenadeFrom = std::move(s.lastGrenade);
+                s.grenadeKey = key;
+            }
+            const auto &clip = grenadeActions[key];
+            bool loop = stage == 1 || stage == 3;
+            // Crossfade from the last replicated pose before applying vertical aim.
+            float weight = std::clamp(elapsed / clip.blend, 0.f, 1.f);
+            applyAction(clip, loop ? std::fmod(elapsed, clip.seconds) : elapsed,
+                        s.grenadeFrom.empty() ? weight : 1.f);
+            if (!s.grenadeFrom.empty() && weight < 1) {
+                blend(s.grenadeFrom, 1 - weight);
+                normalize();
+            }
+            s.lastGrenade = current;
+        } else {
+            s.grenadeKey = -1;
+            s.lastGrenade.clear();
+            equipment(s, p, time);
+        }
+        const auto *profile = aim.data() + (2 * weapon + (p.pitch < 0)) * joints.size();
         adjust(profile, std::min(1.f, std::abs(p.pitch) * 2 / pi), false);
         s.hair.update(current, time, p.yaw);
         return true;

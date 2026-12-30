@@ -65,6 +65,18 @@ int main() {
             assert(m.sample(p, t, base, n, &world));
             valid(m);
         };
+        for (bool duck : {false, true}) {
+            p = {};
+            p.duck = duck;
+            for (int stage = 0; stage < 5; ++stage) {
+                for (float age : {0.f, .075f, .2f, .4f}) {
+                    assert(m.sample(p, stage * .5f + age, base, n, &world, stage, age));
+                    valid(m);
+                    if (!stage && !age)
+                        checkFrame(m, duck ? "W_Sit_Ready_GN" : "W_Ready_GN", 0);
+                }
+            }
+        }
         // Nonzero actor yaw separates local strafing from world velocity.
         for (int w = 0; w < 3; ++w) {
             std::string type = std::array{"AR", "PT", "KN"}[w];

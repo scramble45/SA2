@@ -14,7 +14,7 @@ else:
 
 
 ROOT = OUT / 'movement'
-GROUPS = ('AR', 'PT', 'KN')
+GROUPS = ('AR', 'PT', 'KN', 'GN')
 GAITS = ('Walk', 'Run', 'Sit')
 DIRECTIONS = ('F', 'RF', 'R', 'RB', 'B', 'LB', 'L', 'LF')
 JUMPS = ('M_Jump', 'M_F_jump', 'M_R_jump', 'M_B_jump', 'M_L_jump')
@@ -25,14 +25,14 @@ JOINT = np.dtype([('parent', '<u4'), ('upper', '<u4'), ('pivot', '<f4', 3)])
 def read_bank(name):
     with (ROOT / (name + '.pose')).open('rb') as f:
         magic, count, bones, clips = unpack('<4sIII', f.read(16))
-        if magic != b'PSE1' or clips != 98 or not 0 < count < 300000 or bones not in (82, 118):
+        if magic != b'PSE1' or clips != 124 or not 0 < count < 300000 or bones not in (82, 118):
             raise ValueError(f'Invalid movement bank for {name}')
         body = np.fromfile(f, BODY, count)
         motions = {}
         for _ in range(clips):
             raw, samples, duration = unpack('<16sIf', f.read(24))
             key = raw.rstrip(b'\0').decode('ascii')
-            if key in motions or not 2 <= samples <= 30:
+            if key in motions or not 2 <= samples <= 60:
                 raise ValueError(f'Invalid motion {key}')
             rows = np.fromfile(f, '<f4', samples*bones*12).reshape(samples, bones, 3, 4)
             motions[key] = duration, rows
@@ -80,12 +80,12 @@ class Locomotion(unittest.TestCase):
             labels = (ROOT / (name + '.bones')).read_text().splitlines()
             with self.subTest(model=name), (ROOT / (name + '.motion')).open('rb') as f:
                 magic, count, spine, helper = unpack('<4sIII', f.read(16))
-                self.assertEqual(magic, b'MOT1')
+                self.assertEqual(magic, b'MOT2')
                 self.assertEqual(count+1, len(labels))
                 self.assertEqual(labels[spine], 'Spine-Point001' if '/f_' in prefix else 'Point001')
                 self.assertEqual(labels[helper], 'W_Helper')
                 self.assertEqual(labels[-1], 'WeaponPoint')
-                speeds = np.fromfile(f, '<f4', 72).reshape(3, 3, 8)
+                speeds = np.fromfile(f, '<f4', 96).reshape(4, 3, 8)
                 np.testing.assert_allclose(speeds[0, 1], [303.6, 300.55, 248.95, 214.67,
                                                         197.34, 214.67, 248.95, 300.55], atol=.001)
                 np.testing.assert_allclose(speeds[1, :, 0], [192.42, 337.97, 150.], atol=.001)
@@ -95,7 +95,7 @@ class Locomotion(unittest.TestCase):
                 self.assertTrue(np.isfinite(joints['pivot']).all())
                 self.assertEqual(joints['upper'][helper], 1)
                 self.assertEqual(joints['upper'][labels.index('Bip001-L-Foot001')], 0)
-                aim = np.fromfile(f, '<f4', 6*count*7).reshape(3, 2, count, 7)
+                aim = np.fromfile(f, '<f4', 8*count*7).reshape(4, 2, count, 7)
                 self.assertTrue(np.isfinite(aim).all())
                 np.testing.assert_allclose(np.linalg.norm(aim[..., :4], axis=-1), 1, atol=.001)
                 self.assertGreater(np.max(np.abs(aim[:, 0] - aim[:, 1])), .1)
@@ -133,7 +133,7 @@ class Locomotion(unittest.TestCase):
             crouch = stream(name+'-crouch', 31, count)
             # Compare the exact weapon-local coordinates and the body binding
             # to independently baked meshes and animations for all three slots.
-            for i, weapon in enumerate(GROUPS):
+            for i, weapon in enumerate(GROUPS[:3]):
                 with self.subTest(model=name, weapon=weapon):
                     poses = [model, walk[7], crouch[0], crouch[22]]
                     if i:
