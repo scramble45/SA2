@@ -58,7 +58,8 @@ def arguments(argv=None):
     ap.add_argument("--name")
     ap.add_argument("--map", default="warehouse")
     ap.add_argument("--character", help="family, e.g. m_red01 or f_blue02")
-    ap.add_argument("--max-graphics", action="store_true", help="one launch at High quality, native resolution and 120 FPS")
+    ap.add_argument("--max-graphics", action="store_true", help="one launch at High quality, native resolution and uncapped FPS")
+    ap.add_argument("--uncapped", action="store_true", help="remove the frame limit for this launch")
     ap.add_argument("--width", type=int)
     ap.add_argument("--height", type=int)
     ap.add_argument("--sensitivity", type=float)
@@ -224,7 +225,7 @@ async def launch(a):
             value = getattr(a, flag)
             if value is not None:
                 cmd.extend(["--" + flag, str(value)])
-        for flag in ("demo", "quick", "max_graphics"):
+        for flag in ("demo", "quick", "max_graphics", "uncapped"):
             if getattr(a, flag):
                 cmd.append("--"+flag.replace("_", "-"))
         child = await asyncio.create_subprocess_exec(*cmd, cwd=BUILD, env=env)

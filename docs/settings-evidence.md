@@ -26,7 +26,7 @@ The table gives the original index order, starting at zero. The four-level label
 | ScreenMode | Borderless (테두리 없음), windowed (창 모드), fullscreen (전체화면) | Fullwindow and FullScreen flags are respectively 1/0, 0/0, 0/1. The fullscreen tooltip warns of possible tearing. |
 | Brightness | 0–100, interval 1, live dragging | Sends `GAMMA <brightness> 1 3` immediately. |
 | Quality | High, medium, low, lowest | Loads base and four specialized bucket families and updates the seven controls below. |
-| MaxFPS | 120, 84, 62 | The menu labels establish the choices. The script reads the configured MaxFPSPreset array into MaxSmoothedFrameRate. A forced maximum takes precedence. |
+| MaxFPS | 120, 84, 62 | The menu labels establish the choices. The script reads the configured MaxFPSPreset array into MaxSmoothedFrameRate. The new fourth choice, `Uncapped`, skips the frame limiter. Existing indices are preserved. Use `--uncapped` for a single launch. Simulation remains at 60 Hz. |
 | UsageShadow | On, off | Changes DynamicShadows and LightEnvironmentShadows together. |
 | UsageAO | On, off | Changes AmbientOcclusion. |
 | UsageLight | High, medium, low, lowest | BucketLightEffect 5, 3, 2, 1 |
@@ -82,7 +82,7 @@ All 20 male bodies and 23 female bodies refer to the physical material at male e
 
 ## How the replacement client uses the settings
 
-Open Options with O in the lobby or press Esc then O during a match. Apply saves to `build/sa2-settings.ini`, with an optional `SA2_SETTINGS` path override. A new display mode is provisional until confirmed. Escape or a 15-second timeout reverts it. The window starts at 1280×720, Medium, 62 FPS with no saved configuration. These defaults were chosen locally. `--max-graphics` selects High, native borderless and 120 FPS for that launch. It does not write preferences at startup.
+Open Options with O in the lobby or press Esc then O during a match. Apply saves to `build/sa2-settings.ini`, with an optional `SA2_SETTINGS` path override. A new display mode is provisional until confirmed. Escape or a 15-second timeout reverts it. The window starts at 1280×720, Medium, 62 FPS with no saved configuration. These defaults were chosen locally. `--max-graphics` selects High, native borderless and uncapped rendering for that launch. It does not write preferences at startup.
 
 The display menu exposes the 12 fields in the table above. SDL display sizes extend the eight original choices. Fullscreen requires an available hardware mode. The borderless path scales the chosen render size to the desktop. Brightness previews a gamma curve from 1 to 3. The rendering paths approximate the unavailable engine buckets as follows.
 

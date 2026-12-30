@@ -25,6 +25,16 @@ int main() {
         assert(std::equal(actual, actual + 7, table[i]));
     }
     Options saved;
+    for (int i : {0, 1, 2, Options::uncapped}) {
+        saved.fps = i;
+        assert(saved.write());
+        Options check;
+        check.read();
+        constexpr int caps[] = {120, 84, 62, 0};
+        assert(check.fps == i && check.cap() == caps[i]);
+    }
+    prefs.fps = Options::uncapped;
+    pace(SDL_GetPerformanceCounter());
     saved.style(0);
     saved.profile = 1;
     saved.input().bind(Refill, SDL_SCANCODE_W);

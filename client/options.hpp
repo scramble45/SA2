@@ -154,7 +154,9 @@ struct Options {
         hitMarker = 1, labels = 1, profile = 0;
     Controls profiles[2];
     Controls &input() { return profiles[profile]; }
-    int cap() const { return fps == 0 ? 120 : fps == 1 ? 84 : 62; }
+    // Append to the persisted retail indices so saved caps keep their meaning.
+    static constexpr int uncapped = 3;
+    int cap() const { return fps == uncapped ? 0 : fps == 0 ? 120 : fps == 1 ? 84 : 62; }
     // SA2OptionDataGraphic.UpdateQuality. The retail flags for shadow and AO are inverted.
     void preset(int value) {
         quality = value;
@@ -179,7 +181,7 @@ struct Options {
         SETTING(mode, 0, 2);
         SETTING(brightness, 0, 100);
         SETTING(quality, 0, 3);
-        SETTING(fps, 0, 2);
+        SETTING(fps, 0, uncapped);
         SETTING(shadow, 0, 1);
         SETTING(ao, 0, 1);
         SETTING(lighting, 0, 3);
@@ -302,7 +304,10 @@ inline bool displayMode(SDL_Window *win, const Options &o) {
     return true;
 }
 inline void pace(Uint64 start) {
-    auto freq = SDL_GetPerformanceFrequency(), target = start + freq / prefs.cap();
+    int cap = prefs.cap();
+    if (!cap)
+        return;
+    auto freq = SDL_GetPerformanceFrequency(), target = start + freq / cap;
     auto now = SDL_GetPerformanceCounter();
     if (now < target)
         SDL_Delay(Uint32((target - now) * 1000 / freq));

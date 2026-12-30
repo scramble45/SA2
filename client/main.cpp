@@ -672,6 +672,10 @@ int main(int argc, char **argv) try {
         std::string opt = argv[i];
         if (opt == "--check-server")
             continue;
+        if (opt == "--uncapped") {
+            prefs.fps = Options::uncapped;
+            continue;
+        }
         if (opt == "--max-graphics") {
             maximum = true;
             continue;
@@ -748,7 +752,7 @@ int main(int argc, char **argv) try {
     }
     if (maximum) {
         prefs.preset(0);
-        prefs.fps = 0;
+        prefs.fps = Options::uncapped;
         SDL_DisplayMode desktop{};
         if (!manual && !SDL_GetDesktopDisplayMode(0, &desktop)) {
             width = prefs.width = desktop.w;
@@ -770,7 +774,8 @@ int main(int argc, char **argv) try {
         displayMode(win, prefs);
     }
     std::cout << "Graphics " << prefs.width << "x" << prefs.height << " mode " << prefs.mode
-              << " quality " << prefs.quality << " fps " << prefs.cap() << std::endl;
+              << " quality " << prefs.quality << " fps "
+              << (prefs.cap() ? std::to_string(prefs.cap()) : "Uncapped") << std::endl;
     SDL_GL_SetSwapInterval(0);
     glClearColor(.05, .06, .07, 1);
     glClear(GL_COLOR_BUFFER_BIT);

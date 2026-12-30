@@ -965,7 +965,7 @@ struct Lobby {
             auto levels = {"HIGH", "MEDIUM", "LOW", "LOWEST"};
             if (cycle("QUALITY", d.quality, levels))
                 d.preset(d.quality);
-            cycle("MAX FPS", d.fps, {"120", "84", "62"});
+            cycle("MAX FPS", d.fps, {"120", "84", "62", "Uncapped"});
             cycle("DYNAMIC SHADOWS", d.shadow, {"ON", "OFF"});
             cycle("AMBIENT OCCLUSION", d.ao, {"ON", "OFF"});
             cycle("LIGHTING", d.lighting, levels);
