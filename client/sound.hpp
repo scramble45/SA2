@@ -258,6 +258,20 @@ struct Sound {
             c = char(std::tolower(static_cast<unsigned char>(c)));
         return type;
     }
+    void rung(const std::string &map, float gain, float pan) {
+        if (prefs.boost)
+            gain *= 1 + prefs.amplification * .14f;
+        auto layer = [&](const std::string &prefix) {
+            auto name = voiceVariant(prefix);
+            if (!name.empty())
+                play(name, .42f * gain, pan);
+        };
+        if (map == "NigerDelta") {
+            for (auto prefix : {"ladderDeltaA", "ladderDeltaB", "ladderDeltaC"})
+                layer(prefix);
+        } else
+            layer(map == "MGarden" ? "ladderWood" : "ladderMetal");
+    }
     void foot(Vec point, int step, float gain = 1, float pan = 0) {
         if (prefs.boost)
             gain *= 1 + prefs.amplification * .14f;

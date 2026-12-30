@@ -12,6 +12,29 @@ import map_collision as mc
 
 
 class CollisionTests(unittest.TestCase):
+    @unittest.skipUnless(level.DEFAULT_MAP.is_dir(), 'Requires extracted SA2 maps')
+    def test_ladder_defaults_and_cues(self):
+        import scripts
+        game = level.Package(scripts.DEFAULT_PACKAGE)
+        self.assertEqual(game.properties(4716)[0]['LadderSpeed'], 300)
+        engine = level.Package(scripts.DEFAULT_PACKAGE.with_name('Engine.u'))
+        defaults = engine.properties(15179)[0]
+        count = 0
+        for path in level.DEFAULT_MAP.parent.glob('*/*_LD.umap'):
+            pkg = level.Package(path)
+            for i, obj in pkg.exports.items():
+                if obj.kind != 'LadderVolume':
+                    continue
+                count += 1
+                props = {**defaults, **pkg.properties(i)[0]}
+                self.assertFalse(props.get('bAllowLadderStrafing', False))
+                self.assertEqual(props['ClimbDir'], (0, 0, 1))
+                cue = {'MGarden': 'Ladderstep_wood_Common', 'NigerDelta': 'metal_male'}.get(
+                    path.parent.name, 'Ladderstep_metal_Common')
+                for field in ('ClimbUpSound', 'ClimbDownSound'):
+                    self.assertEqual(pkg.imports[props[field]].name, f'SA2_Char_Footstep_{cue}_01_Cue')
+        self.assertEqual(count, 9)
+
     def test_ground_intervals_preserve_gaps(self):
         cells = {(x, y): z for x, z in ((-1, 0), (0, 0), (2, 0), (3, 12)) for y in (-1, 0)}
         cells[-1, 2] = 0

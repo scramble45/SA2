@@ -219,12 +219,12 @@ int main() {
         p = {};
         p.pos = {400, 400, 85};
         p.ground = false;
-        p.vel.z = 210;
+        p.vel.z = ladderSpeed;
         apply(26);
-        checkFrame(m, "M_AR_Walk_F", 0);
-        p.vel.z = -210;
+        checkFrame(m, "M_AR_Run_F", 0);
+        p.vel.z = -ladderSpeed;
         apply(27);
-        checkFrame(m, "M_AR_Walk_B", 0);
+        checkFrame(m, "M_AR_Run_B", 0);
         p.vel.z = 0;
         apply(28);
         checkFrame(m, "W_Ready_AR", 0);

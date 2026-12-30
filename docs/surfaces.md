@@ -1,5 +1,7 @@
 # Footstep surfaces
 
+SA2Pawn lines 2349–2356 select ladder cues separately from ground contacts. Both directions use the same cue on each of the nine ladders. MGarden uses export 5 (wood), NigerDelta uses export 6 (three simultaneous random layers), and the other five ladders use export 4 (metal) in SA2_Char_Footstep. The mixer draws without replacement from each layer. Positional playback uses the cue radii 100 and 1216. The first movement and subsequent 104-unit intervals approximate foot contacts until animation notifications are available.
+
 Run these commands after building [map art](map-art.md), collision and navigation. The exporter requires the extracted PC client, Python 3, NumPy, Pillow and FFmpeg. For a smaller run, append one or more directory names such as `WareHouse MGarden` to either command.
 
 ```sh

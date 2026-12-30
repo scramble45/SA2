@@ -10,6 +10,23 @@ int main() {
         Sound sound;
         assert(sound.device);
         SDL_PauseAudioDevice(sound.device, 1);
+        for (auto [level, prefix] : std::map<std::string, std::string>{
+                 {"CastleTown", "ladderMetal"}, {"MGarden", "ladderWood"}, {"NigerDelta", "ladderDelta"}}) {
+            bool mixed = level == "NigerDelta";
+            std::set<const Sound::Sample *> played;
+            for (int i = 0; i < (mixed ? 8 : 2); ++i) {
+                auto start = sound.next;
+                sound.rung(level, 1, .2f);
+                assert(sound.next - start == (mixed ? 3 : 1));
+                for (; start < sound.next; ++start)
+                    played.insert(sound.voices[1 + start % (sound.voices.size() - 1)].sample);
+            }
+            assert(played.size() == (mixed ? 24 : 2));
+            for (auto &[name, clip] : sound.clips)
+                if (name.find(prefix) == 0)
+                    assert(played.count(&clip));
+        }
+        sound.clear();
         for (auto [prefix, count] : std::map<std::string, int>{
                  {"pain", 5}, {"femalePain", 9}, {"jump", 3}, {"femaleJump", 4},
                  {"call-M-Dead-", 12}, {"call-F-Dead-", 8}, {"call-M-Z_1-", 5}}) {

@@ -11,6 +11,7 @@ on:
       - 'client/ragdoll.hpp'
       - 'tests/hit-nodes.cpp'
       - 'tests/movement.cpp'
+      - 'tests/ladders.cpp'
       - 'fly.example.toml'
       - 'Dockerfile'
       - '.dockerignore'

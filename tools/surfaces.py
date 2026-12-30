@@ -24,6 +24,11 @@ MATERIALS = CLASSES + ('Water', 'StagnantWater')
 CHANNELS = {name: i+1 for i, name in enumerate(MATERIALS)}
 
 
+# SoundCue exports 4 and 5 route to one random node each. Cue 6 mixes three.
+LADDER_NODES = {'ladderMetal': 44, 'ladderWood': 45, 'ladderDeltaA': 46,
+                'ladderDeltaB': 47, 'ladderDeltaC': 48}
+
+
 def sounds(content, output):
     bank = Package(content/'SA-RE/SA2_Snd/Snd_Original/Character/SA2_Char_Footstep.upk')
     rows = []
@@ -33,6 +38,17 @@ def sounds(content, output):
             name = f"SA2_Char_Footstep_Foot_{surface}_{'LR'[i%2]}_0{i//2+1}_Wav"
             sfx.save(output/(key+'.wav'), sfx.sound(bank, name))
             rows.append(f'{key} {bank.stem} {name}\n')
+    for prefix, node in LADDER_NODES.items():
+        children = bank.properties(node)[0]['ChildNodes']
+        count = 8 if prefix.startswith('ladderDelta') else 2
+        size, *waves = struct.unpack(f'<I{count}i', children)
+        if size != count:
+            raise ValueError('Invalid ladder cue')
+        for i, index in enumerate(waves, 1):
+            name = bank.exports[index].name
+            key = f'{prefix}{i}'
+            sfx.save(output/(key+'.wav'), sfx.sound(bank, name))
+            rows.append(f'{key} {bank.stem} {name}\n')
     (output/'surfaces.txt').write_text(''.join(rows))
     print('Footstep clips', len(rows), flush=True)
 
@@ -40,6 +56,8 @@ def sounds(content, output):
 def check_sounds(output):
     rows = [line.split() for line in (output/'surfaces.txt').read_text().splitlines()]
     expected = {f'step{surface}{i}' for surface in CLASSES for i in range(4)}
+    for prefix in LADDER_NODES:
+        expected.update(prefix + str(i) for i in range(1, 9 if prefix.startswith('ladderDelta') else 3))
     if len(rows) != len(expected) or {key for key, _, _ in rows} != expected:
         raise ValueError('Incomplete footstep bank')
     for key in expected:

@@ -58,6 +58,8 @@ Open **Inventory → Weapons**, select **AK47**, **M4A1**, **M16**, **MP5** or *
 
 With the updated game data, choose **Secondary** and equip **Magnum** or **USP45** independently of the primary. Press **2** in a match to draw it. You can also launch with `--primary TRG21 --secondary Magnum`. The default sidearm is USP45. Magnum requires a server that advertises MG1.
 
+For ladder sounds in v0.1.51, update `build/assets/audio/surfaces.txt` and all 28 `ladder*.wav` files together. Older banks still work without the new sounds.
+
 With v0.1.46, copy `teammate-up.rgba`, `teammate-down.rgba` and `teammate-dead.rgba` into `build/assets` from the updated game data. Older packs still show living teammates as dots.
 
 With v0.1.45 and updated game data, you see your first-person hand signals and radio waves on the minimap for teammates. Keep the `signals` folder and `radio-0.rgba` through `radio-2.rgba` inside `build/assets`. With v0.1.44 and updated movement files, other players can see your hand signals when you use Z, X or C followed by a number from 1 to 6. Radio voice and text remain team-only.

@@ -84,7 +84,14 @@ static void jumping(World &w) {
     p.pos.z = 500;
     p.vel.z = -3990;
     w.move(p, {});
-    assert(p.vel.z == -4000);
+    assert(near(p.vel.z, -4000));
+    Pawn diagonal;
+    diagonal.pos.z = 500;
+    diagonal.ground = false;
+    diagonal.vel = {330, 0, -3990};
+    w.move(diagonal, {});
+    assert(near(diagonal.vel.len(), 4000));
+    assert(near(diagonal.vel.x / diagonal.vel.z, -330.f / 4015));
     for (int i = 0; i < 12 && !p.ground; ++i)
         w.move(p, {});
     assert(p.ground && p.pos.z == 3);

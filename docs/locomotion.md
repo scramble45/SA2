@@ -74,7 +74,7 @@ All fourteen tracks are additive. The builder checks every local key against the
 
 `Engine.u` Actor lines 91–102 assign index 9 to `PHYS_Ladder`. The third-person physics nodes 478 and 481 map index 9 to child 1, which leads to the ordinary idle and movement branches at 232 and 236. These use 3D velocity. Ground movement takes the parallel 2D branches at 234 and 238. Searching 4,734 animation sequence names in 54 supplied Animation packages yielded no specific player ladder clips. The two named mid-cover climbs are NPC animations.
 
-The client infers contact from a nearly stationary horizontal position on the ladder axis, airborne status and vertical speed within the simulation's climbing range. It drives the ordinary movement branch with vertical speed. Forward ascent, backward descent and the two-unit axis tolerance are estimates. A stopped player uses the equipped weapon's ready posture.
+The client infers contact from a nearly stationary horizontal position on the ladder axis, airborne status and vertical speed within the simulation's climbing range. It drives the ordinary movement branch with vertical speed. At 300 units per second the upright climb uses the run branch. Forward ascent, backward descent and the two-unit axis tolerance are estimates. A stopped player uses the equipped weapon's ready posture.
 
 ## File format and checks
 

@@ -314,7 +314,7 @@ struct Locomotion : PoseBank {
     }
 
     static bool onLadder(const Pawn &p, const World *world, float horizontal) {
-        if (!world || p.ground || horizontal > .1f || std::abs(p.vel.z) > 211)
+        if (!world || p.ground || horizontal > .1f || std::abs(p.vel.z) > ladderSpeed + 1)
             return false;
         // Replication has no ladder flag. World::climb constrains the pawn
         // to the vertical line above the foot until it reaches the top.

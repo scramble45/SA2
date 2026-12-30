@@ -14,7 +14,7 @@ struct Game {
     Post post;
     Hud &hud;
     Sound &sound;
-    std::map<int, float> footsteps, firedAt;
+    std::map<int, float> footsteps, rungs, firedAt;
     std::map<int, int> feet;
     bool serverAwards = false;
     KillAwards fallback;
@@ -675,14 +675,30 @@ struct Game {
                     sound.play(sound.variant("fall"), .65f * gain, pan, .38f);
                 }
                 if (p.hp && old.hp) {
-                    if (old.ground && !p.ground && p.vel.z > 150)
+                    bool climbing = world.onLadder(p), wasClimbing = world.onLadder(old);
+                    if (climbing) {
+                        auto &progress = rungs[p.id];
+                        if (!wasClimbing)
+                            progress = 0;
+                        float travel = std::abs(p.pos.z - old.pos.z);
+                        if (travel > 0 && travel < 85) {
+                            progress += travel;
+                            if (!wasClimbing || progress >= 104) {
+                                auto space = p.id == id ? Sound::Space{1.f, 0.f}
+                                                        : Sound::spatial(self, p.eye(), 100, 1216);
+                                sound.rung(hud.level.code, space.gain, space.pan);
+                                progress = wasClimbing ? std::fmod(progress, 104.f) : 0;
+                            }
+                        }
+                    }
+                    if (!climbing && old.ground && !p.ground && p.vel.z > 150)
                         sound.play(sound.voiceVariant(p.character >= 6 ? "femaleJump" : "jump"), .42f * gain,
                                    pan);
-                    if (!old.ground && p.ground && old.vel.z < -140)
+                    if (!wasClimbing && !old.ground && p.ground && old.vel.z < -140)
                         sound.foot(p.pos, feet[p.id]++, gain, pan);
                     auto delta = p.pos - old.pos;
                     float dist = std::hypot(delta.x, delta.y);
-                    if (p.ground && !p.duck && dist < 85) {
+                    if (!wasClimbing && p.ground && !p.duck && dist < 85) {
                         auto &progress = footsteps[p.id];
                         progress += dist;
                         if (progress >= 104) {

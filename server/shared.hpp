@@ -110,6 +110,7 @@ struct Input {
 };
 // SA2Game.u Default__SA2Pawn. Coordinates are UE units at the pawn's feet.
 constexpr float pawnRadius = 24, standingHeight = 128, crouchHeight = 108, stepHeight = 28;
+constexpr float ladderSpeed = 300;
 constexpr float groundSpeed = 330, crouchedPct = .43f, accelRate = 3000, jumpZ = 566, superJumpZ = 10;
 // Game config values unavailable in the supplied build. Keep the existing estimates.
 constexpr float gravityZ = -1500, walkSpeed = 180;
@@ -227,7 +228,7 @@ struct World {
     struct Ladder {
         Vec foot, top;
         bool attached(const Pawn &p) const {
-            if (p.ground || p.pos.z < foot.z - 3 || p.pos.z > top.z + 12 || std::abs(p.vel.z) > 211 ||
+            if (p.ground || p.pos.z < foot.z - 3 || p.pos.z > top.z + 12 || std::abs(p.vel.z) > ladderSpeed + 1 ||
                 std::hypot(p.vel.x, p.vel.y) >= .1f)
                 return false;
             Vec axis = top - foot;
@@ -320,9 +321,11 @@ struct World {
                 return true;
         return false;
     }
+    bool onLadder(const Pawn &p) const {
+        return std::any_of(ladders.begin(), ladders.end(), [&](const Ladder &l) { return l.attached(p); });
+    }
     bool canJump(const Pawn &p) const {
-        return p.hp && (p.ground || std::any_of(ladders.begin(), ladders.end(),
-                                                [&](const Ladder &l) { return l.attached(p); }));
+        return p.hp && (p.ground || onLadder(p));
     }
     bool climb(Pawn &p, Vec wish, bool jump, bool duck) const {
         for (const auto &ladder : ladders) {
@@ -344,22 +347,25 @@ struct World {
                 continue;
             if (attached && !jump)
                 p.duck = duck || (p.duck && !clear(p.pos, standingHeight));
-            if (jump || (attached && wish.len() > .1f && std::abs(drive) < .4f)) {
+            if (jump) {
                 if (attached)
-                    p.vel = wish * 160 - inward * 200 + Vec{0, 0, jump ? 300.f : 0.f};
+                    p.vel = inward * -ladderSpeed; // SA2Pawn.DoJump, line 3489
                 return false;
             }
+            // UE3 physLadder uses the sign of input, not its projected magnitude.
+            // All nine supplied volumes disable ladder strafing.
+            float climbSpeed = wish.dot(wish) == 0 ? 0 : drive > .00001f ? ladderSpeed : -ladderSpeed;
             Vec target = ladder.foot;
-            target.z = std::clamp(p.pos.z + drive * 210.f * dt, ladder.foot.z, ladder.top.z);
+            target.z = std::clamp(p.pos.z + climbSpeed * dt, ladder.foot.z, ladder.top.z);
             // Clear the lip before stepping in. On descent first move out of it.
-            bool top = drive > 0 && target.z >= ladder.top.z;
+            bool top = climbSpeed > 0 && target.z >= ladder.top.z;
             if (top)
                 target = ladder.top;
             if (!clear(target, p.height()))
                 continue;
             p.ground = top || target.z <= ladder.foot.z;
             p.pos = target;
-            p.vel = {0, 0, p.ground ? 0 : drive * 210};
+            p.vel = {0, 0, p.ground ? 0 : climbSpeed};
             return true;
         }
         return false;
@@ -441,8 +447,8 @@ struct World {
         // TerminalVelocity comes from Engine.PhysicsVolume. MaxFallSpeed on
         // Pawn is a landing threshold, not a cap on the velocity of a fall.
         const float terminal = inWater(p) ? 1500.f : 4000.f;
-        float initial = std::max(-terminal, p.vel.z);
-        p.vel.z = std::max(-terminal, initial + gravityZ * dt);
+        float initial = p.vel.z;
+        p.vel.z += gravityZ * dt;
         float next = p.pos.z + (initial + p.vel.z) * (.5f * dt);
         float floor = -1e9f, ceiling = 1e9f;
         for (const auto &b : boxes)
@@ -462,6 +468,9 @@ struct World {
             next = ceiling;
         }
         p.pos.z = next;
+        // APawn::physFalling caps the resulting 3D speed after displacement.
+        if (!p.ground && p.vel.dot(p.vel) > terminal * terminal)
+            p.vel = p.vel.unit() * terminal;
     }
     // UE3 APawn::CalcVelocity, dry ground without root motion. At 60 Hz
     // braking always fits in one of UE3's 30 ms integration steps.
