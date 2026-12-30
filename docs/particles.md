@@ -1,6 +1,6 @@
 # Fire, ash and smoke on the original maps
 
-After [extracting the original client](archives.md), run these commands from the repository root.
+With a [local game directory](archives.md) available, run these commands from the repository root.
 
 ```sh
 python3 tools/particles.py

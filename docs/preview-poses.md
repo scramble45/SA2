@@ -7,7 +7,7 @@ python3 tools/preview_poses.py
 python3 tests/test_preview_poses.py
 ```
 
-The exporter reads the supplied SA2 packages and PSK archive. It writes about 155 MiB under `build/assets/preview` for all 18 bodies, nine clips per body and the cinematic AK47. Options include `--archive` for either ZIP, `--content` for the SA-RE directory, `--out` for the preview folder and repeatable `--family` for individual characters. Each build replaces only the requested pose and bone files and the shared cinematic rifle. The tests expect all 18 families.
+The exporter reads the supplied SA2 packages and PSK archive. It writes about 155 MiB under `build/assets/preview` for all 18 bodies, nine clips per body and the cinematic AK47. Options include `--archive` for a local mesh archive, `--content` for the SA-RE directory, `--out` for the preview folder and repeatable `--family` for individual characters. Each build replaces only the requested pose and bone files and the shared cinematic rifle. The tests expect all 18 families.
 
 ## What the game requests
 
@@ -69,9 +69,4 @@ Each clip header is immediately followed by its data. Find clips by name. Body r
 
 The tests exercise the binary format, body vertex counts, weight sums, clip timings, matrix handedness, loop endpoints, standing and kneeling heights, rifle geometry and consistency between the complete intro and its recentered excerpt. Local software renders checked sample male and female bodies and grip placement. Source inspection and these renders do not establish full camera, lighting or facial parity with the running original client.
 
-| Package | SHA-256 |
-| --- | --- |
-| Anim_Facial_TP_Male.upk | `cd9c63039778bbaa715e058368f8d5a8afaff4a45142f8063f11ac97293ed0ff` |
-| Anim_Facial_TP_Female.upk | `4ecf73eaef7c118c2a1d70b9155d923a8c0cbba2993439f77cd9d6fa977f2647` |
-| Final_Lobby_P.umap | `eb7fbc1d2e38b1d1becb54893687cf630454d18d503721a08b9b42103973f57d` |
-| Lobby_AnimWeapon_00.upk | `532d2d57d78ab25b24b8d86e1c0136ce7f8ea0b8ce9d86f6fcec28e22882c373` |
+The checked packages are `Anim_Facial_TP_Male.upk`, `Anim_Facial_TP_Female.upk`, `Final_Lobby_P.umap` and `Lobby_AnimWeapon_00.upk`.

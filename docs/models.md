@@ -1,19 +1,19 @@
 # Local character, weapon and motion data
 
-The compatibility client uses two supplied sources. `Sudden Attack 2.zip` holds exported PSK meshes, material descriptions and TGA textures in the nested `SuddenAttack2Assets.zip`. The original game directory extracted from `SuddenAttack2.7z` holds the UE3 animation tracks. The model build uses both. It never starts the original launcher.
+The compatibility client uses two local sources. A mesh archive holds exported PSK meshes, material descriptions and textures. A local game directory holds the UE3 animation tracks. The model build uses both. It never starts the original launcher.
 
 ## Build and verify
 
-Use Python 3.10 or newer with NumPy and Pillow. Run from the project root after extracting the [game archive](archives.md) to `work/SuddenAttack2`.
+Use Python 3.10 or newer with NumPy and Pillow. Run from the project root with a [local game directory](archives.md) available.
 
 ```sh
 python3 tools/models.py
 python3 tests/test_models.py
 ```
 
-The builder checks for `work/second/SuddenAttack2Assets.zip` first and falls back to the outer ZIP. That fallback uses about 1.1 GB of transient disk space. The generated model and animation files occupy about 444 MB under `build/assets/`. Use `--archive` for an alternative ZIP, `--content` to point at another extracted `SA-RE` directory, `--animation` for an M4A1 first-person package override and `--out` for the output directory. On Windows, use a Python interpreter with the same dependencies.
+The builder reads the local mesh archive. Reading it through an outer archive uses about 1.1 GB of transient disk space. The generated model and animation files occupy about 444 MB under `build/assets/`. Use `--archive` for a mesh archive, `--content` to point at an `SA-RE` directory, `--animation` for an M4A1 first-person package override and `--out` for the output directory. On Windows, use a Python interpreter with the same dependencies.
 
-A local check rebuilt all 15 outputs using each ZIP source and compared them byte for byte. The generated-model tests check batch widths, normals, walk topology, weapon attachment and first-person sample alignment. A separate software render verified both teams’ soldiers and sampled walking, crouching, falling, idle, recoil and magazine motion. These checks do not establish network or original game compatibility.
+A local check rebuilt all 15 outputs from each mesh source and compared them byte for byte. The generated-model tests check batch widths, normals, walk topology, weapon attachment and first-person sample alignment. A separate software render verified both teams’ soldiers and sampled walking, crouching, falling, idle, recoil and magazine motion. These checks do not establish network or original game compatibility.
 
 ## Geometry
 
@@ -78,17 +78,9 @@ Both `motion.txt` and `magazine.txt` have 506 space-separated rows in `action se
 | `arms.frames` | `arms.bin` | 506 | 22,212 | 266,544 | 134,871,264 |
 | `red-arms.frames` | `red-arms.bin` | 506 | 20,694 | 248,328 | 125,653,968 |
 
-## Source identity
+## Source packages
 
-The [outer archive evidence](archives.md) identifies the supplied containers. These nested SHA-256 values were measured locally.
-
-| Input | SHA-256 |
-| --- | --- |
-| `SuddenAttack2Assets.zip` | `ec0ead555b493cd1581d3d0d5687793dfbed01304c9cea102535ca791b5cfbae` |
-| `Anim_PC_FP_M4A1.upk` | `975e685d7df72d75213df253427f8c6cf2a0bf008634b68648bb947fc24e96e6` |
-| `Anim_PC_Third_Male.upk` | `82341eaab6baf3fef13cd6da0b0c5c6e780db7d094fc6aa9154c0223a7020a62` |
-| `PC_TP_Male_Blue01.upk` | `be6341e026aa0c09eea82f05e88dbe47b34d4d0308874761555e8d45f9978c88` |
-| `PC_TP_Male_Red01.upk` | `c7b86d50032cfc6e2d433daf8ef6174ded79e4ea98e930f9e3c719bc0791c3c6` |
+The mesh archive supplies the PSK set. Animation and body packages used for the checked build include `Anim_PC_FP_M4A1.upk`, `Anim_PC_Third_Male.upk`, `PC_TP_Male_Blue01.upk` and `PC_TP_Male_Red01.upk`.
 
 ## Character selection
 

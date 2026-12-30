@@ -4,7 +4,7 @@ The in-match sampler uses the supplied SA2 third-person animation sets. Each of 
 
 ## Build and verify
 
-Run from the repository root after [extracting the client](archives.md). The builder needs NumPy, Pillow, the supplied PSKs and the extracted game content. The comparisons also need the existing soldier, rifle, USP45 and Gurkha assets.
+Run from the repository root with a [local game directory](archives.md) available. The builder needs NumPy, Pillow, the supplied PSKs and the extracted game content. The comparisons also need the existing soldier, rifle, USP45 and Gurkha assets.
 
 ```sh
 python3 tools/locomotion.py
@@ -18,7 +18,7 @@ The converter accepts the same `--archive`, `--content`, `--out` and repeatable 
 
 ## Original data
 
-The exporter follows `AT_TP_Male` and `AT_TP_Female` in `Animation/AnimTree/AnimTree_Original/AnimTree_Third_Person.upk` (SHA-256 `e2075c0bfc41955e02efe66481a9bd98f1ae3c2cec314cf756429d379222b414`). It checks the names referenced by these trees against the active `AnimSets` groups in `Anim_PC_Third_Male.upk` and `Anim_PC_Third_Female.upk`. The packages contain other copies of some sequence names. Each family uses 176 tracks, with 3,450 total keys on the male rig and 3,473 on the female rig.
+The exporter follows `AT_TP_Male` and `AT_TP_Female` in `Animation/AnimTree/AnimTree_Original/AnimTree_Third_Person.upk`. It checks the names referenced by these trees against the active `AnimSets` groups in `Anim_PC_Third_Male.upk` and `Anim_PC_Third_Female.upk`. The packages contain other copies of some sequence names. Each family uses 176 tracks, with 3,450 total keys on the male rig and 3,473 on the female rig.
 
 | Sequence family | Count | Female tree exports | Male tree exports |
 | --- | ---: | --- | --- |

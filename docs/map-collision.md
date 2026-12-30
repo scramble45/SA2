@@ -4,7 +4,7 @@ The supplied UE3 maps contain 186 team starts outside [WareHouse](level.md). All
 
 ## Rebuild and check
 
-Run these commands from the project root with the [extracted client](archives.md), Python 3, NumPy, Pillow and a C++17 compiler.
+Run these commands from the project root with a [local game directory](archives.md), Python 3, NumPy, Pillow and a C++17 compiler.
 
 ```sh
 python3 tools/map_collision.py

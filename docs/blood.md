@@ -1,6 +1,6 @@
 # Hit effects from the supplied client
 
-Run from the project root after [extracting the supplied client](archives.md). Python, Pillow and NumPy are required.
+Run from the project root with a [local game directory](archives.md) available. Python, Pillow and NumPy are required.
 
 ```sh
 python3 tools/blood.py

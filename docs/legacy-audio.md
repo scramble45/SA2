@@ -4,14 +4,14 @@ The supplied SA2 client contains alternate SA1 recordings for all four [sound st
 
 ## Build and verify
 
-After [extracting the client](archives.md), run these commands with Python, NumPy and FFmpeg available.
+With a [local game directory](archives.md) available, run these commands with Python, NumPy and FFmpeg available.
 
 ```sh
 python3 tools/legacy_audio.py
 python3 tests/test_legacy_audio.py -v
 ```
 
-The default input is `work/SuddenAttack2/SA2Game/Content`. Use `--content` to select a different extracted Content directory. The default output is `build/assets`. Use `--output` to select a different asset root.
+The default input is the local `SA2Game/Content` directory. Use `--content` to select a different Content directory. The default output is `build/assets`. Use `--output` to select a different asset root.
 
 The exporter creates `audio/legacy.txt` and `audio/sa1-*.wav` under that root. Each manifest line names the playback key, package stem and original `SoundNodeWave` export, separated by spaces. The playback file is the key with a `.wav` extension. It contains signed 16-bit stereo PCM at 44,100 Hz. The existing [loadout](loadout.md) and base sound manifests remain independent.
 

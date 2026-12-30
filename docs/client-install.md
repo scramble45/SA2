@@ -4,17 +4,17 @@ The Linux and Windows clients run on **Aftershock Engine**. The startup screen s
 
 Both clients connect directly to your server without Python. Windows 11 x64 includes the system libraries needed by the Windows client. Keep the supplied SDL2.dll next to the EXE. Linux needs SDL2, OpenGL drivers, libcurl and system CA certificates.
 
-If you received a private `SA2-Windows-Full.zip`, extract the whole folder once and start at step 3. Check the existing configuration before replacing anything. The standalone client downloads contain the executable and runtime files. Game data is supplied separately.
+If you received a full Windows package, extract the whole folder once and start at step 3. Check the existing configuration before replacing anything. The standalone client downloads contain the executable and runtime files. Game data is supplied separately.
 
 1. Extract the **entire** client ZIP or tarball into a game folder such as `C:\Games\SA2`. When upgrading, keep your existing assets, settings and `master.cfg`.
-2. Extract **one** of the following data archives with its directory structure intact. Both contain the same game data.
+2. Extract the supplied game data with its directory structure intact. Two layouts are used. Both contain the same game data.
 
-   | Archive | Where to extract it |
+   | Layout | Where to extract it |
    | --- | --- |
-   | `SA_Gamefiles.7z` | The folder containing `play.cmd`, for example `C:\Games\SA2`. Merge the two `build` folders. |
-   | `SA_Assets.7z` | The folder containing `sa2-client.exe`, for example `C:\Games\SA2\build`. This archive starts with `assets`. |
+   | A tree that contains `build/` | The folder containing `play.cmd`, for example `C:\Games\SA2`. Merge the two `build` folders. |
+   | A tree that starts with `assets/` | The folder containing `sa2-client.exe`, for example `C:\Games\SA2\build`. |
 
-   In 7-Zip, use **Extract Here** in the chosen folder. Check that `assets\menu\lobby.rgba` exists relative to the executable. If extraction created another folder named after the archive, move the entire `assets` folder beside the executable. Older installs missing only `soldier-materials.bin` can use `SA_CharacterMaterials.7z` in the folder containing `play.cmd`.
+   In 7-Zip, use **Extract Here** in the chosen folder. Check that `assets\menu\lobby.rgba` exists relative to the executable. If extraction created another folder, move the entire `assets` folder beside the executable. Older installs missing only `soldier-materials.bin` can merge an update that contains that file into the folder containing `play.cmd`.
 
 3. Copy `master.example.cfg` to `build/master.cfg` if you don't already have one. On Windows, enable file name extensions in Explorer to check for an extra `.txt` suffix.
 4. Enter the server address and choose a player name with up to 16 letters, digits, underscores or hyphens. For Fly, use the same hostname in both fields or replace only `ip` with the dedicated IPv4 address.
@@ -119,9 +119,9 @@ Use **Options → Handling → Field of View** for a 70–120 degree slider or t
 
 The inventory saves your character for each team, last team, primary, sidearm and melee weapon in `build/sa2-loadout.ini`. Keep that file and `build/sa2-settings.ini` when upgrading. Launch flags override the corresponding slots for that session.
 
-For v0.1.75, keep the v0.1.74 game files and merge the private `SA2-Update-v0.1.75.zip` into the installation root on Linux or Windows. Install the new client separately. The update adds local lighting for characters and weapons, scope glass and the original environment captures. The client falls back to simpler lighting and lens shading without these optional files. A full v0.1.75 installation already includes them.
+For v0.1.75, keep the v0.1.74 game files and merge the matching data update into the installation root on Linux or Windows. Install the new client separately. The update adds local lighting for characters and weapons, scope glass and the original environment captures. The client falls back to simpler lighting and lens shading without these optional files. A full v0.1.75 installation already includes them.
 
-For v0.1.74, install the updated client and matching private game files on each machine. If you already have the full v0.1.73 data, extract `SA2-Update-v0.1.74.zip` alongside the existing `build` folder, merging folders and replacing changed files. This data update includes the weapons, CM901 attachment materials, combat HUD, and corrected ramp, wall and floor collision. It leaves the executable, configuration and settings alone. Without matching collision files, your client can disagree with the server about where you can walk.
+For v0.1.74, install the updated client and matching game files on each machine. If you already have the full v0.1.73 data, extract the matching data update alongside the existing `build` folder, merging folders and replacing changed files. This data update includes the weapons, CM901 attachment materials, combat HUD, and corrected ramp, wall and floor collision. It leaves the executable, configuration and settings alone. Without matching collision files, your client can disagree with the server about where you can walk.
 
 In **Options → Graphics → Max FPS**, choose **Uncapped** and press **Apply** to remove the client frame limit. New installs use 62 FPS. **High** and **Medium** lighting keep more detail on bright surfaces when the graphics driver supports floating-point rendering. The v0.1.6 lighting changes work with the v0.1.5 data files.
 
@@ -146,13 +146,13 @@ On a B2 server, use the same map on both clients, for example `./play.sh --quick
 
 Red can plant at a marked site. Crouch, stop moving, aim at the floor and hold **Use** (default **E**) for seven seconds. Blue can aim at the planted C4 and hold **Use** to defuse. Stay close and keep the device in sight. The fuse lasts 40 seconds. After dying, wait four seconds or press primary fire to watch a living teammate in first person. Use primary and alternate fire to cycle forward and backward. When the watched player dies, either fire button skips their death camera. If no teammate survives, the camera remains at the last death scene until the round ends.
 
-With v0.1.72 the radar clock stops when C4 is planted. A separate fuse countdown appears below the score. Extract the private Bomb HUD update beside your existing `build` folder to install the 15 images under `build/assets/bomb-notice`. Older data uses text for the countdown. The full Windows archive includes the images.
+With v0.1.72 the radar clock stops when C4 is planted. A separate fuse countdown appears below the score. Extract the Bomb HUD update beside your existing `build` folder to install the 15 images under `build/assets/bomb-notice`. Older data uses text for the countdown. The full Windows archive includes the images.
 
 The preview retains text instructions and site markers. First-person C4 handling, objective animations, halftime switching and additional camera modes are still missing. Rooms start without bots and close to new players once play begins. For now both teams use standard kits.
 
 With v0.1.57, merge the Bomb Audio update into the game folder containing `build` on either platform. Check for `build/assets/audio/bomb.txt` and 39 `call-Bomb-*.wav` files. The updated full Windows archive already contains these. Older game data still loads with the new objective sounds disabled.
 
-For the planted C4 on all maps, include `build/assets/C4/planted.bin` and `build/assets/C4/digits.rgb`. Run `python3 tools/planted_model.py` from the project root with the original packages available to regenerate them. The display uses the original background and digits with reconstructed layout and lighting.
+For the planted C4 on all maps, include `build/assets/C4/planted.bin` and `build/assets/C4/digits.rgb`. Run `python3 tools/planted_model.py` from the project root with a local game directory available to regenerate them. The display uses the original background and digits with reconstructed layout and lighting.
 
 ### M4A1 red dot (v0.1.62)
 

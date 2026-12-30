@@ -4,12 +4,12 @@ The supplied multiplayer archetypes give the USP45 a 12-round magazine and 36 re
 
 ## Reproduce the extraction
 
-Run these commands from the project root with the local files described in [archive evidence](archives.md). The extractor uses Python 3, NumPy, the existing UE3 reader and FFmpeg.
+Run these commands from the project root with the local files described in [local game data](archives.md). The extractor uses Python 3, NumPy, the existing UE3 reader and FFmpeg.
 
 ```sh
 python3 tools/loadout_audio.py --inspect
 python3 tools/loadout_audio.py
-python3 tools/scripts.py work/SuddenAttack2/SA2Game/Script/SA2GameWeapon.u --class SA2WeapMelee_Gurkha --lines 1:47
+python3 tools/scripts.py /path/to/Script/SA2GameWeapon.u --class SA2WeapMelee_Gurkha --lines 1:47
 python3 tools/scripts.py --class SA2WeapPistol --lines 1:29
 python3 tools/scripts.py --class SA2WeaponLogics --lines 366:403
 python3 tools/scripts.py --class SA2InventoryManager --lines 122:284
@@ -154,7 +154,7 @@ An absent field can be inherited. For example, AK47 export 134 omits the fire mo
 
 ## AK47 and M4A1 first-person assembly
 
-Run `python3 tools/ak47.py` after extracting the game packages. The converter joins the four base AR_AK47 component meshes with their matching 000 diffuse textures. The upper, barrel, stock and magazine produce 30,669 triangle vertices. The seven animated bones in the original animation set bind by name to the 13-bone weapon skeleton, leaving its unweighted accessory sockets in the bind pose. Two independently animated magazine bones handle the magazine exchange.
+Run `python3 tools/ak47.py` with the local game data available. The converter joins the four base AR_AK47 component meshes with their matching 000 diffuse textures. The upper, barrel, stock and magazine produce 30,669 triangle vertices. The seven animated bones in the original animation set bind by name to the 13-bone weapon skeleton, leaving its unweighted accessory sockets in the bind pose. Two independently animated magazine bones handle the magazine exchange.
 
 The AK47 uses 524 paired weapon and hand samples from the standard grip animation set, including 35 frames of recovery played over 1.319 seconds. The older 173-sample set remains a fallback for existing installations. Each of the 18 sleeve models has a point index and weighted bind offsets into the shared 89-bone hand animation. This keeps the original sleeve textures and triangle order. The first-person draw path is exercised by `make check-render` in Warehouse. Captures named `ak-<family>-<stage>.ppm` show idle, selection, firing and both reloads in sequence for Eagle Eye and Leona.
 

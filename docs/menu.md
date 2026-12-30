@@ -1,6 +1,6 @@
 # Original lobby artwork and map radar
 
-After [extracting the client](archives.md), run these from the repository root with Python 3 and Pillow.
+With a [local game directory](archives.md) available, run these from the repository root with Python 3 and Pillow.
 
 ```sh
 python3 tools/menu.py

@@ -2,12 +2,12 @@
 
 In the isolated Proton tests below, build 00052 stopped at a CodeMon error before the local lobby accepted any connection. Native Windows behavior and retail protocol compatibility remain open questions.
 
-* REA identified the launcher PE resources as `ev_c28712d8c3f373bb89b0689f3114550d3e929c6b1d42c2487e518d4e79e43921`. See [archive evidence](archives.md) for digests. The game PE resource reader rejected an incompletely file-backed resource range. The Hopper provider exited with code 72 on this host. Later Ghidra runs covered the [launcher](#launcher-and-game-failures) and [both game executables](#decompiling-the-two-game-executables).
+* The game PE resource reader rejected an incompletely file-backed resource range. The Hopper provider exited with code 72 on this host. Later inspection covered the [launcher](#launcher-and-game-failures) and [both game executables](#decompiling-the-two-game-executables).
 * Local UTF-16LE string inspection plus `objdump -d -M intel` shows the launcher referencing the command-line strings `-LobbyServerIP=`, `-LobbyServerPort=` and `-MessengerServerDomain=` at instructions 0x4081b5, 0x4081d4 and 0x4081f3. The script packages describe separate lobby, messenger and match flows. This does not establish the lobby wire format.
 * In an isolated virtual desktop with only loopback, Proton 10.0-4b using WineD3D reached a CodeMon Error dialog displaying 0x70020000 on both builds. The Win64 test used Warehouse team play and Win32 used the F5min campaign. No successful lobby or gameplay was observed. GE-Proton11-20 also showed the CodeMon error with no arguments on Win64. The failure did not require a custom map argument. The test cannot distinguish a missing service from runtime incompatibility. Native Windows was not tested.
 * The isolated GE launcher opened its own window. Running the 32-bit game under GE also logged Vulkan initialization failure in the virtual desktop. Neither run established gameplay. No CodeMon service or response is emulated. None of the original executables have been patched.
 
-For repeatable tests on this Linux host, first extract the 7z as described in the archive notes. Use `tools/proton-check.sh launcher`, `tools/proton-check.sh win64` or `tools/proton-check.sh win32`. These commands require Bash, Bubblewrap with user namespaces, Xvfb, xauth, xwininfo, iproute2, ImageMagick and a working Proton distribution. Override `PROTON_DIR` for another installation. The probe makes a private copy of the binaries and Proton, mounts the original content read-only and keeps the prefix, screenshots and logs in the printed work directory. It ends after at most 15 two-second polls once Xvfb starts. No user credentials are needed. The stock Proton 10 Steam logging environment also produced a Steam initialization assertion in this setup, so GE is the default for the repeatable test.
+For repeatable tests on this Linux host, point `SA2_GAME_DIR` at a [local game directory](archives.md). Use `tools/proton-check.sh launcher`, `tools/proton-check.sh win64` or `tools/proton-check.sh win32`. These commands require Bash, Bubblewrap with user namespaces, Xvfb, xauth, xwininfo, iproute2, ImageMagick and a working Proton distribution. Override `PROTON_DIR` for another installation. The probe makes a private copy of the binaries and Proton, mounts the original content read-only and keeps the prefix, screenshots and logs in the printed work directory. It ends after at most 15 two-second polls once Xvfb starts. No user credentials are needed. The stock Proton 10 Steam logging environment also produced a Steam initialization assertion in this setup, so GE is the default for the repeatable test.
 
 The separate playable implementation uses local data from the supplied client. It defines a new protocol. Its results are not evidence of the original retail network service.
 
@@ -19,14 +19,7 @@ The direct run showed the CodeMon Game Protection System splash, followed by err
 
 ## REA executable follow-up for character and lobby work
 
-REA's GNU objdump adapter read the actual client executables without running them. The section and symbol requests completed on both files.
-
-| SA2.exe | Section headers | Symbol table |
-| --- | --- | --- |
-| Win64 | `ev_4a1e81ce2fb79e19e8a96fdb3264ce2e2010a7ec5cbfbf6b2b35abc9723447cf` | `ev_4d7e09a3165985b3fceb9df3f29c703d65d7a0bbf986cea55351477257639e8e` |
-| Win32 | `ev_9e96905ff822ffcdcf7e569c75d728448c2ad32ed0abf7e2ab34ce5dfb72cb48` | `ev_93d446cd89921eabd9f5d7a54b066804e5ecd0227306c5dd04a62345d25891a3` |
-
-The files are PE x86-64 and i386 respectively. Neither exposed COFF symbols. A separate local search with GNU strings, in single-byte and little-endian wide modes, returned no lines matching `SA2GFx|SA2Room|SA2Server|SA2Lobby|SA2FamilyInfo|InGameWare` case-insensitively. That leaves the native implementations unresolved. The supplied SA2Game.u exports and asset links give direct evidence of the red and blue default families, the Scaleform screen resources and the sound cue graph. Those resources remain the basis for the playable reconstruction.
+REA's GNU objdump adapter read the actual client executables without running them. The section and symbol requests completed on both files. The files are PE x86-64 and i386 respectively. Neither exposed COFF symbols. A separate local search with GNU strings, in single-byte and little-endian wide modes, returned no lines matching `SA2GFx|SA2Room|SA2Server|SA2Lobby|SA2FamilyInfo|InGameWare` case-insensitively. That leaves the native implementations unresolved. The supplied SA2Game.u exports and asset links give direct evidence of the red and blue default families, the Scaleform screen resources and the sound cue graph. Those resources remain the basis for the playable reconstruction.
 
 ## Stock client against the private lobby
 
@@ -61,9 +54,9 @@ There is also a protocol gap. SA2Server #39428 declares separate lobby and messe
 
 ## Windows comparison
 
-Build `make build/SA2-Startup-Check.exe` with x86_64-w64-mingw32-g++ or use the local build. Put the checker next to `SuddenAttack2.exe` in a writable copy of the **original** game folder. The Windows replacement ZIP has a different layout. On Windows 11, double-click the checker for Win64. For Win32, run `.\SA2-Startup-Check.exe --win32` in PowerShell. No Python or client configuration is needed.
+Build `make build/SA2-Startup-Check.exe` with x86_64-w64-mingw32-g++ or use the local build. Put the checker in a writable copy of a local game folder, beside the launcher. The Windows replacement ZIP has a different layout. On Windows 11, double-click the checker for Win64. For Win32, run `.\SA2-Startup-Check.exe --win32` in PowerShell. No Python or client configuration is needed.
 
-The checker verifies the selected game's SHA-256 against [the two supplied copies](archives.md), tests its own temporary loopback TCP listener, then launches the original game with the lobby and messenger arguments. It observes the game for up to 30 seconds and leaves a running game open. Each run replaces `SA2-check-64.txt` or `SA2-check-32.txt` beside the checker. The report contains a hash, local port, dialog timing, process status and TCP connection count. It records no payloads. The listener closes any connection it accepts. It cannot play a match. The checker only listens on loopback. On Windows, the game itself can still use other network connections. Use an offline test machine to match the Proton runs.
+The checker tests its own temporary loopback TCP listener, then launches the original game with the lobby and messenger arguments. It observes the game for up to 30 seconds and leaves a running game open. Each run replaces `SA2-check-64.txt` or `SA2-check-32.txt` beside the checker. The report contains a hash, local port, dialog timing, process status and TCP connection count. It records no payloads. The listener closes any connection it accepts. It cannot play a match. The checker only listens on loopback. On Windows, the game itself can still use other network connections. Use an offline test machine to match the Proton runs.
 
 On Linux, run the same Windows checker inside the isolated desktop. Omit `SA2_RENDER_NODE` for the software-rendered test. Choose the actual render node for a DXVK test.
 
@@ -73,15 +66,9 @@ SA2_RENDER_NODE=/dev/dri/renderD128 tools/proton-check.sh windows-check
 SA2_RENDER_NODE=/dev/dri/renderD128 tools/proton-check.sh windows-check --win32
 ```
 
-### Evidence from build 00052
+### Build 00052
 
-REA GNU objdump file headers identify the PE architectures. The launcher is a separate 32-bit program. The [archive hashes](archives.md) identify the exact game binaries.
-
-| Executable | Architecture | REA evidence |
-| --- | --- | --- |
-| SuddenAttack2.exe | i386 | `ev_b5a6dddb01ead350233686b95d15e41ef52468d996f6d073f7ea4d26de83092e` |
-| Win32/SA2.exe | i386 | `ev_bd065f10025e324bc14ecaf79959c462721f7b12a898253c94d89e36ab132018` |
-| Win64/SA2.exe | x86-64 | `ev_9ab60fd4a4e3f971880bcdb6d5c944fdedf31b99a2eba6fadf0ca5f2b0593365` |
+REA GNU objdump file headers identify the PE architectures. The launcher is a separate 32-bit program. The game binaries are PE i386 and x86-64.
 
 The following measurements come from the checker under GE-Proton11-20 with DXVK on a Radeon RX 7900 XTX. Times are one sample per build, with windows polled every 100 ms. The exit codes here are the Windows child process status. The earlier table shows the shell status from Proton.
 
@@ -96,7 +83,7 @@ DXVK detected the Radeon for both games. Switching from software rendering remov
 
 ### Windows compatibility and large address support
 
-Both copies of Win32 SA2.exe have COFF characteristics `0x0123`. Both copies of Win64 have `0x0023`. Each includes the [large address aware flag](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#characteristics) `0x0020`. A fresh extraction of each game executable from the 7z matched the RAR sample byte for byte. No 4 GB patch was applied.
+Both copies of Win32 SA2.exe have COFF characteristics `0x0123`. Both copies of Win64 have `0x0023`. Each includes the [large address aware flag](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#characteristics) `0x0020`. The two local copies of each game executable matched each other byte for byte. No 4 GB patch was applied.
 
 Set `SA2_WINDOWS_VERSION=win7` or `SA2_WINDOWS_VERSION=win8` on either Windows checker command above. The script asks Wine to set the version in a disposable prefix, checks the reported version before launch and stores that log separately. These are Proton compatibility profiles. Native Windows Event Viewer records remain unavailable here.
 
@@ -121,16 +108,9 @@ The Windows checker now records the large address flag and selected working dire
 
 In five Win64 runs (default, win7, win8 and both directory comparisons), the unhandled access violation's instruction address matched a `CodeMon7.cem` frame on the same process and thread in Proton's unwind log. In all five, the address differed from `0x70020000`. The error dialog appeared several seconds before exit. The cause of that first dialog remains unknown. A matching native Windows [Application Error event 1000](https://learn.microsoft.com/en-us/troubleshoot/windows-server/performance/troubleshoot-application-service-crashing-behavior) would help compare the faulting module and exception code.
 
-| Launcher inspection | REA evidence |
-| --- | --- |
-| Ghidra overview | `ev_73301e6b73983ac36f08e33794f2e1cecf842adf6540c958a907e385e67e1b03` |
-| Launch input and error dialog | `ev_8a290536baea155b26b0c35c565b5c025353978971e0f462a4c759b158d0b003` |
-| Build file lookup | `ev_6fc72a8c9cb2a5a9f686e9197161193a8df419d2b0431e584a8102c50ff56786` |
-| Child architecture, service options and working directory | `ev_6eaaf93694876a7a06bb4bcbbaa7e520716acb7f8618c1e89233976e620be0d9` |
-
 ## Decompiling the two game executables
 
-Both `Binaries/Win32/SA2.exe` and `Binaries/Win64/SA2.exe` matched the [build 00052 digests](archives.md). REA with Ghidra identified 21 procedures and 53 strings in the Win32 game, compared with 1,118 procedures and 637 strings in the separate launcher. A case-insensitive search of the Win32 procedure names found no matches for `WinMain`, `GuardedMain`, `FEngineLoop`, `SA2GameRoot`, `SA2Server` or `FirstLobbyServer`. Those counts describe Ghidra's inventory only. Both the Win64 overview and the Win64 GFx decompilation request timed out during REA’s automatic analysis after 330 seconds each.
+REA with Ghidra identified 21 procedures and 53 strings in the Win32 game, compared with 1,118 procedures and 637 strings in the separate launcher. A case-insensitive search of the Win32 procedure names found no matches for `WinMain`, `GuardedMain`, `FEngineLoop`, `SA2GameRoot`, `SA2Server` or `FirstLobbyServer`. Those counts describe Ghidra's inventory only. Both the Win64 overview and the Win64 GFx decompilation request timed out during REA’s automatic analysis after 330 seconds each.
 
 Each game lists 24 named exports. REA returned a bad-instruction warning when decompiling the Win32 Scaleform GFx initializer. To check both builds independently, a read-only Ghidra pass imported each PE without automatic analysis, selected the following exports by name and attempted to disassemble and decompile each one.
 
@@ -144,24 +124,15 @@ These are static analysis limitations. The output does not identify a runtime fa
 
 The earliest observed failure remains the CodeMon dialog on both architectures. Win32 reproduced it without the later Win64 access violation. The decompilation yielded no reliable game startup or native lobby implementation. The [script declarations](scripts.md#network-boundaries) leave packet framing and the handshake unresolved.
 
-| Inspection | REA evidence |
-| --- | --- |
-| Win32 file identity | `ev_bd065f10025e324bc14ecaf79959c462721f7b12a898253c94d89e36ab132018` |
-| Win64 file identity | `ev_9ab60fd4a4e3f971880bcdb6d5c944fdedf31b99a2eba6fadf0ca5f2b0593365` |
-| Win32 Ghidra overview | `ev_3e6493fab73ad94f748ef02b57e968c16fdcd3c6c2949ffc7ec52a4b402c9ac9` |
-| Win32 startup procedure search | `ev_65f02b4ac81edf5909a14f5c15d9dd772afb3c011045feda61e0a847374b9ecd` |
-| Win32 GFx initializer | `ev_e423007a78a4455559dd4b9b4fde5c356a28e682ae58647309be68c5875b7be2` |
-
 ## Clean Proton install and legacy runtimes
 
-7-Zip extracted all 1,134 files (9,223,374,631 bytes) from a fresh copy of build 00052 without an integrity error. A byte comparison against the existing installation found only log differences. A separate test copied the clean game into a disposable Proton C: drive and checked the path actually loaded in the Proton log.
+A fresh local copy of build 00052 was checked without an integrity error. A byte comparison against the existing installation found only log differences. A separate test copied the clean game into a disposable Proton C: drive and checked the path actually loaded in the Proton log.
 
 The optional runtime test uses installers from an existing Steamworks Shared installation. It runs DirectX June 2010 and the x86 and x64 Visual C++ 2010, 2012 and 2013 installers in the new, offline prefix. Set `STEAM_REDIST_DIR` to the directory containing `DirectX` and `vcredist` if Steam is installed elsewhere. These tests use the game's bundled PhysX libraries. The system and normal Steam prefixes are unchanged.
 
 ```sh
 # See the local lobby prerequisites above. Use a fresh output directory.
-7z x -aos -owork/stock-windows/game-media SuddenAttack2.7z
-export SA2_GAME_DIR="$PWD/work/stock-windows/game-media/SuddenAttack2"
+export SA2_GAME_DIR=/path/to/game
 export SA2_C_DRIVE=1
 # Use your render node for DXVK, or omit this line for WineD3D.
 export SA2_RENDER_NODE=/dev/dri/renderD128

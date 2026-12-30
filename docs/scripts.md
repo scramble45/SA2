@@ -4,28 +4,19 @@ The client contains an offline scenario, match logic and explicit host and join 
 
 ## Inspect the evidence
 
-After [extracting the client](archives.md), run these read-only queries from the project root. The first prints the descendants of `Engine.GameInfo` from the manifest. Class names can be repeated. Omitting both line filters prints the export index, offset, size and line count.
+With a [local game directory](archives.md) available, run these read-only queries from the project root. The first prints the descendants of `Engine.GameInfo` from the manifest. Class names can be repeated. Omitting both line filters prints the export index, offset, size and line count.
 
 ```sh
 python3 tools/scripts.py --modes
 python3 tools/scripts.py --class SA2RoomSystem --lines 354:409
 python3 tools/scripts.py --class SA2Game --find 'NumPlay|QuickStart|AddInitialBots'
 python3 tools/scripts.py --class SA2TeamGameNoServer --lines 177:185
-python3 tools/scripts.py work/SuddenAttack2/SA2Game/Script/Engine.u --class GameInfo --lines 663:698
+python3 tools/scripts.py /path/to/Script/Engine.u --class GameInfo --lines 663:698
 ```
 
 `tools/scripts.py` uses the signed package references in `tools/level.py` to resolve each `TextBuffer` to its declaring class. It checks the property terminator and serialized string length. The shipped buffers are editor text, which may differ from the running bytecode. The optional `--cpp` view covers embedded snippets only. Native implementations such as the lobby transport remain outside this view.
 
-The reader successfully traversed 2,746 ScriptText exports and 1,490 CppText exports in 16 UE3 packages with version 870/109. The separate `OnlineSubsystemPC.u` has version 868/103 and is excluded. Of these exports, 856 scripts and 121 C++ snippets came from `SA2Game.u`. Line references below use the tool's 1-based numbering. [Archive evidence](archives.md) covers the supplied containers. The following content hashes identify the local files inspected directly.
-
-| File | SHA-256 |
-| --- | --- |
-| `Manifest.txt` | `507049b55141dea2711a982470d65cfa090b695478aad075634e2cd045f9294b` |
-| `SA2Game.u` | `96b93dc4eb179c84b8f41ab961a125440b82e121ecedf22c74b23c09992b932e` |
-| `Engine.u` | `56ccffd8e3b5de2642f703b6eb901a52ce82438cd4f6fb92667b3df698bf0946` |
-| `Final_F5min_P.umap` | `63b49bad0ab465b38134d99c6467b6572b2def48cbc1befd3c4fdd9c1195fe35` |
-| `SA2Weapon_M4A1.upk` | `18018434b6e81e3411e203b7571013d24347ee2d227a5f93b6ef91b55cf55427` |
-| `First5Min_AI.upk` | `4bdeed7bda4fa1b6bec59c5579d5bf5c27f9028491829f47f18d83ec8233ae37` |
+The reader successfully traversed 2,746 ScriptText exports and 1,490 CppText exports in 16 UE3 packages with version 870/109. The separate `OnlineSubsystemPC.u` has version 868/103 and is excluded. Of these exports, 856 scripts and 121 C++ snippets came from `SA2Game.u`. Line references below use the tool's 1-based numbering. The inspected files include `Manifest.txt`, `SA2Game.u`, `Engine.u`, `Final_F5min_P.umap`, `SA2Weapon_M4A1.upk` and `First5Min_AI.upk`.
 
 ## Standalone play and matches
 

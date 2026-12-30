@@ -13,9 +13,9 @@ python3 tools/scripts.py --class SA2Pawn --lines 3461:3528
 python3 tools/scripts.py --class SA2Pawn --lines 5184:5206
 python3 tools/scripts.py --class SA2Pawn --lines 4106:4144
 python3 tools/scripts.py --class SA2TeamGame --lines 309:330
-python3 tools/scripts.py work/SuddenAttack2/SA2Game/Script/Engine.u --class Pawn --lines 153:168
-python3 tools/scripts.py work/SuddenAttack2/SA2Game/Script/Engine.u --class Pawn --lines 1305:1310
-python3 tools/scripts.py work/SuddenAttack2/SA2Game/Script/Engine.u --class LadderVolume --lines 94:114
+python3 tools/scripts.py /path/to/Script/Engine.u --class Pawn --lines 153:168
+python3 tools/scripts.py /path/to/Script/Engine.u --class Pawn --lines 1305:1310
+python3 tools/scripts.py /path/to/Script/Engine.u --class LadderVolume --lines 94:114
 ```
 
 * `SA2Game.u` export 4716, `Default__SA2Pawn`, gives ground speed 330, acceleration 3000, crouch ratio 0.43, step height 28, JumpZ 566, SuperJumpZ 10 and AirControl 0. The collision radius is 24, the standing height is 128 and the crouched height is 108.
@@ -28,17 +28,17 @@ python3 tools/scripts.py work/SuddenAttack2/SA2Game/Script/Engine.u --class Ladd
 
 `SA2PlayerInput` lines 85–102 give forward movement priority over backward movement when three or four directional keys are held. Left and right cancel one another. Holding only forward and backward still cancels both.
 
-The server and prediction use [UE3 build 10897 walking physics](https://github.com/CodeRedModding/UnrealEngine3/blob/601d6a1f50a0a4a67e3ee0c352333783408d1ba7/Development/Src/Engine/Src/UnPhysic.cpp#L1273-L1510) for dry ground without root motion. Engine.u export 8309 gives GroundFriction 5. At 60 Hz the entire tick fits in one braking step. Releasing input retains 5/6 of horizontal speed each tick until speed falls below 10. From 330 the pawn stops on tick 20. With input, velocity turns 1/12 toward the requested direction at the existing speed before acceleration. Walk and crouch scale both thrust and the final speed limit. Crouch takes priority.
+The server and prediction use UE3 build 10897 walking physics for dry ground without root motion. Engine.u export 8309 gives GroundFriction 5. At 60 Hz the entire tick fits in one braking step. Releasing input retains 5/6 of horizontal speed each tick until speed falls below 10. From 330 the pawn stops on tick 20. With input, velocity turns 1/12 toward the requested direction at the existing speed before acceleration. Walk and crouch scale both thrust and the final speed limit. Crouch takes priority.
 
-[UE3 StartFalling](https://github.com/CodeRedModding/UnrealEngine3/blob/601d6a1f50a0a4a67e3ee0c352333783408d1ba7/Development/Src/Engine/Src/UnPhysic.cpp#L1231-L1268) starts a fall with zero vertical velocity and passes any unused movement time to falling physics. Our fixed-step solver treats a walking step off a ledge as a completed tick. `SA2Pawn.DoJump` permits a jump while falling with zero vertical velocity, giving one tick to jump off the edge before gravity takes effect. A ceiling hit can also reset vertical velocity, so we check headroom before accepting the jump.
+UE3 `StartFalling` starts a fall with zero vertical velocity and passes any unused movement time to falling physics. Our fixed-step solver treats a walking step off a ledge as a completed tick. `SA2Pawn.DoJump` permits a jump while falling with zero vertical velocity, giving one tick to jump off the edge before gravity takes effect. A ceiling hit can also reset vertical velocity, so we check headroom before accepting the jump.
 
 ## Ladders and terminal speed
 
 `Pawn.CanGrabLadder` and `LadderVolume.PawnEnteredVolume` allow uncrouched players to catch a ladder during a jump or fall. We check the approach against the ladder direction using horizontal velocity or movement input. A dot product above 0.1 qualifies. The path to the rungs must be clear and the player must not be moving away, so a jump off the ladder stays detached.
 
-SA2Pawn export 4716 sets LadderSpeed to 300. SA2Pawn lines 1000–1012 delegate climbing to the base pawn. [UE3 physLadder](https://github.com/CodeRedModding/UnrealEngine3/blob/601d6a1f50a0a4a67e3ee0c352333783408d1ba7/Development/Src/Engine/Src/UnPhysic.cpp#L2945-L3014) uses the sign of the input projection for full-speed ascent or descent. None of the nine LD volumes enables ladder strafing. Releasing movement holds the current rung. Once attached, jumping sets horizontal velocity away from the ladder at 300 with no upward impulse (SA2Pawn lines 3487–3489). Our foot and lip paths still approximate brush contact.
+SA2Pawn export 4716 sets LadderSpeed to 300. SA2Pawn lines 1000–1012 delegate climbing to the base pawn. UE3 `physLadder` uses the sign of the input projection for full-speed ascent or descent. None of the nine LD volumes enables ladder strafing. Releasing movement holds the current rung. Once attached, jumping sets horizontal velocity away from the ladder at 300 with no upward impulse (SA2Pawn lines 3487–3489). Our foot and lip paths still approximate brush contact.
 
-[UE3 physFalling](https://github.com/CodeRedModding/UnrealEngine3/blob/601d6a1f50a0a4a67e3ee0c352333783408d1ba7/Development/Src/Engine/Src/UnPhysic.cpp#L2265-L2281) limits the magnitude of the three-dimensional velocity after displacement. This reduces lateral speed during a terminal fall.
+UE3 `physFalling` limits the magnitude of the three-dimensional velocity after displacement. This reduces lateral speed during a terminal fall.
 
 ## Collision
 
