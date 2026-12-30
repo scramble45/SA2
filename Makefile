@@ -87,6 +87,9 @@ gamefiles:
 	python3 tools/gamefiles.py
 package-server: build/server-static
 	python3 tools/package_server.py
+.PHONY: check-hosting
+check-hosting: package-server
+	python3 tests/hosting.py
 
 build/test-visuals: tests/render-physics.cpp $(CLIENT) $(SHARED) | build
 	$(CXX) $(FLAGS) -Iclient $< -o $@ $$(sdl2-config --cflags --libs) -lGL

@@ -11,7 +11,7 @@ def package():
     dirs = [assets, *(path.parent for path in sorted((ROOT / assets / "maps").glob("*/navigation.txt")))]
     if len(dirs) != 13:
         raise ValueError("Run make image-data before packaging the server")
-    names = ["Dockerfile", "fly.toml", ".dockerignore", "build/server-static"]
+    names = ["Dockerfile", "fly.toml", ".dockerignore", "docs/hosting.md", "build/server-static"]
     for level in dirs:
         for table in ("warehouse.txt", "navigation.txt"):
             names.append((ROOT / level / table).relative_to(ROOT).as_posix())

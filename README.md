@@ -59,7 +59,7 @@ Without a bind argument the server listens on loopback. For a single private roo
 
 Extract `dist/SA2-server-fly.tar.gz` into its own directory. It contains the static Linux x86-64 server, Dockerfile, Fly configuration, Docker ignore rules and the collision and navigation tables for all 13 arenas. No game client or art package is required on the host.
 
-The template uses one machine so players in a room reach the same in-memory match. It terminates TLS at the Fly proxy on port 7443 and delivers TCP to port 7450. See [Fly services](https://fly.io/docs/networking/services/) and [Fly configuration](https://fly.io/docs/reference/configuration/). Deployment creates infrastructure in your Fly account and can incur charges. Choose a unique app name, use a fresh private room code and run the deployment commands from the extracted directory after logging in.
+The [hosting guide](docs/hosting.md) covers dedicated IPv4 allocation, shared IPv4, pricing and verification. The default keeps one machine running in the primary region. The template uses one machine so players in a room reach the same in-memory match. It terminates TLS at the Fly proxy on port 7443 and delivers TCP to port 7450. See [Fly services](https://fly.io/docs/networking/services/) and [Fly configuration](https://fly.io/docs/reference/configuration/). Deployment creates infrastructure in your Fly account and can incur charges. Choose a unique app name, use a fresh private room code and run the deployment commands from the extracted directory after logging in.
 
 ```sh
 fly apps create YOUR_APP
