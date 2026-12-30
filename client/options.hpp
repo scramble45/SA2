@@ -22,7 +22,7 @@ enum Action {
     Special,
     Refill,
     Primary,
-    Pistol,
+    SelectPistol,
     Melee,
     Last,
     Prev,

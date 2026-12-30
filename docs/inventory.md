@@ -84,3 +84,5 @@ The closed control `slots-open` sits at (794,200) and has a `slots-open-hover` v
 | `weapon-gurkha` | WeaponImage_24 | 587 |
 
 In-match weapon replacement uses a separate ten-row text list. Its prompts, key handling and timing are covered in [match menu details](menu-details.md).
+
+The additional pistol thumbnails use WeaponImage_11 (Desert Eagle), WeaponImage_25 (Anaconda) and WeaponImage_28 (B93R). These assignments are visual matches.

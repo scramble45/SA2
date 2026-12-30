@@ -379,7 +379,7 @@ struct Hud {
             if (prefs.reloadBar && p.reload > 0) {
                 text(cx, 673, 25, "RELOADING", white, .5);
                 rect(cx - 98, 708, 196, 5, dark);
-                rect(cx - 98, 708, 196 * (1 - p.reload / p.item().reload), 5, yellow);
+                rect(cx - 98, 708, 196 * (1 - p.reload / p.reloadDuration()), 5, yellow);
             }
         }
         if (prefs.health && p.hp) {

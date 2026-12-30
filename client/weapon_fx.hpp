@@ -534,8 +534,15 @@ void main() {
     static float lifetime(const Pawn &p) { return p.sniper() ? 1 + boltDelay : 1; }
     bool sniperEffects() const { return !systems[8][0].empty(); }
     bool installed() const { return !sheets.empty(); }
+    // L0 muzzle, shell and light sockets from Pistol_Deagle, Anaconda and M93R.
+    static constexpr Vec pistolSockets[3][3] = {
+        {{19.467051f, .128010f, 4.498396f}, {2.148114f, 1.573256f, 4.768735f}, {1.974002f, -6.72631f, 9.249994f}},
+        {{24.987488f, 0, 6.5f}, {}, {3.007255f, -4.248797f, 13}},
+        {{18.566616f, 0, 5.25f}, {-.869858f, 1.235864f, 5.25f}, {0, -4.756424f, 8.5f}}};
     Vec socket(int slot, bool shell, bool ak47 = false, bool m16 = false, bool trg = false,
-               bool magnum = false, bool mp5 = false) const {
+               bool magnum = false, bool mp5 = false, Pistol pistol = Pistol::Standard) const {
+        if (slot == USP45 && pistol != Pistol::Standard)
+            return pistolSockets[unsigned(pistol) - 1][shell];
         // Pistol_Magnum L0, exports 4 and 5. No shell ejection during firing.
         if (slot == USP45 && magnum)
             return {33.008484f, 0, 7.75f};
@@ -552,7 +559,8 @@ void main() {
         if (!installed() || p.weapon == Gurkha || !prefs.flash || prefs.lighting > 1 ||
             prefs.effect > 1 || age < 0 || age >= .1f || p.draw > 0)
             return false;
-        auto v = p.weapon == USP45 && p.magnum ? Vec{2.44299f, -6.042855f, 13.5f} : p.sniper() ? trgSockets[2] : p.mp5 && p.weapon == M4A1 ? mp5Sockets[2] : p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
+        auto v = p.weapon == USP45 && p.pistol != Pistol::Standard ? pistolSockets[unsigned(p.pistol) - 1][2]
+               : p.weapon == USP45 && p.magnum ? Vec{2.44299f, -6.042855f, 13.5f} : p.sniper() ? trgSockets[2] : p.mp5 && p.weapon == M4A1 ? mp5Sockets[2] : p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
         float k = age / .1f, radius = 200 - 20 * k;
         float brightness = .5f + .5f * k;
         GLfloat color[] = {brightness, brightness, brightness * (1 - k * 33 / 255), 1};
@@ -592,7 +600,7 @@ void main() {
         for (auto &shot : history) {
             shot.drawn = true;
             for (bool shell : {false, true}) {
-                if (shell ? (!prefs.shell || (p.weapon == USP45 && p.magnum)) : !prefs.flash)
+                if (shell ? (!prefs.shell || (p.weapon == USP45 && (p.magnum || p.pistol == Pistol::Anaconda))) : !prefs.flash)
                     continue;
                 // FP_Prefire_TRG #57 ejects the case during bolt travel.
                 bool sniper = shot.trg && shot.slot == M4A1;
@@ -607,7 +615,7 @@ void main() {
                     if (age >= layer.life || (smoke && prefs.effect >= 2) ||
                         (prefs.effect == 3 && !shell && layer.sheet != 2823 && layer.sheet != 2890))
                         continue;
-                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg, p.magnum, shot.mp5) + layer.offset +
+                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg, p.magnum, shot.mp5, p.pistol) + layer.offset +
                                 layer.velocity * age + layer.acceleration * (.5f * age * age);
                     Vec center = origin + x * local.x + y * local.y + z * local.z;
                     billboard(layer, center, age, scale, shell ? 2 : smoke ? 1 : 0);

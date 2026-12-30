@@ -6,7 +6,7 @@ namespace sa {
 struct Preview : PoseBank {
     Dynamics dynamics;
     Model body;
-    std::array<Model, 9> props;
+    std::array<Model, 12> props;
     std::vector<Matrix> current;
     std::vector<Vertex> output;
     int family = -1, weapon = -2;
@@ -37,7 +37,7 @@ struct Preview : PoseBank {
             weapon = slot;
         }
         const char *actions[] = {"idle", "rifle", "pistol", "knife", "kneel"};
-        std::string name = actions[slot == 7 ? 2 : slot >= 4 ? 1 : slot + 1];
+        std::string name = actions[slot == 7 || slot >= 9 ? 2 : slot >= 4 ? 1 : slot + 1];
         float t = seconds - began;
         if (slot >= 0 && slot != 3) {
             auto select = name + "Select";
@@ -66,7 +66,8 @@ struct Preview : PoseBank {
         if (slot < 0)
             return;
         static const char *models[] = {"rifle", "USP45/weapon", "Gurkha/weapon", "preview/ak47",
-                                       "AK47/weapon", "M16/weapon", "TRG21/weapon", "Magnum/weapon", "MP5/held"};
+                                       "AK47/weapon", "M16/weapon", "TRG21/weapon", "Magnum/weapon", "MP5/held",
+                                       "pistols/DesertEagle/held", "pistols/Anaconda/held", "pistols/B93R/held"};
         if (props[slot].empty())
             props[slot] = load(models[slot]);
         auto &m = current.back();

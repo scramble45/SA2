@@ -35,6 +35,12 @@ def inventory(root=ROOT):
     def sprite(name):
         add(f"{name}.rgba")
 
+    for gun in ("DesertEagle", "Anaconda", "B93R"):
+        sprite("inventory/weapon-" + gun.lower())
+        for file in ("motion.txt", "hands.frames", "joints.frames", "joints.bin", "weapon.bin",
+                     "held.bin", "dry.wav", "empty-reload.wav", "equip.wav", "far.wav", "near.wav",
+                     "reload.wav", "shot.wav"):
+            add(f"pistols/{gun}/{file}")
     for filename in ("environment.txt", "agency.bin", "rifle.bin", "motion.txt", "magazine.txt",
                      "Gurkha/weapon.bin", "Gurkha/motion.txt", "USP45/weapon.bin",
                      "USP45/weapon.frames", "USP45/motion.txt", "Magnum/weapon.bin",

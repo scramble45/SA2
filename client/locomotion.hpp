@@ -238,12 +238,12 @@ struct Locomotion : PoseBank {
         // both actions and lets the clip finish after EACTION_NONE.
         if (left > 0) {
             const auto &weapon = p.item();
-            float length = reload ? weapon.reload : weapon.swap;
+            float length = reload ? p.reloadDuration() : weapon.swap;
             float began = time - std::clamp(length - left, 0.f, length);
             int pair = (reload ? 3 : 0) + p.weapon;
             if (reload && p.weapon == M4A1 && p.ak47 && !actions[10].keys.empty())
                 pair = 5;
-            if (reload && p.weapon == USP45 && p.magnum && !actions[12].keys.empty())
+            if (reload && p.weapon == USP45 && (p.magnum || p.pistol == Pistol::Anaconda) && !actions[12].keys.empty())
                 pair = 6;
             if (state.action < 0 || state.action / 2 != pair ||
                 std::abs(state.actionStart - began) > .10f) {

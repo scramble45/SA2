@@ -225,6 +225,8 @@ struct Game {
           sound(audio), stream(master) {
         bomb = bombMode;
         stream.output = "SA2R4 " + name + "\n";
+        if (secondary >= Lobby::firstPistol)
+            stream.output += std::string("CQ_PT1\nCQ_Secondary ") + Lobby::card(secondary).name + "\n";
         if (secondary == Lobby::magnumCard)
             stream.output += "CQ_MG1\nCQ_Secondary Magnum\n";
         if (primary == Lobby::mp5Card)
@@ -470,6 +472,8 @@ struct Game {
                     stream.output += "CQ_SS1\n";
                 else if (capability == "SR1" && view.hasTRG)
                     stream.output += "CQ_SR1\n";
+                else if (capability == "PT1" && sound.extraSidearms)
+                    stream.output += "CQ_PT1\n";
                 else if (capability == "MG1" && std::ifstream("assets/Magnum/weapon.bin").good())
                     stream.output += "CQ_MG1\n";
                 else if (capability == "HS1" && std::ifstream("assets/movement/soldier.radio"))
@@ -707,6 +711,18 @@ struct Game {
             extension.clear();
             in >> extension;
         }
+        if (extension == "PT1") {
+            unsigned mask;
+            if (!sound.extraSidearms || !(in >> mask) || (n < 16 && (mask >> (2 * n))))
+                return false;
+            for (int i = 0; i < n; ++i) {
+                rows[i].pistol = Pistol((mask >> (2 * i)) & 3);
+                if (rows[i].pistol != Pistol::Standard && (magnumMask & (1u << i)))
+                    return false;
+            }
+            extension.clear();
+            in >> extension;
+        }
         if (extension == "ADS1") {
             unsigned mounted, aiming;
             if (!(in >> mounted >> aiming) || mounted >= (1u << n) || (aiming & ~mounted) ||
@@ -789,6 +805,7 @@ struct Game {
                                    : p.weapon == M4A1 && p.m16 ? "m16-equip"
                                    : p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-equip")
                                        ? "ak-equip"
+                                   : p.weapon == USP45 && p.pistol != Pistol::Standard ? std::string(p.item().name) + "-equip"
                                    : p.weapon == USP45 && p.magnum ? "magnum-equip"
                                    : p.weapon == USP45 ? "usp-equip"
                                                        : "equip",
@@ -808,7 +825,7 @@ struct Game {
                     }
                 }
                 if (p.reload > 0 && (old.reload <= 0 || old.weapon != p.weapon)) {
-                    const char *cue = p.weapon == USP45
+                    std::string cue = p.weapon == USP45
                                           ? (p.emptyReload ? "usp-empty-reload" : "usp-reload")
                                           : (p.emptyReload ? "reload" : "tactical");
                     if (p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-reload"))
@@ -821,6 +838,8 @@ struct Game {
                         cue = p.emptyReload ? "trg-empty-reload" : "trg-reload";
                     if (p.weapon == USP45 && p.magnum)
                         cue = "magnum-reload";
+                    if (p.weapon == USP45 && p.pistol != Pistol::Standard)
+                        cue = std::string(p.item().name) + (p.emptyReload ? "-empty-reload" : "-reload");
                     sound.play(cue, .65f * gain, pan);
                 }
                 if (old.hp > 0 && !p.hp) {
@@ -1369,6 +1388,7 @@ int main(int argc, char **argv) try {
     float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
     bool bombMode = false, explicitMap = false;
+    int pistolCard = USP45;
     bool demo = false, quick = false, mp5 = false, ak47 = false, m16 = false, trg = false, magnum = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
@@ -1408,8 +1428,12 @@ int main(int argc, char **argv) try {
             if (!mapId)
                 throw std::runtime_error("Unknown map " + val);
         } else if (opt == "--secondary") {
-            if (val != "USP45" && val != "Magnum")
-                throw std::runtime_error("Expected --secondary USP45 or Magnum");
+            pistolCard = USP45;
+            for (int i = 0; i < 3; ++i)
+                if (val == extraPistols[i].name)
+                    pistolCard = Lobby::firstPistol + i;
+            if (pistolCard == USP45 && val != "USP45" && val != "Magnum")
+                throw std::runtime_error("Expected --secondary USP45, Magnum, DesertEagle, Anaconda or B93R");
             magnum = val == "Magnum";
         } else if (opt == "--primary") {
             if (val != "M4A1" && val != "AK47" && val != "M16" && val != "TRG21" && val != "MP5")
@@ -1532,6 +1556,11 @@ int main(int argc, char **argv) try {
         Hud labels;
         Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, server);
         lobby.bomb = bombMode;
+        if (pistolCard >= Lobby::firstPistol) {
+            if (!audio.extraSidearms)
+                throw std::runtime_error("Missing pistol update assets");
+            lobby.secondary = pistolCard;
+        }
         if (magnum) {
             if (!lobby.magnumAvailable)
                 throw std::runtime_error("Missing Magnum game data");
@@ -1689,7 +1718,7 @@ int main(int argc, char **argv) try {
                             else if (g.self.weapon == M4A1 && g.self.mp5)
                                 audio.play("mp5-dry");
                             else if (g.self.weapon == USP45)
-                                audio.play(g.self.magnum ? "magnum-dry" : "usp-dry");
+                                audio.play(g.self.pistol != Pistol::Standard ? std::string(g.self.item().name) + "-dry" : g.self.magnum ? "magnum-dry" : "usp-dry");
                         }
                         if (g.bomb && !g.self.hp && (bound(Shoot) || bound(Special))) {
                             g.spectate(bound(Shoot) ? 1 : -1);
@@ -1705,7 +1734,7 @@ int main(int argc, char **argv) try {
                             g.grenadeSelected = true;
                         if (bound(Primary))
                             g.choose(M4A1);
-                        if (bound(Pistol))
+                        if (bound(SelectPistol))
                             g.choose(USP45);
                         if (bound(Melee))
                             g.choose(Gurkha);
@@ -1803,7 +1832,7 @@ int main(int argc, char **argv) try {
                                    ctrl.down(Refill) * Reload +
                                    attacks.consume(g.selected, ctrl.down(Shoot), ctrl.down(Special), g.self.trg);
                         }
-                        if (demo && g.self.magnum && g.selected != USP45)
+                        if (demo && (g.self.magnum || g.self.pistol != Pistol::Standard) && g.selected != USP45)
                             g.choose(USP45);
                         if (demo && g.self.sniper())
                             keys = age < .5                 ? Forward

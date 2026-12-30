@@ -424,7 +424,7 @@ struct FirePose {
         if (!p.hp || p.draw > 0 || t < 0 || t >= keys)
             return;
         if (!checked) {
-            std::ifstream in("assets/firing/" + std::string(p.weapon == USP45 ? p.item().name : "M4A1") + "/" + base +
+            std::ifstream in("assets/firing/" + std::string(p.weapon == USP45 ? (p.magnum ? "Magnum" : "USP45") : "M4A1") + "/" + base +
                                  "soldier.frames",
                              std::ios::binary | std::ios::ate);
             auto size = stride * 2 * keys;
@@ -796,6 +796,19 @@ struct View {
     bool hasTRG = std::ifstream("assets/TRG21/weapon.bin").good() &&
                   std::ifstream("assets/TRG21/scope.rgba").good() &&
                   std::ifstream("assets/audio/trg-shot.wav").good();
+    std::array<Model, 3> sidearms;
+    std::array<int, 3> sideDetail{-1, -1, -1};
+    RiggedWeapon &pistolRig(const Pawn &p) {
+        auto &bank = signalRigs[p.item().name];
+        if (!bank) {
+            struct Rig { int frames, joints, vertices; };
+            static constexpr Rig rigs[] = {{436,12,16383}, {356,17,20853}, {446,10,24921}};
+            auto r = rigs[unsigned(p.pistol) - 1];
+            bank = std::make_unique<RiggedWeapon>(std::string("pistols/") + p.item().name,
+                                                  r.frames, r.joints, r.vertices);
+        }
+        return *bank;
+    }
     Model mp5Held;
     int mp5Detail = -1;
     bool hasMP5 = std::ifstream("assets/MP5/weapon.bin").good() &&
@@ -877,6 +890,8 @@ struct View {
         freeModel(revolver);
         freeModel(plantedModel);
         freeModel(mp5Held);
+        for (auto &mesh : sidearms)
+            freeModel(mesh);
         freeModel(knife);
     }
     Body &body(int family) {
@@ -1255,12 +1270,17 @@ struct View {
                       ((p.mp5 && hasMP5) || (p.ak47 && hasAK) || (p.m16 && hasM16) || (p.trg && hasTRG));
         bool mag = p.weapon == USP45 && p.magnum;
         int meshSlot = mag ? 3 : p.weapon;
+        bool extra = animated && !throwing && p.weapon == USP45 && p.pistol != Pistol::Standard;
+        auto index = extra ? unsigned(p.pistol) - 1 : 0;
+        if (extra && sidearms[index].empty())
+            sidearms[index] = load(std::string("pistols/") + p.item().name + "/held");
         if (custom && p.mp5 && mp5Held.empty())
             mp5Held = load("MP5/held");
         Model &attachment = throwing            ? g400().gun
                             : custom && p.mp5   ? mp5Held
                             : custom            ? rifleRig(p).gun
                             : p.weapon == M4A1  ? gun
+                            : extra             ? sidearms[index]
                             : mag               ? magnumModel()
                             : p.weapon == USP45 ? pistol
                                                 : knife;
@@ -1268,6 +1288,7 @@ struct View {
         size_t stride = model.bodyCount;
         if (swap) {
             modelDetail(attachment, throwing ? grenade->detail
+                                    : extra ? sideDetail[index]
                                     : custom && p.mp5 ? mp5Detail
                                     : custom ? rifleRig(p).detail
                                              : detail[meshSlot]);
@@ -1277,6 +1298,12 @@ struct View {
             // Existing rifle recoil offsets follow the original M4A1 topology.
             if (custom || throwing)
                 stride = model.bodyCount;
+            // Shared PT recoil deltas have the stock USP45 vertex order.
+            if (extra) {
+                stride = model.bodyOnlyCount;
+                for (auto &part : pistol)
+                    stride += part.vertices.size();
+            }
             if (p.weapon == M4A1 && stride != model.bodyCount)
                 throw std::runtime_error("Rifle attachment does not match firing poses");
         }
@@ -1290,7 +1317,7 @@ struct View {
         } else if (!animated && swap) {
             auto &track = model.weapons[meshSlot];
             if (track.empty())
-                frames(track, std::string(p.item().name) + "/" + model.base + "soldier",
+                frames(track, std::string(p.weapon == USP45 && !mag ? "USP45" : p.item().name) + "/" + model.base + "soldier",
                        stride * 52);
             poses = &track;
             frame = p.duck ? 21 : 0;
@@ -1346,13 +1373,13 @@ struct View {
                     if (firing && (i < batches || !socketKick)) {
                         // Older asset packs lack the socket track. Never index
                         // the old attachment offsets using the AK vertex order.
-                        if (custom && i == batches && index == offset + 1)
+                        if ((custom || extra) && i == batches && index == offset + 1)
                             barrelKick = fire->next();
-                        Vec kick = custom && i >= batches ? barrelKick : fire->next();
+                        Vec kick = (custom || extra) && i >= batches ? barrelKick : fire->next();
                         vertex.pos = vertex.pos + kick;
-                        if (burst && !custom && i >= batches) {
+                        if (burst && !custom && !extra && i >= batches) {
                             auto local = part.vertices[index - offset - 1].pos;
-                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16, p.trg, mag, p.mp5);
+                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16, p.trg, mag, p.mp5, p.pistol);
                             if (d.dot(d) < nearest) {
                                 nearest = d.dot(d);
                                 barrelKick = kick;
@@ -1422,6 +1449,8 @@ struct View {
             {"Gurkha", {215, 2, 5922, "signals/Gurkha", ""}},
         };
         std::string key = throwing ? "G400" : p.item().name;
+        if (!throwing && p.weapon == USP45 && p.pistol != Pistol::Standard)
+            pistolRig(p);
         auto &bank = signalRigs[key];
         if (!bank) {
             auto folder = "signals/" + key;
@@ -1469,6 +1498,29 @@ struct View {
             return;
         }
         const auto &spec = p.item();
+        if (p.weapon == USP45 && p.pistol != Pistol::Standard) {
+            auto &rig = pistolRig(p);
+            float recovery = p.pistol == Pistol::B93R ? 1.116f : .624f;
+            const char *action = "idle";
+            float phase = std::fmod(time, 10.f) / 10.f;
+            if (p.draw > 0) {
+                action = "select";
+                phase = 1 - p.draw / spec.swap;
+            } else if (p.reload > 0) {
+                action = p.emptyReload || p.pistol == Pistol::Anaconda ? "reload" : "reload1";
+                phase = 1 - p.reload / p.reloadDuration();
+            } else if (shotAge < spec.interval) {
+                action = "fire";
+                phase = shotAge / spec.interval;
+            } else if (shotAge < spec.interval + recovery) {
+                action = "postfire";
+                phase = (shotAge - spec.interval) / recovery;
+            }
+            rig.draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge);
+            if (weaponFX.installed())
+                weaponFX.draw(p, time, shotAge, true);
+            return;
+        }
         if ((p.ak47 || p.m16 || p.mp5 || p.trg || fullM4) && p.weapon == M4A1) {
             const char *action = p.draw > 0                ? "select"
                                  : p.reload > 0            ? (p.emptyReload ? "reload" : "reload1")

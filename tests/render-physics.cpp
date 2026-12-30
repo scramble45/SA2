@@ -172,14 +172,15 @@ int main() {
     {
         World level("assets/warehouse.txt");
         View view(arena(1));
-        auto checkPistol = [&](std::string name, int frames, int joints, int vertices) {
+        auto checkPistol = [&](Pistol choice) {
+            Pawn pistol;
+            pistol.weapon = USP45;
+            pistol.pistol = choice;
+            std::string name = pistol.item().name;
             auto folder = "pistols/" + name;
             if (!std::ifstream("assets/" + folder + "/motion.txt"))
                 return;
-            RiggedWeapon rig(folder, frames, joints, vertices);
-            Pawn pistol;
-            pistol.hp = 100;
-            pistol.weapon = USP45;
+            auto &rig = view.pistolRig(pistol);
             pistol.pos = level.starts[0].front().pos;
             pistol.yaw = level.starts[0].front().yaw;
             for (const char *action : {"idle", "fire", "postfire", "reload", "select",
@@ -193,10 +194,19 @@ int main() {
                 rig.draw(view.arms(0), 0, action, .5f, view.weaponFX, pistol, 100);
                 saveScreen("pistol-" + name + "-" + action);
             }
+            Pawn remote = pistol;
+            remote.id = 9;
+            remote.pos = pistol.pos + look(pistol.yaw, 0) * 180;
+            remote.yaw += pi;
+            view.scene(pistol, referenceAspect, 0);
+            view.actor(remote, 1, .035f, &level);
+            view.weapon(pistol, referenceAspect, 1, .035f);
+            assert(!view.sidearms[unsigned(choice) - 1].empty());
+            saveScreen("pistol-" + name + "-match");
         };
-        checkPistol("Anaconda", 356, 17, 20853);
-        checkPistol("DesertEagle", 436, 12, 16383);
-        checkPistol("B93R", 446, 10, 24921);
+        checkPistol(Pistol::Anaconda);
+        checkPistol(Pistol::DesertEagle);
+        checkPistol(Pistol::B93R);
         if (view.fullM4 && view.hasSight) {
             Pawn rifle;
             rifle.pos = level.starts[0].front().pos;

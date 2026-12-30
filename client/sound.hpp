@@ -73,13 +73,13 @@ struct Sound {
         for (int i = 0; i < frames * 2; ++i)
             output[i] = std::clamp(output[i], -1.f, 1.f);
     }
-    void load(const std::string &name) {
+    void load(const std::string &name, const std::string &path = {}) {
         if (clips.count(name))
             return;
         SDL_AudioSpec spec{};
         Uint8 *buf;
         Uint32 bytes;
-        if (!SDL_LoadWAV(("assets/audio/" + name + ".wav").c_str(), &spec, &buf, &bytes))
+        if (!SDL_LoadWAV((path.empty() ? "assets/audio/" + name + ".wav" : path).c_str(), &spec, &buf, &bytes))
             throw std::runtime_error("Missing sound " + name);
         if (spec.freq != 44100 || spec.channels != 2 || spec.format != AUDIO_S16 || bytes % 4 ||
             !bytes) {
@@ -106,7 +106,27 @@ struct Sound {
         while (bank >> key >> source >> wave)
             load(key);
     }
+    bool extraSidearms = false;
+    bool pistolBank() {
+        for (const auto &spec : extraPistols) {
+            std::string name = spec.name, folder = "assets/pistols/" + name + "/";
+            for (auto file : {"motion.txt", "weapon.bin", "held.bin", "joints.bin", "hands.frames", "joints.frames"})
+                if (!std::ifstream(folder + file))
+                    return false;
+            for (auto effect : {"shot", "dry", "near", "far", "equip", "reload", "empty-reload"}) {
+                auto path = folder + effect + ".wav";
+                if (!std::ifstream(path))
+                    return false;
+                load(name + "-" + effect, path);
+            }
+        }
+        for (auto icon : {"deserteagle", "anaconda", "b93r"})
+            if (!std::ifstream(std::string("assets/inventory/weapon-") + icon + ".rgba"))
+                return false;
+        return true;
+    }
     Sound() {
+        extraSidearms = pistolBank();
         for (auto name : {"clips", "surfaces", "loadout", "legacy"})
             readBank(name);
         if (std::ifstream("assets/audio/callouts.txt"))
@@ -415,13 +435,14 @@ struct Sound {
         bool mp5 = p.mp5 && !pistol && clips.count("mp5-shot");
         bool m16 = p.m16 && !pistol && clips.count("m16-shot");
         bool ak = p.ak47 && !pistol && clips.count("ak-shot1");
-        if (pistol && p.magnum && clips.count("magnum-shot")) {
+        if (pistol && (p.pistol != Pistol::Standard || (p.magnum && clips.count("magnum-shot")))) {
+            std::string key = p.magnum ? "magnum" : p.item().name;
             if (listener.id == p.id)
-                play("magnum-shot", .57f, 0, -age);
+                play(key + "-shot", .57f, 0, -age);
             else {
                 auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
-                play("magnum-near", .58f * gain * gain, pan, -age);
-                play("magnum-far", .4f * gain * (1 - gain), pan, .15f - age);
+                play(key + "-near", .58f * gain * gain, pan, -age);
+                play(key + "-far", .4f * gain * (1 - gain), pan, .15f - age);
             }
         } else if (p.sniper() && clips.count("trg-shot")) {
             if (listener.id == p.id) {
