@@ -110,6 +110,11 @@ struct Match {
     std::mt19937 rng;
     std::string events;
     std::vector<G400> grenades;
+    struct WorldImpact {
+        Vec point, direction;
+        float distance;
+    };
+    std::vector<WorldImpact> worldImpacts;
     // One tick of notifications, separate from the legacy three-weapon feed.
     struct GrenadeEvent {
         enum Kind { Throw, Bounce, Explode, Damage, Kill } kind;
@@ -341,7 +346,10 @@ struct Match {
         p.spread.fired = true;
         Vec direction = shotDirection(p);
         bulletWhip(p, direction);
-        hit(p, direction);
+        auto impact = traceShot(p, direction);
+        if (!impact.target && impact.distance < p.item().reach)
+            worldImpacts.push_back({p.eye() + direction * impact.distance, direction, impact.distance});
+        applyHit(p, direction, impact);
     }
     static void hurt(Fighter &p, int damage) {
         if (!p.hp || p.shield > 0)
@@ -616,6 +624,7 @@ struct Match {
             fire(p);
     }
     void tick() {
+        worldImpacts.clear();
         for (auto &[id, p] : players) {
             p.landing = 0;
             p.flybys.clear();

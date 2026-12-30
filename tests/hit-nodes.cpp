@@ -39,11 +39,19 @@ static void flybys(World world, const Navigation &nav) {
     t.hp = 0;
     assert(!hears());
     t.hp = 100;
+    t.duck = false;
     s.yaw = s.pitch = 0;
     m.fire(s);
     assert(t.flybys.size() == 1);
+    assert(m.worldImpacts.empty()); // Pawn blocks the wall even during spawn protection.
+    t.pos.y = 300;
+    m.fire(s);
+    assert(m.worldImpacts.size() == 1);
+    const auto &hit = m.worldImpacts.front();
+    assert(std::abs(hit.point.x - 600) < .01f);
+    assert((hit.point - s.eye() - hit.direction * hit.distance).len() < .01f);
     m.tick();
-    assert(t.flybys.empty());
+    assert(t.flybys.empty() && m.worldImpacts.empty());
 }
 int main() {
     World world("build/assets/warehouse.txt");
