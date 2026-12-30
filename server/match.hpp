@@ -347,7 +347,7 @@ struct Match {
         p.spread.fired = true;
         Vec direction = shotDirection(p);
         bulletWhip(p, direction);
-        auto impact = traceShot(p, direction);
+        auto impact = traceShot(p, direction, true);
         if (!impact.target && impact.distance < p.item().reach)
             worldImpacts.push_back({p.eye() + direction * impact.distance, direction, impact.distance});
         applyHit(p, direction, impact);
@@ -395,9 +395,36 @@ struct Match {
                                          p.holdingG400 ? int(p.grenade.stage) : -1,
                                          p.grenade.ticks * dt);
     }
-    Impact traceShot(const Fighter &p, Vec dir) {
+    Impact traceShot(const Fighter &p, Vec dir, bool emitCover = false) {
         Vec o = p.eye();
-        Impact best{nullptr, world.trace(o, dir, p.item().reach), 0};
+        Impact best{nullptr, p.item().reach, 0};
+        // TraceComponent in SA2Weapon tests the opposite side of the entire
+        // component, including disjoint pieces and diagonal collision slices.
+        struct Span { float entry, exit, limit; };
+        std::map<int, Span> components;
+        if (p.weapon == Gurkha || world.cover.size() != world.boxes.size()) {
+            best.distance = world.trace(o, dir, best.distance);
+        } else {
+            for (size_t i = 0; i < world.boxes.size(); ++i) {
+                const auto &box = world.boxes[i];
+                auto material = world.cover[i];
+                if (!material.component) {
+                    best.distance = box.ray(o, dir, best.distance);
+                    continue;
+                }
+                float exit = 0;
+                float entry = box.ray(o, dir, 1e9f, &exit);
+                if (entry == 1e9f)
+                    continue;
+                auto &span = components.try_emplace(material.component,
+                    Span{entry, exit, material.thickness}).first->second;
+                span.entry = std::min(span.entry, entry);
+                span.exit = std::max(span.exit, exit);
+            }
+            for (auto &[id, span] : components)
+                if (span.exit - span.entry >= span.limit)
+                    best.distance = std::min(best.distance, span.entry);
+        }
         for (auto &[id, t] : players) {
             if (!t.active || id == p.id || !t.hp)
                 continue;
@@ -419,6 +446,15 @@ struct Match {
             zone(13, h - 25, h, 2.1f);
             zone(22, h * .43f, h - 25, 1);
             zone(16, 0, h * .43f, .3f);
+        }
+        if (emitCover && !components.empty()) {
+            std::vector<float> entries;
+            for (auto &[id, span] : components)
+                if (span.entry < best.distance)
+                    entries.push_back(span.entry);
+            std::sort(entries.begin(), entries.end());
+            for (float distance : entries)
+                worldImpacts.push_back({o + dir * distance, dir, distance});
         }
         return best;
     }

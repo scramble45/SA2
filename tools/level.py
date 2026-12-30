@@ -208,6 +208,8 @@ def read_level(directory):
                     all(actor.get(k, True) for k in ('bCollideActors', 'bBlockActors'))
                     and all(component.get(k, True) for k in ('CollideActors', 'BlockActors', 'BlockNonZeroExtent'))
                 )
+                if component.get('PhysMaterialOverride'):
+                    mesh['physical'] = pkg.path(component['PhysMaterialOverride'])
                 mesh['materials'] = []
                 if component.get('Materials'):
                     mesh['materials'] = [pkg.path(v) for v, in _array(component['Materials'], 'i')]
@@ -253,11 +255,11 @@ def transform(mesh, vertex):
     return tuple(a*x + b*y + c*z + d for a, b, c, d in matrix(mesh))
 
 
-def world_hulls(level, content):
+def world_hulls(level, content, *, owners=False):
     """Resolve collision separately from visible geometry. Include level blocking brushes."""
     for volume in level['volumes']:
         for convex in volume['hulls']:
-            yield volume['actor'], [transform(volume, v) for v in convex]
+            yield (volume if owners else volume['actor']), [transform(volume, v) for v in convex]
     packages = {p.stem.casefold(): p for p in Path(content).rglob('*.upk')}
     grouped = {}
     for mesh in level['meshes']:
@@ -275,7 +277,7 @@ def world_hulls(level, content):
                 body = props.get('BodySetup')
                 cache[idx] = hulls(pkg, body) if body else []
             for convex in cache[idx]:
-                yield mesh['mesh'].split('.')[-1], [transform(mesh, v) for v in convex]
+                yield (mesh if owners else mesh['mesh'].split('.')[-1]), [transform(mesh, v) for v in convex]
 
 
 def _bounds(points):

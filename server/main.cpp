@@ -75,7 +75,9 @@ int main(int argc, char **argv) try {
         World world;
         Navigation nav;
         explicit Level(std::string directory)
-            : world(directory + "warehouse.txt"), nav(directory + "navigation.txt") {}
+            : world(directory + "warehouse.txt"), nav(directory + "navigation.txt") {
+            world.loadCover(directory + "cover.txt");
+        }
     };
     HitTables hitTables;
     hitTables.load(assets);
@@ -87,6 +89,9 @@ int main(int argc, char **argv) try {
         if (map.id == 1 || std::ifstream(path + "warehouse.txt").good())
             levels.try_emplace(map.id, path);
     }
+    bool coverLoaded = std::all_of(levels.begin(), levels.end(), [](const auto &level) {
+        return !level.second.world.cover.empty();
+    });
     if (fill > 1 && levels.at(1).nav.nodes.empty())
         throw std::runtime_error("Missing navigation.txt for bots");
     auto listener = socket(AF_INET, SOCK_STREAM, 0);
@@ -157,7 +162,7 @@ int main(int argc, char **argv) try {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
                     c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1" +
-                                (hitTables.enabled ? " HN1\n" : "\n");
+                                (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
                 if (tag == "CQ_KnifeImpact") {

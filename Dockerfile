@@ -3,7 +3,7 @@
 FROM scratch
 WORKDIR /game
 COPY build/server-static /game/server
-COPY build/assets/warehouse.txt build/assets/navigation.txt /game/assets/
+COPY build/assets/warehouse.txt build/assets/navigation.txt build/assets/cover.txt /game/assets/
 COPY build/assets/hit-nodes/ /game/assets/hit-nodes/
 COPY build/assets/maps/ /game/assets/maps/
 USER 65532:65532

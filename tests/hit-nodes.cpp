@@ -72,10 +72,54 @@ static void flybys(World world, const Navigation &nav) {
         assert(scratch.owner == 1 && scratch.swing == i && std::abs(scratch.point.x - 48) < .01f);
     }
 }
+static void penetration(World world, const Navigation &nav) {
+    world.loadCover("build/assets/cover.txt");
+    assert(world.cover.size() == 874 && world.cover[775].thickness == 1000);
+    Match m(world, nav, 100, 0);
+    assert(m.join(1, "Shooter") && m.join(2, "Target"));
+    auto &s = m.players.at(1);
+    auto &t = m.players.at(2);
+    s.weapon = M4A1;
+    s.yaw = s.pitch = 0;
+    s.pos = {1960, 310, 1192};
+    t.pos = {1960, 410, 1192};
+    Vec along{0, 1, 0};
+    assert(world.trace(s.eye(), along) == 22);
+    assert(m.traceShot(s, along, true).target == &t);
+    assert(m.worldImpacts.size() == 1 && m.worldImpacts.front().distance == 22);
+    m.worldImpacts.clear();
+
+    s.pos = {};
+    t.pos = {100, 0, 0};
+    t.shield = 0;
+    world.boxes = {{{40, -200, 0}, {50, 200, 200}}, {{20, -200, 0}, {30, 200, 200}}};
+    world.cover = {{1, 30}, {1, 30}};
+    Vec forward{1, 0, 0};
+    // Strict threshold includes the gap between pieces of one component.
+    assert(m.traceShot(s, forward).distance == 20);
+    world.cover = {{1, 31}, {1, 31}};
+    assert(m.traceShot(s, forward).target == &t);
+    assert(m.traceShot(s, look(pi / 4)).distance < 29);
+    s.weapon = Gurkha;
+    assert(m.traceShot(s, forward).distance == 20);
+    s.weapon = USP45;
+    world.cover = {{1, 11}, {2, 11}};
+    m.fire(s);
+    assert(t.hp < 100 && m.worldImpacts.size() == 2);
+    assert(m.worldImpacts[0].distance < m.worldImpacts[1].distance);
+    world.cover[0] = {};
+    assert(m.traceShot(s, forward).distance == 40);
+    t.pos.x = 25;
+    t.hp = 100;
+    m.worldImpacts.clear();
+    assert(m.traceShot(s, forward, true).target == &t && m.worldImpacts.empty());
+}
+
 int main() {
     World world("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
     flybys(world, nav);
+    penetration(world, nav);
     HitTables tables;
     tables.load("build/assets");
     assert(tables.enabled);

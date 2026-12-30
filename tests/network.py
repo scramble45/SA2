@@ -47,6 +47,8 @@ with ExitStack() as stack:
         assert b'SP1' in welcome and b'BW1' in welcome and b'BI1' in welcome and b'BD1' in welcome and b'KI1' in welcome
         if target == address and (build / 'assets/hit-nodes/Male.nodes').is_file():
             assert b'HN1' in welcome
+        if target == address and (build / 'assets/cover.txt').is_file():
+            assert b'WP1' in welcome
         pid = welcome[1]
         created = expect(stream, b'SA_CreateRoom')
         assert created[2:]==[b'0', b'1']

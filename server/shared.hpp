@@ -172,8 +172,8 @@ struct Box {
                p.y < hi.y + pawnRadius;
     }
     // Slab intersection. The direction is normalized and the result is in Unreal units.
-    float ray(Vec o, Vec d, float limit) const {
-        float enter = 0, leave = limit;
+    float ray(Vec o, Vec d, float limit, float *exit = nullptr) const {
+        float enter = 0, leave = exit ? 1e9f : limit;
         auto axis = [&](float a, float b, float x, float v) {
             if (std::abs(v) < .000001f)
                 return x >= a && x <= b;
@@ -182,9 +182,12 @@ struct Box {
             leave = std::min(leave, std::max(t, u));
             return enter <= leave;
         };
-        return axis(lo.x, hi.x, o.x, d.x) && axis(lo.y, hi.y, o.y, d.y) && axis(lo.z, hi.z, o.z, d.z)
-                   ? enter
-                   : limit;
+        if (!axis(lo.x, hi.x, o.x, d.x) || !axis(lo.y, hi.y, o.y, d.y) ||
+            !axis(lo.z, hi.z, o.z, d.z) || enter >= limit)
+            return limit;
+        if (exit)
+            *exit = leave;
+        return enter;
     }
 };
 struct Spawn {
@@ -209,6 +212,31 @@ struct World {
     std::vector<Ladder> ladders;
     std::vector<Box> boxes;
     std::vector<Box> water;
+    struct Cover {
+        int component = 0;
+        float thickness = 0;
+    };
+    std::vector<Cover> cover;
+    void loadCover(const std::string &path) {
+        std::ifstream in(path);
+        if (!in)
+            return; // Older local packs have solid collision only.
+        std::string version;
+        size_t count, index;
+        if (!(in >> version >> count) || version != "C1" || count != boxes.size())
+            throw std::runtime_error("Mismatched cover table " + path);
+        cover.assign(count, {});
+        while (in >> std::ws && !in.eof()) {
+            Cover c;
+            Box b;
+            if (!(in >> index >> c.component >> c.thickness >> b.lo >> b.hi) ||
+                index >= count || cover[index].component || c.component <= 0 ||
+                !(c.thickness > 0 && c.thickness <= 1000) ||
+                (b.lo - boxes[index].lo).len() > .01f || (b.hi - boxes[index].hi).len() > .01f)
+                throw std::runtime_error("Invalid cover record " + path);
+            cover[index] = c;
+        }
+    }
     std::vector<Spawn> starts[2];
     explicit World(const std::string &path) {
         std::ifstream in(path);

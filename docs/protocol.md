@@ -66,3 +66,5 @@ The optional `BI1` capability enables `CQ_BulletImpact`. For each firearm shot t
 Servers advertising `BD1` also accept `CQ_BulletDecal`. When both BI1 and BD1 are requested, existing SN_BulletImpact messages reach observers within 4,000 units for hits with travel under 4,000 units. Older BI1 listeners retain the 350-unit audio radius. This extension does not change damage or penetration.
 
 Servers advertising `KI1` accept `CQ_KnifeImpact` independently of BI1. A melee contact with scenery sends `SN_KnifeImpact x y z dx dy dz distance swing owner` within 350 units, extended to 4,000 with BD1. Swing 0 and 1 are the two normal contacts and 2 is the heavy attack. Owner is the attacking player ID. A pawn hit on any of the four trace rays suppresses the scenery event.
+
+`WP1` in the welcome line indicates that the server loaded cover tables for every available arena. Clients need no new request. BI1 listeners receive the entry points of penetrated components in shot order, followed by any final solid impact. Pawn hits retain the existing hit event.

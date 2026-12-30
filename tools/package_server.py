@@ -13,7 +13,7 @@ def package():
         raise ValueError("Run make image-data before packaging the server")
     names = ["Dockerfile", "fly.toml", ".dockerignore", "docs/hosting.md", "build/server-static"]
     for level in dirs:
-        for table in ("warehouse.txt", "navigation.txt"):
+        for table in ("warehouse.txt", "navigation.txt", "cover.txt"):
             names.append((ROOT / level / table).relative_to(ROOT).as_posix())
     for family in ('Male', 'Female'):
         for suffix in ('nodes', 'pose', 'motion', 'actions', 'grenade'):

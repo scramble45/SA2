@@ -59,6 +59,7 @@ data:
 	python3 tools/map_art.py
 	python3 tools/particles.py
 	python3 tools/map_collision.py
+	python3 tools/penetration.py
 	python3 tools/surfaces.py
 	python3 tools/impact_surfaces.py
 check: native fly.toml
@@ -123,6 +124,7 @@ image-data: build/server-static
 	python3 tools/level.py --collision build/assets/warehouse.txt
 	python3 tools/navigation.py
 	python3 tools/map_collision.py
+	python3 tools/penetration.py
 	python3 tools/locomotion.py --family m_blue01 --family f_blue01
 	python3 tools/hit_nodes.py
 build/server-static: $(SERVER) $(SHARED) | build

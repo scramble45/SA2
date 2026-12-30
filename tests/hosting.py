@@ -25,7 +25,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert nodes == {f'{family}.{suffix}' for family in ('Male', 'Female')
                      for suffix in ('nodes', 'pose', 'motion', 'actions', 'grenade')}
     maps = [f for f in tables if f.name in ('warehouse.txt', 'navigation.txt')]
-    assert len(maps) == 26 and len(tables) == 36
+    assert len(maps) == 26 and len(tables) == 49
+    assert sum(f.name == "cover.txt" for f in tables) == 13
     assert (build / 'server-static').read_bytes() == (root / 'build/server-static').read_bytes()
     subprocess.run([sys.executable, str(root / 'tests/network.py')], check=True,
                    env=dict(os.environ, SA2_TEST_DATA=str(build), SA2_TEST_SERVER='server-static'))
