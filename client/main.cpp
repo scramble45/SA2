@@ -295,7 +295,9 @@ struct Game {
                 !std::isfinite(distance) || distance < 0 || distance > 1000000)
                 return false;
             const auto &level = view.level;
-            auto material = level.surfaces.lookup(level.receiver, point, dir);
+            ImpactSurfaces::Face face;
+            auto material = level.surfaces.lookup(level.receiver, point, dir, &face);
+            view.bulletDecals.place(face, dir, distance, clock);
             sound.bulletImpact(self, point, material, distance);
             return true;
         }
@@ -349,6 +351,8 @@ struct Game {
             while (in >> capability)
                 if (capability == "SP1")
                     stream.output += "CQ_Spread\n";
+                else if (capability == "BD1" && !view.bulletDecals.sets.empty())
+                    stream.output += "CQ_BulletDecal\n";
                 else if (capability == "BI1" && sound.clips.count("call-Bullet-Stone-1")) {
                     serverImpacts = true;
                     stream.output += "CQ_BulletImpact\n";
@@ -630,6 +634,7 @@ struct Game {
         if (spawn) {
             reticle = {};
             if (newRound) {
+                view.bulletDecals.stamps.clear();
                 idle = {};
                 announcer = {};
                 revengeTarget = -1;
@@ -775,6 +780,7 @@ struct Game {
         for (const auto &g : grenades.flights)
             view.projectile(g.sample(elapsed), g.age * dt + elapsed, g.vel.len());
         view.blastDecals.draw(view.level.receiver, clock);
+        view.bulletDecals.draw(clock);
         view.blood.scene(view.level.receiver, camera, clock);
         view.weaponFX.drawExplosions(clock);
         post.apply(&view.env, 50, prefs.fireEffect && self.hp && fireCamera.blur(clock));

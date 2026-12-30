@@ -1,7 +1,7 @@
 #pragma once
 #include "blast_decals.hpp"
 #include "blood.hpp"
-#include "impact.hpp"
+#include "bullet_decals.hpp"
 #include "light_volume.hpp"
 #include "hit_nodes.hpp"
 #include "locomotion.hpp"
@@ -699,6 +699,7 @@ struct View {
     LevelView level;
     WeaponFX weaponFX;
     BlastDecals blastDecals;
+    BulletDecals bulletDecals;
     Blood blood;
     void wound(const HitEvent &hit, const Pawn &victim, float time, bool local) {
         if (!prefs.blood || !hit.located())

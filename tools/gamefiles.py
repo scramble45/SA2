@@ -65,6 +65,9 @@ def inventory(root=ROOT):
         sprite("menu-details/" + name)
     for index in (1, 4, 7, 9, 15, 19, 26, 29, 32, 36, 40, 44, 48, 52, 56, 60, 68, 72, 75):
         sprite(f"menu-details/kill-event-{index}")
+    add("weapon-fx/bullets.txt")
+    for index in range(29):
+        sprite(f"weapon-fx/bullet-{index}")
     add("weapon-fx/bursts.txt")
     add("weapon-fx/g400.txt")
     sprite("weapon-fx/g400-scorch")

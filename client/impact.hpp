@@ -90,7 +90,14 @@ struct ImpactSurfaces {
             "Ice", "Through"};
         return id > 0 && id <= 14 ? names[id] : nullptr;
     }
-    const char *lookup(const Receiver &opaque, Vec point, Vec direction) const {
+    struct Face {
+        const Receiver *receiver = nullptr;
+        const char *material = nullptr;
+        Vec point, normal;
+    };
+    const char *lookup(const Receiver &opaque, Vec point, Vec direction, Face *face = nullptr) const {
+        if (face)
+            *face = {};
         if (sections.empty())
             return nullptr;
         // Collision boxes can sit just inside or outside the visible wall.
@@ -104,6 +111,8 @@ struct ImpactSurfaces {
                 if (receiver->trace(point - ray * .1f, ray, best + .1f, p, normal, &hit)) {
                     best = (p - point).len();
                     result = sample(hit);
+                    if (face)
+                        *face = {receiver, result, p, normal * sign};
                     if (best < .001f)
                         return result;
                 }
