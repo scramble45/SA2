@@ -44,6 +44,15 @@ class SecondaryEvidence(unittest.TestCase):
             self.assertNotIn('Crosshair_Socket', part['sockets'])
             self.assertNotIn('DotSight_socket', part['sockets'])
 
+    def test_pistol_aim_modes(self):
+        pistols = {k: v for k, v in self.weapons.items() if k.startswith('SA2WeapPistol_')}
+        self.assertEqual(len(pistols), 12)
+        for name, weapon in pistols.items():
+            with self.subTest(name=name):
+                self.assertEqual(weapon['ZoomedFireMode'], [])
+                self.assertEqual(weapon['profiles'], [])
+                self.assertIsNone(weapon.get('Sight'))
+
     def test_variants(self):
         parts = self.evidence['m4_parts']
         self.assertEqual(parts['override'], ['PartType_Sight'])

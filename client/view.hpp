@@ -635,12 +635,15 @@ struct RifleSight {
         }
     }
     ~RifleSight() { freeModel(parts); }
-    void draw(float amount, bool firstPerson = false) {
+    void draw(float amount, bool firstPerson = false, Vec handle = {}) {
         modelDetail(parts, detail);
         drawBatch(parts[0]);
         if (amount < .75f)
             drawBatch(parts[1]);
+        glPushMatrix();
+        glTranslatef(handle.x, handle.y, handle.z);
         drawBatch(parts[2]);
+        glPopMatrix();
         drawBatch(parts[3]);
         glass.draw(parts[4], firstPerson ? amount : 0.f);
     }
@@ -717,6 +720,12 @@ struct RiggedWeapon {
         }
     }
     ~RiggedWeapon() { freeModel(gun); }
+    // The flip rail shares the stock charging handle. Joint 3 only translates
+    // across all 566 M4A1 frames, including the pull during selection.
+    Vec handleOffset(size_t a, size_t b, float k) const {
+        return joint.at(a * jointCount + 3).transform({}) * (1 - k) +
+               joint.at(b * jointCount + 3).transform({}) * k;
+    }
     void draw(Hands &arms, int family, const std::string &action, float phase, const WeaponFX &fx,
               const Pawn &p, float age, bool visible = true, RifleSight *optic = nullptr, float aim = 0) {
         auto &clip = motion.clips.at(action);
@@ -758,7 +767,7 @@ struct RiggedWeapon {
         index = 0;
         for (auto &batch : gun) {
             if (optic && !index) {
-                optic->draw(aim, true);
+                optic->draw(aim, true, handleOffset(a, b, k));
                 index += batch.vertices.size();
                 continue;
             }

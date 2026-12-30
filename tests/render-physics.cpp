@@ -172,6 +172,30 @@ int main() {
     {
         World level("assets/warehouse.txt");
         View view(arena(1));
+        if (view.fullM4 && view.hasSight) {
+            Pawn rifle;
+            rifle.pos = level.starts[0].front().pos;
+            rifle.yaw = level.starts[0].front().yaw;
+            rifle.hp = 100;
+            auto &rig = view.rifleRig(rifle);
+            auto &select = rig.motion.clips.at("select");
+            assert(select.front() <= 487 && select.back() >= 487);
+            assert(rig.handleOffset(0, 0, 0).len() < .001f);
+            assert((rig.handleOffset(487, 488, 0) - Vec{-5.961057f, 0, 0}).len() < .001f);
+            assert(std::abs(rig.handleOffset(486, 487, .5f).x + 5.957692f) < .0001f);
+            rifle.draw = rifle.item().swap * (1.f - float(487 - select.front()) / (select.size() - 1));
+            view.scene(rifle, referenceAspect, 0);
+            view.weapon(rifle, referenceAspect, 0, 100, -1, 0, {}, true);
+            assert(view.sight && view.sight->parts[2].vertices.size() == 2064);
+            saveScreen("m4-sight-select");
+            rifle.draw = 0;
+            view.scene(rifle, referenceAspect, 0);
+            view.weapon(rifle, referenceAspect, 0, 100, -1, 0, {}, true, 1);
+            unsigned char center[4];
+            glReadPixels(480, 270, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, center);
+            assert(center[0] > 190 && center[1] < 100 && center[2] < 100);
+            saveScreen("m4-sight-aim");
+        }
         auto wall = [&](Vec p, const char *expected) {
             ImpactSurfaces::Face face;
             auto name = view.level.surfaces.lookup(view.level.receiver, p, {1, 0, 0}, &face);
