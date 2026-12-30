@@ -268,7 +268,7 @@ struct View {
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         float side = nearPlane * std::tan(fov * pi / 360);
-        glFrustum(-side, side, -side / aspect, side / aspect, nearPlane, 15000);
+        glFrustum(-side, side, -side / aspect, side / aspect, nearPlane, 1000000);
         glMatrixMode(GL_MODELVIEW);
         // UE uses +X forward, +Y right and +Z up.
         float axes[] = {0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1};

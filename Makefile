@@ -2,7 +2,7 @@ CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/catalog.hpp server/shared.hpp server/net.hpp
-CLIENT = client/main.cpp client/view.hpp client/hud.hpp client/sound.hpp
+CLIENT = client/main.cpp client/menu.hpp client/view.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
@@ -27,10 +27,20 @@ data:
 	python3 tools/models.py
 	python3 tools/sfx.py
 	python3 tools/ui.py
+	python3 tools/menu.py
+	python3 tools/characters.py
+	python3 tools/radar.py
+	python3 tools/preview_cameras.py
+	python3 tools/map_art.py
+	python3 tools/map_collision.py
 check: native
 	python3 tools/server_contract.py
 	python3 tests/test_lighting.py
 	python3 tests/placements.py
+	python3 tests/test_map_collision.py
+	python3 tools/map_art.py --check
+	$(CXX) $(FLAGS) tests/map_routes.cpp -o build/map-routes
+	build/map-routes > build/map-coverage.json
 	$(CXX) $(FLAGS) tests/lobby.cpp -o build/test-lobby
 	build/test-lobby
 	$(CXX) $(FLAGS) tests/routes.cpp -o build/routes
@@ -48,6 +58,7 @@ build/libwinpthread-1.dll: | build
 image-data: build/server-static
 	python3 tools/level.py --collision build/assets/warehouse.txt
 	python3 tools/navigation.py
+	python3 tools/map_collision.py
 build/server-static: $(SERVER) $(SHARED) | build
 	test "$$(uname -sm)" = "Linux x86_64"
 	$(CXX) $(FLAGS) -static -s $< -o $@

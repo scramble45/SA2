@@ -87,24 +87,35 @@ def bind_pose(bones):
 def weapon_socket(content, team):
     """Read the attachment point directly from the corresponding character UPK."""
     path = content / 'Character/CH_Original/PC_Original/PC_Third_Person/PC_TP_Male'
-    package = Package(path / f'PC_TP_Male_{team}01.upk')
+    return read_socket(path / f'PC_TP_Male_{team}01.upk')
+
+
+def read_socket(path):
+    package = Package(path)
     for i, entry in package.exports.items():
         if entry.kind == 'SkeletalMeshSocket':
             tags, _ = package.properties(i)
             if tags['SocketName'] == 'WeaponPoint':
-                transform = matrix(dict(location=tags['RelativeLocation'],
-                                        rotation=tags['RelativeRotation'],
+                transform = matrix(dict(location=tags.get('RelativeLocation', (0., 0., 0.)),
+                                        rotation=tags.get('RelativeRotation', (0, 0, 0)),
                                         scale=tags.get('RelativeScale', (1., 1., 1.)),
                                         pre_pivot=(0., 0., 0.)))
                 return tags['BoneName'].encode(), np.asarray(transform)
-    raise ValueError(f'Missing WeaponPoint socket for {team}01')
+    raise ValueError(f'Missing WeaponPoint socket in {path}')
 
 
 def third_person(archive, team, content, package, pieces, prefix, out):
     """Skin the authored rifle and movement tracks and attach the weapon."""
     paths = [SOLDIER.format(team) + suffix + '.psk' for suffix in ('', '_Hair', '_Bag')]
+    emit_body(archive, paths, weapon_socket(content, team), package, pieces, prefix, out)
+
+
+def emit_body(archive, paths, attachment, package, pieces, prefix, out,
+              clips=(2036, 2057, 2037, 2002, 2194)):
+    """Sample one character's own rig, attachments, weapon socket and sequence exports."""
+    ready, walk, sit, crouch, fall = clips
     bones = skeleton(chunks(archive.read(paths[0])))
-    name, socket = weapon_socket(content, team)
+    name, socket = attachment
     helper = list(bones['f0']).index(name)
     components = []
     for path in paths:
@@ -137,21 +148,21 @@ def third_person(archive, team, content, package, pieces, prefix, out):
     for path in pieces:
         pts = records(chunks(archive.read(path)), 'PNTS0000', '(3,)<f4')
         rifle[path] = pts * [1., -1., 1.]
-    _, ready_r, ready_t = raw_tracks(package, 2036, 'W_Ready_AR', bones)
+    _, ready_r, ready_t = raw_tracks(package, ready, 'W_Ready_AR', bones)
     standing = pose(ready_r[0], ready_t[0])
     meshes = [mesh(archive, path, posed=xyz, selection=selection)
               for path, xyz in standing.items()]
     write(archive, out / f'{prefix}soldier.bin', meshes)
     order = [item for parts in selection.values() for item in parts]
 
-    for suffix, clips in [
-        ('', [(2057, 'M_AR_Walk_F', range(20))]),
-        ('-crouch', [(2037, 'W_Sit_Ready_AR', range(1)), (2002, 'M_AR_Sit_F', range(30))]),
-        ('-death', [(2194, 'D_Head_B', range(0, 46, 5))]),
+    for suffix, sequences in [
+        ('', [(walk, 'M_AR_Walk_F', range(20))]),
+        ('-crouch', [(sit, 'W_Sit_Ready_AR', range(1)), (crouch, 'M_AR_Sit_F', range(30))]),
+        ('-death', [(fall, 'D_Head_B', range(0, 46, 5))]),
     ]:
         filename = out / f'{prefix}soldier{suffix}.frames'
         with filename.open('wb') as file:
-            for export, name, samples in clips:
+            for export, name, samples in sequences:
                 _, rotations, locations = raw_tracks(package, export, name, bones)
                 if samples[-1] >= len(rotations):
                     raise ValueError(f'Missing animation frames in {name}')
@@ -173,7 +184,7 @@ def skin(table, points, delta, shift):
     return result / np.bincount(idx, weights=w, minlength=len(points))[:, None]
 
 
-def mesh(archive, path, posed=None, selection=None):
+def mesh(archive, path, posed=None, selection=None, slot_textures=None):
     table = chunks(archive.read(path))
     points = records(table, 'PNTS0000', '(3,)<f4').astype(float)
     wedges = records(table, 'VTXW0000', '<u4,(2,)<f4,V4')
@@ -198,21 +209,28 @@ def mesh(archive, path, posed=None, selection=None):
                        unit(face_normals)[:, None, :], normals)
     vertices = np.concatenate([xyz, normals, uv], axis=2).astype('<f4')
     for i, name in enumerate(materials):
-        parent = PurePosixPath(path).parent
-        mat = archive.read(str(parent / (name.decode() + '.mat'))).decode()
-        fields = dict(s.split('=', 1) for s in mat.splitlines() if '=' in s)
-        # Eyelashes need an opacity channel and the lens has no diffuse map.
-        if 'Diffuse' not in fields or b'Eyelashes' in name:
-            continue
-        tex = fields['Diffuse'] + '.tga'
-        path_tga = SHARED + tex if tex == 'Eye_D.tga' else str(parent / tex)
+        if slot_textures is not None:
+            path_tga = slot_textures[i]
+        else:
+            filename = name.decode() + '.mat'
+            mat = str(PurePosixPath(path).parent / filename)
+            if mat not in archive.NameToInfo:
+                # Some Blue meshes reference a single shared material in the Red folder.
+                mat, = [n for n in archive.namelist() if n.endswith('/' + filename)]
+            lines = archive.read(mat).decode().splitlines()
+            fields = dict(s.split('=', 1) for s in lines if '=' in s)
+            # Eyelashes need an opacity channel and the lens has no diffuse map.
+            if 'Diffuse' not in fields or b'Eyelashes' in name:
+                continue
+            tex = fields['Diffuse'] + '.tga'
+            path_tga = SHARED + tex if tex == 'Eye_D.tga' else str(PurePosixPath(mat).parent / tex)
         mask = (faces['f1'] == i) & (np.linalg.norm(face_normals, axis=1) > 1e-8)
         if selection is not None:
             selection.setdefault(path_tga, []).append((path, idx[mask].ravel()))
         yield path_tga, vertices[mask].reshape(-1, 8)
 
 
-def write(archive, target, meshes):
+def write(archive, target, meshes, images=None):
     grouped = {}
     for batches in meshes:
         for name, rows in batches:
@@ -224,7 +242,7 @@ def write(archive, target, meshes):
             values = np.concatenate(parts).astype('<f4', copy=False)
             if not len(values) or not np.isfinite(values).all():
                 raise ValueError(f'Bad vertices in {name}')
-            with Image.open(BytesIO(archive.read(name))) as image:
+            with (images[name] if images is not None else Image.open(BytesIO(archive.read(name)))) as image:
                 out.write(BATCH.pack(len(values), image.width, image.height))
                 out.write(image.convert('RGB').tobytes())
             out.write(values.tobytes())
@@ -234,20 +252,13 @@ def write(archive, target, meshes):
           np.min(bounds, axis=0).round(2), np.max(bounds, axis=0).round(2))
 
 
-def first_person(archive, animation, team, prefix, out):
-    path = ARMS.format(team)
+def first_person(archive, animation, team, prefix, out, *, path=None, images=None):
+    path = path or ARMS.format(team)
     table = chunks(archive.read(path))
     arms = skeleton(table)
     gun = skeleton(chunks(archive.read(RIFLE.format('Upper'))))
     frames, positions = bind_pose(arms)
     points = records(table, 'PNTS0000', '(3,)<f4').astype(float)
-    wedges = records(table, 'VTXW0000', '<u4,(2,)<f4,V4')
-    faces = records(table, 'FACE0000', '(3,)<u2,u1,u1,<u4')
-    order = np.argsort(faces['f1'], kind='stable')
-    # Both glove and sleeve batches are fully opaque, with no degenerate faces.
-    vertex_ids = wedges['f0'][faces['f0'][order]].ravel()
-    if len(vertex_ids) != {'Blue': 22212, 'Red': 20694}[team]:
-        raise ValueError('Unexpected first-person topology')
     gun_file, mag_file = StringIO(), StringIO()
     with (out / f'{prefix}arms.frames').open('wb') as file:
         poses = motion(animation, gun, arms, positions, frames, gun_file, mag_file)
@@ -256,7 +267,13 @@ def first_person(archive, animation, team, prefix, out):
             if not np.isfinite(moved).all():
                 raise ValueError(f'Invalid motion data at frame {index}')
             if index == 0:
-                write(archive, out / f'{prefix}arms.bin', [mesh(archive, path, posed=moved)])
+                selection = {}
+                slots = list(images) if images is not None else None
+                batches = mesh(archive, path, posed=moved, selection=selection, slot_textures=slots)
+                write(archive, out / f'{prefix}arms.bin', [batches], images)
+                vertex_ids = np.concatenate([ids for parts in selection.values() for _, ids in parts])
+                if path == ARMS.format(team) and len(vertex_ids) != {'Blue': 22212, 'Red': 20694}[team]:
+                    raise ValueError('Unexpected first-person topology')
             file.write(moved[vertex_ids].astype('<f4').tobytes())
     return gun_file.getvalue(), mag_file.getvalue()
 

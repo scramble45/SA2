@@ -34,11 +34,11 @@ def _pixels(p, index):
     raise ValueError(f'Unsupported lightmap pixels in export {index}')
 
 
-def _region(image, scale, bias):
+def _region(image, scale, bias, border=1):
     # Atlas coordinates refer to the interior, with one padding texel per side.
     height, width = image.shape[:2]
-    x, y = round(bias[0]*width)-1, round(bias[1]*height)-1
-    w, h = round(scale[0]*width)+2, round(scale[1]*height)+2
+    x, y = round(bias[0]*width)-border, round(bias[1]*height)-border
+    w, h = round(scale[0]*width)+2*border, round(scale[1]*height)+2*border
     if min(x, y) < 0 or w != h or x+w > width or y+h > height:
         raise ValueError('Unexpected Warehouse lightmap subregion')
     return image[y:y+h, x:x+w]
@@ -81,12 +81,15 @@ def _component(p, index):
 
 
 def _dominant(directory):
-    env = Package(directory / 'Final_WareHouse_ArtEnv.umap')
+    return dominant_light(Package(directory / 'Final_WareHouse_ArtEnv.umap'))
+
+
+def dominant_light(env):
     actor = next(i for i, obj in env.exports.items() if obj.kind == 'DominantDirectionalLight')
     props, _ = env.properties(actor)
     d = _component(env, props['LightComponent'])
-    color = np.array(d['LightColor'][:3][::-1], dtype=np.float32) / 255
-    pitch = props['Rotation'][0] * 2*np.pi / 65536
+    color = np.array(d.get('LightColor', (255, 255, 255))[:3][::-1], dtype=np.float32) / 255
+    pitch = props.get('Rotation', (-16384, 0, 0))[0] * 2*np.pi / 65536
     return d['LightGuid'], (color**2.2 * d.get('Brightness', 1) * -np.sin(pitch)).astype('f4')
 
 
@@ -134,24 +137,31 @@ def _patches(directory):
         info = _binding(p, d['StaticMeshComponent'])
         if not info:
             continue
-        color, direction, a, b, scale, bias, shadow = info
-        rgb = linear[_region(pixels(color), scale, bias)] * np.asarray(a, dtype='f4')
-        basis = linear[_region(pixels(direction), scale, bias)] * np.asarray(b, dtype='f4')
-        # For a flat tangent-space normal all three directional weights are equal.
-        rgb *= basis.mean(axis=2, keepdims=True)
-        if shadow:
-            mask, _ = p.properties(shadow)
-            if mask['LightGuid'] != guid or mask['bIsShadowFactorTexture']:
-                raise ValueError(f'Unexpected shadow mask {shadow}')
-            distance = _region(pixels(mask['Texture']), mask['CoordinateScale'], mask['CoordinateBias'])
-            if distance.shape != rgb.shape[:2]:
-                raise ValueError(f'Unmatched shadow resolution in export {shadow}')
-            # Approximate the dominant light using the stored signed-distance mask.
-            coverage = np.clip((distance.astype('f4') - 120) / 15, 0, 1)
-            rgb += sunlight * coverage[:, :, None]
-        # The GL combine stage doubles this gamma-space multiplier.
-        patch = np.rint(np.minimum(255, 127.5 * (rgb ** (1 / 2.2)))).astype('u1')
-        yield obj.name, patch
+        yield obj.name, decode_patch(p, pixels, info, (guid, sunlight), linear)
+
+
+def decode_patch(p, pixels, info, sun, linear, border=1):
+    """Decode the first LOD using the map's dominant light when available."""
+    color, direction, a, b, scale, bias, shadow = info
+    rgb = linear[_region(pixels(color), scale, bias, border)] * np.asarray(a, dtype='f4')
+    basis = linear[_region(pixels(direction), scale, bias, border)] * np.asarray(b, dtype='f4')
+    # For a flat tangent-space normal all three directional weights are equal.
+    rgb *= basis.mean(axis=2, keepdims=True)
+    if shadow and sun is not None:
+        guid, sunlight = sun
+        mask, _ = p.properties(shadow)
+        if mask['LightGuid'] != guid or mask['bIsShadowFactorTexture']:
+            raise ValueError(f'Unexpected shadow mask {shadow}')
+        distance = _region(pixels(mask['Texture']), mask['CoordinateScale'],
+                           mask.get('CoordinateBias', (0, 0)), border)
+        if distance.shape != rgb.shape[:2]:
+            raise ValueError(f'Unmatched shadow resolution in export {shadow}')
+        # Approximate the dominant light using the stored signed-distance mask.
+        coverage = np.clip((distance.astype('f4') - 120) / 15, 0, 1)
+        rgb += sunlight * coverage[:, :, None]
+    # The GL combine stage doubles this gamma-space multiplier.
+    patch = np.rint(np.minimum(255, 127.5 * (rgb ** (1 / 2.2)))).astype('u1')
+    return patch
 
 
 class LightAtlas:

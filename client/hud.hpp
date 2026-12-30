@@ -44,6 +44,7 @@ struct Hud {
     Sprite redHP{"health-red"}, blueHP{"health-blue"}, board{"scoreboard"};
     Sprite redRow{"row-red"}, blueRow{"row-blue"}, loading, weapon{"m4a1-icon"};
 
+    std::map<int, Sprite> portraits;
     GLuint font;
     unsigned char advance[96];
     const int red = 0xf48f8f, blue = 0x8bf5ff, white = 0xf1f5f7, grey = 0xa6b4bf, yellow = 0xffcb58,
@@ -249,7 +250,11 @@ struct Hud {
                 rect(cx - 98, 708, 196 * (1 - p.reload / reloadTime), 5, yellow);
             }
         }
-        (p.team ? blueHP : redHP).draw(0, 881);
+        if (p.character < 2)
+            (p.team ? blueHP : redHP).draw(0, 881);
+        else
+            portraits.try_emplace(p.character, "health-" + families.at(p.character).key)
+                .first->second.draw(0, 881);
         text(93, 1013, 60, std::to_string(p.hp), p.hp < 35 ? red : white, .5);
         text(241, 1013, 60, std::to_string(p.armor), white, .5);
         float x = width - 372;

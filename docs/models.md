@@ -83,3 +83,7 @@ The [outer archive evidence](archives.md) identifies the supplied containers. Th
 | `Anim_PC_Third_Male.upk` | `82341eaab6baf3fef13cd6da0b0c5c6e780db7d094fc6aa9154c0223a7020a62` |
 | `PC_TP_Male_Blue01.upk` | `be6341e026aa0c09eea82f05e88dbe47b34d4d0308874761555e8d45f9978c88` |
 | `PC_TP_Male_Red01.upk` | `c7b86d50032cfc6e2d433daf8ef6174ded79e4ea98e930f9e3c719bc0791c3c6` |
+
+## Character selection
+
+Run `python3 tools/characters.py` following the default model build. It writes per-character body, hands and frame data for all 16 additional [menu families](menu.md). The renderer selects a body for the server-assigned family and loads that player's first-person hands. Female character movement uses the original female animation exports 1745, 1737, 1746, 1728 and 1853. The two female families with numbers 04 and 05 have PSK models but lack corresponding gameplay packages. The importer uses their W_Helper attachment after verifying the same relative transform in the other eight female packages. The lobby displays a rotatable version of the gameplay model with its ready pose. Original lobby-specific models, animation blending and secondary hair physics remain outstanding.

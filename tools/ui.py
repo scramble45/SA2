@@ -185,11 +185,11 @@ def save(out, name, image):
     print(path, *image.size)
 
 
-def health(sprites, team, atlas, widths):
+def health(sprites, team, atlas, widths, image=None):
     # SA2HUD_HPAndAmmo sprite 56, frame 1, local origin (0, 881).
     panel = Image.new('RGBA', (296, 199))
     red = team == 'red'
-    portrait = sprites[1 if red else 3]
+    portrait = sprites[image or (1 if red else 3)]
     size = tuple(round(x*.7) for x in portrait.size)
     panel.alpha_composite(portrait.resize(size, Image.Resampling.LANCZOS), (13, 7) if red else (15, 9))
     panel.alpha_composite(sprites[38], (0, 88))
@@ -264,6 +264,13 @@ def build(root, out):
     for name, index in [('red', 1), ('blue', 3)]:
         save(out, 'portrait-' + name, hp[index])
         save(out, 'health-' + name, health(hp, name, atlas, widths))
+
+    # Matching normal portrait frames of SA2HUD_HPAndAmmo and SA2ChaImgKit.
+    for key, pair in zip(['m02', 'm03', 'f01', 'f02', 'f03', 'f04', 'f05', 'f06'],
+                         [(5, 7), (35, 33), (9, 11), (13, 15), (17, 19),
+                          (21, 23), (25, 27), (29, 31)], strict=True):
+        for team, index in zip(['red', 'blue'], pair):
+            save(out, f'health-{key[0]}_{team}{key[1:]}', health(hp, team, atlas, widths, index))
 
     ammo = Sprites(hud, 'SA2HUD_WeaponStat')
     panel = ammo[5].resize((372, 181), Image.Resampling.LANCZOS)

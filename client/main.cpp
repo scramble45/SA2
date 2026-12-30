@@ -1,6 +1,6 @@
 #include "hud.hpp"
+#include "menu.hpp"
 #include "net.hpp"
-#include "sound.hpp"
 #include <deque>
 using namespace sa;
 struct Game {
@@ -276,9 +276,13 @@ int main(int argc, char **argv) try {
     int width = 1280, height = 720;
     float seconds = 0, sensitivity = .0023f;
     int mapId = 1, character = -1;
-    bool demo = false;
+    bool demo = false, quick = false;
     for (int i = 1; i < argc; i++) {
         std::string opt = argv[i];
+        if (opt == "--quick") {
+            quick = true;
+            continue;
+        }
         if (opt == "--demo") {
             demo = true;
             continue;
@@ -338,102 +342,128 @@ int main(int argc, char **argv) try {
     std::cout << "Renderer " << glGetString(GL_RENDERER) << std::endl;
     {
         Sound audio;
-        Hud ui(arena(mapId));
-        ui.loadingScreen(float(width) / height);
-        SDL_GL_SwapWindow(win);
-        Game g(ui, audio, host, port, room, name, character);
-        SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
-        bool playing = true, paused = false, full = false, press = false, waitRelease = false;
-        auto menu = [&](bool open) {
-            paused = open;
-            press = false;
-            waitRelease = true;
-            SDL_SetRelativeMouseMode(open || demo ? SDL_FALSE : SDL_TRUE);
-        };
-        Uint64 start = SDL_GetPerformanceCounter();
-        float last = 0, accum = 0;
-        while (playing) {
-            Uint64 before = SDL_GetPerformanceCounter();
-            g.clock = float(before - start) / SDL_GetPerformanceFrequency();
-            float delta = std::min(.1f, g.clock - last);
-            last = g.clock;
-            SDL_Event ev;
-            while (SDL_PollEvent(&ev)) {
-                if (ev.type == SDL_QUIT)
-                    playing = false;
-                if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
-                    if (ev.key.keysym.sym == SDLK_q && paused)
-                        playing = false;
-                    if (ev.key.keysym.sym == SDLK_F11) {
-                        full = !full;
-                        SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-                    }
-                    if (ev.key.keysym.sym == SDLK_ESCAPE || ev.key.keysym.sym == SDLK_p)
-                        menu(!paused);
-                }
-                if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST &&
-                    !demo) {
-                    menu(true);
-                }
-                if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
-                    if (paused) {
-                        menu(false);
-                    } else if (!waitRelease)
-                        press = true;
-                }
-                if (ev.type == SDL_MOUSEMOTION && !paused && !demo) {
-                    float s = sensitivity *
-                              ((SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) ? .68f : 1);
-                    g.yaw = std::remainder(g.yaw + ev.motion.xrel * s, 2 * pi);
-                    g.pitch = std::clamp(g.pitch - ev.motion.yrel * s, -1.52f, 1.52f);
-                }
-            }
-            if (!g.stream.receive(8192, [&](auto line) { return g.message(line); }) ||
-                g.clock - g.updated > 15)
-                throw std::runtime_error("Server connection closed or timed out");
-            const auto *k = SDL_GetKeyboardState(nullptr);
-            auto mouse = SDL_GetMouseState(nullptr, nullptr);
-            if (!(mouse & SDL_BUTTON_LMASK))
-                waitRelease = false;
-            bool aim = !paused && (mouse & SDL_BUTTON_RMASK);
-            float age = g.started < 0 ? 0 : g.clock - g.started;
-            if (g.started >= 0 && g.inBattle)
-                accum += delta;
-            while (accum >= dt) {
-                accum -= dt;
-                int keys = 0;
-                if (!paused) {
-                    keys = k[SDL_SCANCODE_W] * Forward + k[SDL_SCANCODE_S] * Back +
-                           k[SDL_SCANCODE_A] * Left + k[SDL_SCANCODE_D] * Right +
-                           k[SDL_SCANCODE_SPACE] * Jump + k[SDL_SCANCODE_LCTRL] * Duck +
-                           k[SDL_SCANCODE_LSHIFT] * Walk + k[SDL_SCANCODE_R] * Reload +
-                           int(press || (!waitRelease && (mouse & SDL_BUTTON_LMASK))) * Fire;
+        Hud labels;
+        Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, host);
+        std::string error;
+        bool direct = quick || demo || seconds > 0;
+        bool quit = false;
+        while (!quit && (direct || lobby.run(error)))
+            try {
+                error.clear();
+                auto &level = arena(mapId);
+                SDL_SetWindowTitle(win, ("Sudden Attack 2   /   " + level.title).c_str());
+                SDL_GL_GetDrawableSize(win, &width, &height);
+                glViewport(0, 0, width, height);
+                audio.music();
+                audio.play("start", .45f);
+                Hud ui(level);
+                ui.loadingScreen(float(width) / height);
+                SDL_GL_SwapWindow(win);
+                Game g(ui, audio, host, port, room, name, character);
+                SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
+                bool playing = true, paused = false, press = false, waitRelease = true;
+                auto menu = [&](bool open) {
+                    paused = open;
                     press = false;
+                    waitRelease = true;
+                    SDL_SetRelativeMouseMode(open || demo ? SDL_FALSE : SDL_TRUE);
+                };
+                Uint64 start = SDL_GetPerformanceCounter();
+                float last = 0, accum = 0;
+                while (playing) {
+                    Uint64 before = SDL_GetPerformanceCounter();
+                    g.clock = float(before - start) / SDL_GetPerformanceFrequency();
+                    float delta = std::min(.1f, g.clock - last);
+                    last = g.clock;
+                    SDL_Event ev;
+                    while (SDL_PollEvent(&ev)) {
+                        if (ev.type == SDL_QUIT) {
+                            playing = false;
+                            quit = true;
+                        }
+                        if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
+                            if (ev.key.keysym.sym == SDLK_q && paused)
+                                playing = false;
+                            if (ev.key.keysym.sym == SDLK_F11) {
+                                lobby.toggle();
+                            }
+                            if (ev.key.keysym.sym == SDLK_ESCAPE || ev.key.keysym.sym == SDLK_p)
+                                menu(!paused);
+                        }
+                        if (ev.type == SDL_WINDOWEVENT &&
+                            ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST && !demo) {
+                            menu(true);
+                        }
+                        if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+                            if (paused) {
+                                menu(false);
+                            } else if (!waitRelease)
+                                press = true;
+                        }
+                        if (ev.type == SDL_MOUSEMOTION && !paused && !demo) {
+                            float s =
+                                sensitivity *
+                                ((SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) ? .68f : 1);
+                            g.yaw = std::remainder(g.yaw + ev.motion.xrel * s, 2 * pi);
+                            g.pitch = std::clamp(g.pitch - ev.motion.yrel * s, -1.52f, 1.52f);
+                        }
+                    }
+                    if (!g.stream.receive(8192, [&](auto line) { return g.message(line); }) ||
+                        g.clock - g.updated > 15)
+                        throw std::runtime_error("Server connection closed or timed out");
+                    const auto *k = SDL_GetKeyboardState(nullptr);
+                    auto mouse = SDL_GetMouseState(nullptr, nullptr);
+                    if (!(mouse & SDL_BUTTON_LMASK))
+                        waitRelease = false;
+                    bool aim = !paused && (mouse & SDL_BUTTON_RMASK);
+                    float age = g.started < 0 ? 0 : g.clock - g.started;
+                    if (g.started >= 0 && g.inBattle)
+                        accum += delta;
+                    while (accum >= dt) {
+                        accum -= dt;
+                        int keys = 0;
+                        if (!paused) {
+                            keys = k[SDL_SCANCODE_W] * Forward + k[SDL_SCANCODE_S] * Back +
+                                   k[SDL_SCANCODE_A] * Left + k[SDL_SCANCODE_D] * Right +
+                                   k[SDL_SCANCODE_SPACE] * Jump + k[SDL_SCANCODE_LCTRL] * Duck +
+                                   k[SDL_SCANCODE_LSHIFT] * Walk + k[SDL_SCANCODE_R] * Reload +
+                                   int(press || (!waitRelease && (mouse & SDL_BUTTON_LMASK))) * Fire;
+                            press = false;
+                        }
+                        if (demo)
+                            keys = age < .7                 ? Forward
+                                   : age > 1 && age < 1.6   ? Fire
+                                   : age > 1.9 && age < 2.1 ? Reload
+                                                            : 0;
+                        g.input(keys);
+                    }
+                    if (!g.stream.flush())
+                        throw std::runtime_error("Lost connection");
+                    SDL_GL_GetDrawableSize(win, &width, &height);
+                    glViewport(0, 0, width, height);
+                    g.render(float(width) / std::max(height, 1), delta, k[SDL_SCANCODE_TAB], aim,
+                             paused);
+                    if (seconds > 0 && age >= seconds) {
+                        if (!screen.empty())
+                            capture(screen, width, height);
+                        std::cout << "Final snapshot " << g.tick << " players " << g.pawns.size()
+                                  << " ammo " << g.self.ammo << " shots " << g.self.shots << " hp "
+                                  << g.self.hp << std::endl;
+                        playing = false;
+                    }
+                    SDL_GL_SwapWindow(win);
+                    if ((SDL_GetPerformanceCounter() - before) * 1000 / SDL_GetPerformanceFrequency() <
+                        5)
+                        SDL_Delay(4);
                 }
-                if (demo)
-                    keys = age < .7                 ? Forward
-                           : age > 1 && age < 1.6   ? Fire
-                           : age > 1.9 && age < 2.1 ? Reload
-                                                    : 0;
-                g.input(keys);
+                if (direct)
+                    break;
+            } catch (const std::exception &e) {
+                if (direct)
+                    throw;
+                error = e.what();
+                std::cerr << error << std::endl;
             }
-            if (!g.stream.flush())
-                throw std::runtime_error("Lost connection");
-            SDL_GL_GetDrawableSize(win, &width, &height);
-            glViewport(0, 0, width, height);
-            g.render(float(width) / std::max(height, 1), delta, k[SDL_SCANCODE_TAB], aim, paused);
-            if (seconds > 0 && age >= seconds) {
-                if (!screen.empty())
-                    capture(screen, width, height);
-                std::cout << "Final snapshot " << g.tick << " players " << g.pawns.size() << " ammo "
-                          << g.self.ammo << " shots " << g.self.shots << " hp " << g.self.hp
-                          << std::endl;
-                playing = false;
-            }
-            SDL_GL_SwapWindow(win);
-            if ((SDL_GetPerformanceCounter() - before) * 1000 / SDL_GetPerformanceFrequency() < 5)
-                SDL_Delay(4);
-        }
     }
     SDL_Quit();
     return 0;
