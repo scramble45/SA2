@@ -71,6 +71,7 @@ def inventory(root=ROOT):
     add("preview/ak47.bin")
     for part in ("weapon.bin", "motion.txt", "hands.frames", "joints.frames", "joints.bin"):
         add("AK47/" + part)
+        add("G400/" + part)
     for player in players:
         add(f"AK47/{player}.rig")
         prefix = {"m_blue01": "", "m_red01": "red-"}.get(player, f"characters/{player}/")

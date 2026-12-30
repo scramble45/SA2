@@ -486,7 +486,7 @@ struct Hands {
 };
 // First-person assembly. The two magazine bones follow different paths during
 // reload. Each sleeve keeps its own PSK point order and bind-space offsets.
-struct AKView {
+struct RiggedWeapon {
     struct Matrix {
         float m[3][4];
         Vec transform(Vec v, float w = 1) const {
@@ -527,34 +527,37 @@ struct AKView {
                     throw std::runtime_error("Invalid sleeve point");
         }
     };
-    Track motion{"AK47/motion", 173};
+    Track motion;
+    int jointCount;
     std::vector<Matrix> hand, joint;
     std::vector<unsigned char> bone;
     std::map<int, Sleeve> sleeves;
     Model gun;
     int detail = -1;
-    AKView() {
-        std::ifstream hands("assets/AK47/hands.frames", std::ios::binary);
-        std::ifstream joints("assets/AK47/joints.frames", std::ios::binary);
-        std::ifstream ids("assets/AK47/joints.bin", std::ios::binary);
-        read(hands, hand, 173 * 89);
-        read(joints, joint, 173 * 13);
-        read(ids, bone, 30669);
+    explicit RiggedWeapon(const std::string &folder, int frames, int bones, int vertices)
+        : motion(folder + "/motion", frames), jointCount(bones) {
+        std::string path = "assets/" + folder + "/";
+        std::ifstream hands(path + "hands.frames", std::ios::binary);
+        std::ifstream joints(path + "joints.frames", std::ios::binary);
+        std::ifstream ids(path + "joints.bin", std::ios::binary);
+        read(hands, hand, frames * 89);
+        read(joints, joint, frames * bones);
+        read(ids, bone, vertices);
         for (auto id : bone)
-            if (id >= 13)
-                throw std::runtime_error("Invalid AK47 joint");
-        gun = load("AK47/weapon");
+            if (id >= bones)
+                throw std::runtime_error("Invalid " + folder + " joint");
+        gun = load(folder + "/weapon");
         size_t n = 0;
         for (auto &batch : gun)
             n += batch.vertices.size();
         if (n != bone.size()) {
             freeModel(gun);
-            throw std::runtime_error("Wrong AK47 geometry");
+            throw std::runtime_error("Wrong " + folder + " geometry");
         }
     }
-    ~AKView() { freeModel(gun); }
+    ~RiggedWeapon() { freeModel(gun); }
     void draw(Hands &arms, int family, const std::string &action, float phase, const WeaponFX &fx,
-              const Pawn &p, float age) {
+              const Pawn &p, float age, bool visible = true) {
         auto &clip = motion.clips.at(action);
         float f = std::clamp(phase, 0.f, 1.f) * (clip.size() - 1);
         size_t a = clip.at(size_t(f)), b = clip.at(std::min(size_t(f) + 1, clip.size() - 1));
@@ -580,6 +583,11 @@ struct AKView {
             batch.smooth.apply(copy);
             drawBatch(batch, copy.data());
         }
+        if (!visible) {
+            if (lit)
+                glDisable(GL_LIGHT1);
+            return;
+        }
         index = 0;
         for (auto &batch : gun) {
             auto copy = batch.vertices;
@@ -587,7 +595,7 @@ struct AKView {
                 int id = bone[index++];
                 if (id == 1)
                     continue;
-                auto &x = joint[a * 13 + id], &y = joint[b * 13 + id];
+                auto &x = joint[a * jointCount + id], &y = joint[b * jointCount + id];
                 v.pos = x.transform(v.pos) * (1 - k) + y.transform(v.pos) * k;
                 v.norm = (x.transform(v.norm, 0) * (1 - k) + y.transform(v.norm, 0) * k).unit();
             }
@@ -598,7 +606,8 @@ struct AKView {
     }
 };
 struct View {
-    std::unique_ptr<AKView> ak;
+    std::unique_ptr<RiggedWeapon> ak, grenade;
+    bool hasG400 = std::ifstream("assets/G400/weapon.bin").good();
     bool hasAK = std::ifstream("assets/AK47/weapon.bin").good();
     LevelView level;
     WeaponFX weaponFX;
@@ -834,7 +843,7 @@ struct View {
         bool swap = p.hp && (animated || p.weapon != M4A1);
         bool custom = animated && p.ak47 && p.weapon == M4A1 && hasAK;
         if (custom && !ak)
-            ak = std::make_unique<AKView>();
+            ak = std::make_unique<RiggedWeapon>("AK47", 173, 13, 30669);
         Model &attachment = custom              ? ak->gun
                             : p.weapon == M4A1  ? gun
                             : p.weapon == USP45 ? pistol
@@ -958,7 +967,8 @@ struct View {
         }
         glPopMatrix();
     }
-    void weapon(const Pawn &p, float aspect, float time, float shotAge) {
+    void weapon(const Pawn &p, float aspect, float time, float shotAge,
+                int grenadeStage = -1, float elapsed = 0) {
         glDisable(GL_FOG);
         if (!p.hp)
             return;
@@ -968,10 +978,22 @@ struct View {
             glScalef(1, -1, 1);
         modelDetail(p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife, detail[p.weapon]);
         actorLight(p.eye(), &p);
+        if (hasG400 && grenadeStage >= 0 && grenadeStage < 5) {
+            if (!grenade)
+                grenade = std::make_unique<RiggedWeapon>("G400", 374, 9, 6834);
+            static constexpr const char *names[] = {"select", "idle", "pull", "held", "throw"};
+            static constexpr float duration[] = {.5146f, 10.f, .612f, .012f, .625f};
+            float phase = elapsed / duration[grenadeStage];
+            if (grenadeStage == 1)
+                phase = std::fmod(phase, 1.f);
+            grenade->draw(arms(p.character), p.character, names[grenadeStage], phase,
+                          weaponFX, p, 100, grenadeStage != 4 || elapsed < .15f);
+            return;
+        }
         const auto &spec = p.item();
         if (p.ak47 && p.weapon == M4A1) {
             if (!ak)
-                ak = std::make_unique<AKView>();
+                ak = std::make_unique<RiggedWeapon>("AK47", 173, 13, 30669);
             const char *action = p.draw > 0                ? "select"
                                  : p.reload > 0            ? (p.emptyReload ? "reload" : "reload1")
                                  : shotAge < spec.interval ? "fire"

@@ -44,6 +44,7 @@ data:
 	python3 tools/character_materials.py
 	python3 tools/sidearms.py
 	python3 tools/ak47.py
+	python3 tools/g400.py
 	python3 tools/secondary.py
 	python3 tools/fire_poses.py
 	python3 tools/preview_poses.py

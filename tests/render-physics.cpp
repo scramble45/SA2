@@ -124,6 +124,17 @@ int main() {
                 if (family == 0 || family == 6)
                     saveScreen("ak-" + std::to_string(family) + "-" + std::to_string(stage));
             }
+            assert(view.hasG400);
+            const float times[] = {.32f, 1.2f, .215f, .5f, .32f};
+            for (int stage = 0; stage < 5; ++stage) {
+                if (family != 0 && family != 6 && stage != 1)
+                    continue;
+                view.scene(camera, referenceAspect, 0);
+                view.weapon(shooter, referenceAspect, 1, 100, stage, times[stage]);
+                assert(view.grenade && glGetError() == GL_NO_ERROR);
+                if (family == 0 || family == 6)
+                    saveScreen("g400-" + std::to_string(family) + "-" + std::to_string(stage));
+            }
             view.sleeves.clear();
         }
         assert(view.ak->sleeves.size() == families.size());

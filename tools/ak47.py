@@ -40,20 +40,36 @@ def build(archive, out):
         raise ValueError('Unexpected AK47 weighted joints')
     models.write(archive, out / 'weapon.bin', batches)
     joints.tofile(out / 'joints.bin')
+    animate(archive, out, bones, pkg, CLIPS, set(joints))
+
+
+def animate(archive, out, bones, pkg, clips, weighted, combined=False, blends=()):
+    """Bake the weapon and sleeve transforms in the moving weapon root frame."""
     bind_r, bind_t = models.bind_pose(bones)
     hands = models.skeleton(models.chunks(archive.read(models.ARMS.format('Blue'))))
     hand_frames = []
     motion = StringIO()
     matrices = []
     mirror = sidearms.MIRROR
-    for action, name, gun, arms, stride in CLIPS:
+    if combined:
+        # Shared World_Dummy followed by the hand hierarchy and the weapon.
+        rig = np.concatenate((hands, bones[1:]))
+        parents = rig['f3'][len(hands):]
+        parents[parents != 0] += len(hands) - 1
+    for action, name, gun, arms, stride in clips:
         duration, rotations, locations, omitted = sidearms.sample_tracks(
-            pkg, gun, name, bones, stride, sockets=True)
-        if omitted.intersection(joints) or pkg.properties(arms)[0]['SequenceName'] != name:
-            raise ValueError('Unmatched AK47 tracks')
-        length, hr, ht, _ = sidearms.sample_tracks(pkg, arms, name, hands, stride)
+            pkg, gun, name, rig if combined else bones, stride, sockets=True)
+        if combined:
+            if omitted:
+                raise ValueError('Incomplete combined rig')
+            rotations = np.concatenate((rotations[:, :1], rotations[:, len(hands):]), axis=1)
+            locations = np.concatenate((locations[:, :1], locations[:, len(hands):]), axis=1)
+        if omitted.intersection(weighted) or pkg.properties(arms)[0]['SequenceName'] != name:
+            raise ValueError('Unmatched weapon tracks')
+        length, hr, ht, _ = sidearms.sample_tracks(pkg, arms, name, rig if combined else hands, stride)
+        hr, ht = hr[:, :len(hands)], ht[:, :len(hands)]
         if length != duration or len(hr) != len(rotations):
-            raise ValueError('AK47 hand and weapon timing mismatch')
+            raise ValueError('Hand and weapon timing mismatch')
         for i, time in enumerate(np.linspace(0, duration, len(rotations))):
             r, t = rotations[i], locations[i]
             root = r[1] @ mirror @ bind_r[1].T @ mirror
@@ -62,10 +78,13 @@ def build(archive, out):
             fp_animation.output_row(motion, action, time, origin, root)
             delta = root.T @ r @ mirror @ bind_r.transpose(0, 2, 1) @ mirror
             offset = (t - origin) @ root - (delta @ mirror @ bind_t[..., None])[..., 0]
-            matrices.append(np.concatenate((delta, offset[..., None]), axis=2))
+            pose = np.concatenate((delta, offset[..., None]), axis=2)
+            if blends:
+                pose = np.concatenate((pose, (np.asarray(blends) @ pose.reshape(len(bones), 12)).reshape(-1, 3, 4)), axis=0)
+            matrices.append(pose)
     matrices = np.asarray(matrices, '<f4')
     if not np.isfinite(matrices).all() or not np.allclose(matrices[:, 1], np.eye(3, 4), atol=1e-4):
-        raise ValueError('Invalid relative AK47 bone transforms')
+        raise ValueError('Invalid relative weapon bone transforms')
     hand_frames = np.asarray(hand_frames, '<f4')
     if not np.isfinite(hand_frames).all():
         raise ValueError('Invalid hand poses')

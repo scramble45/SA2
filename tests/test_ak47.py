@@ -9,9 +9,29 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.ak47 import build, hand_rigs, source
+from tools import g400
 
 
 class AK47(unittest.TestCase):
+    def test_g400(self):
+        with TemporaryDirectory() as folder, source() as archive:
+            out = Path(folder)
+            g400.build(archive, out)
+            actions = [line.split()[0] for line in (out / 'motion.txt').read_text().splitlines()]
+            self.assertEqual(Counter(actions), dict(select=19, idle=301, pull=26, held=11, throw=17))
+            hands = np.fromfile(out / 'hands.frames', '<f4').reshape(374, 89, 3, 4)
+            self.assertTrue(np.isfinite(hands).all())
+            ids = np.fromfile(out / 'joints.bin', 'u1')
+            self.assertEqual(len(ids), 6834)
+            self.assertEqual(set(ids), {1, 3, 4, 6, 7, 8})
+            m = np.fromfile(out / 'joints.frames', '<f4').reshape(374, 9, 3, 4)
+            self.assertTrue(np.allclose(m[:, 8], (128*m[:, 6] + 127*m[:, 7])/255, atol=1e-5))
+            # The clip moves the pin away and parks it offscreen after extraction.
+            pull = m[np.array(actions) == 'pull']
+            self.assertLess(np.linalg.norm(pull[0, 3, :, 3]), 1)
+            self.assertGreater(np.linalg.norm(pull[-1, 3, :, 3]), 5000)
+            self.assertTrue(np.allclose(hands[18], hands[19], atol=.001))
+
     def test_conversion(self):
         with TemporaryDirectory() as folder, source() as archive:
             out = Path(folder)
