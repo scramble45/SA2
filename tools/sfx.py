@@ -179,6 +179,8 @@ def build(content, output):
         emit('pain'+str(i), 'Char_Common_Male', f'Voice_Character_Common_Male_Damage_0{i}')
         emit('fall'+str(i), 'SA2_Char_BodyDrop', f'Char_BodyDrop_Bodyfall_Stone_0{i}')
         emit('impact'+str(i), 'SA2_impact_Stone', f'Amb_Impact_Stone_0{i}')
+        emit('femaleJump'+str(i), 'Char_Common_Female', f'Voice_Character_Common_Female_Jump_0{i}')
+        emit('femalePain'+str(i), 'Char_Common_Female', f'Voice_Character_Common_Female_Damage_0{i}')
         emit('jump'+str(i), 'Char_Common_Male', f'Voice_Character_Common_Male_Jump_0{i}')
         emit('count'+str(i), 'SystemVoice_Common', f'Voice_System_Common_Count_{i}')
     for i in range(4):

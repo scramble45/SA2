@@ -1,6 +1,8 @@
 #pragma once
 #include "hud.hpp"
+#include "net.hpp"
 #include "sound.hpp"
+#include <optional>
 namespace sa {
 struct Lobby {
     SDL_Window *window;
@@ -9,8 +11,107 @@ struct Lobby {
     int &mapID, &character;
     float &sensitivity;
     std::string &player, &room;
-    std::string host, error;
-    enum Page { Room, Characters, Maps, Settings, Exit } page = Room;
+    std::string host, port, error;
+    std::optional<net::Stream> lookup;
+    Uint32 lookupStart = 0;
+    std::vector<Pawn> roster;
+    int scores[2] = {}, target = 0;
+    void closeLookup() {
+        if (lookup)
+            net::close(lookup->fd);
+        lookup.reset();
+    }
+    void search() {
+        if (!label(player, 16) || !label(room, 40)) {
+            error = "Enter a player name and room code";
+            return;
+        }
+        switchTo(Players);
+        closeLookup();
+        roster.clear();
+        try {
+            lookup.emplace(net::dial(host, port));
+            lookupStart = SDL_GetTicks();
+            lookup->output = "SA2R3 " + player + "\nCQ_RoomList " + room + "\n";
+        } catch (const std::exception &e) {
+            error = e.what();
+        }
+    }
+    void readRoster() {
+        if (!lookup)
+            return;
+        bool done = false;
+        auto handle = [&](const std::string &s) {
+            std::istringstream in(s);
+            int map, n;
+            std::string tag;
+            in >> tag;
+            if (tag == "W")
+                return true;
+            if (tag != "SA_RoomList" || !(in >> map) || map > int(arenas.size()))
+                return false;
+            done = true;
+            if (map <= 0) {
+                error = map < 0 ? "Room code not accepted"
+                                : "No match yet. Start a new match to host this room.";
+                return true;
+            }
+            if (!(in >> scores[0] >> scores[1] >> target >> n) || n < 1 || n > maxPlayers)
+                return false;
+            for (int i = 0; i < n; i++) {
+                Pawn p;
+                if (!(in >> p.name >> p.character >> p.kills >> p.deaths) || !label(p.name, 16) ||
+                    p.character < 0 || p.character >= int(families.size()))
+                    return false;
+                p.team = families[p.character].team;
+                roster.push_back(p);
+            }
+            mapID = map;
+            return true;
+        };
+        if (!lookup->flush() || !lookup->receive(2048, handle) ||
+            SDL_GetTicks() - lookupStart > 15000) {
+            error = "Could not reach the server";
+            roster.clear();
+            done = true;
+        }
+        if (done)
+            closeLookup();
+    }
+    void players() {
+        readRoster();
+        back("ROOM    /    " + room);
+        image("room-list").draw(341, 277);
+        labelAt(370, 196, 43, roster.empty() ? "TEAM DEATHMATCH" : arena(mapID).title, paper);
+        if (!roster.empty()) {
+            labelAt(953, 195, 45,
+                    std::to_string(scores[0]) + "      /      " + std::to_string(target) +
+                        "      /      " + std::to_string(scores[1]),
+                    gold, .5);
+        }
+        for (int i = 0; i < 2; i++) {
+            float px = 390 + i * 626;
+            labelAt(px, 289, 32, i ? "BLUE TEAM" : "RED TEAM", i ? ui.blue : ui.red);
+            labelAt(px + 450, 289, 29, "KILLS", muted, 1);
+            labelAt(px + 550, 289, 29, "DEATHS", muted, 1);
+            int y = 358;
+            for (auto &p : roster)
+                if (p.team == i) {
+                    labelAt(px, y, 30, p.name);
+                    labelAt(px + 214, y, 27, families[p.character].name, muted);
+                    labelAt(px + 430, y, 30, std::to_string(p.kills), paper, .5);
+                    labelAt(px + 508, y, 30, std::to_string(p.deaths), paper, .5);
+                    y += 60;
+                }
+        }
+        if (lookup || !error.empty())
+            labelAt(960, 550, 36, lookup ? "Looking for room..." : error, gold, .5);
+        if (button(380, 893, 220, 59, "REFRESH"))
+            search();
+        if (!roster.empty() && button(1312, 893, 252, 59, "JOIN", true))
+            start();
+    }
+    enum Page { Room, Characters, Maps, Settings, Players, Exit } page = Room;
     bool click = false, held = false, joining = false, quit = false;
     float x = 0, y = 0, rotation = 125, scale = 1;
     int left = 0, bottom = 0, viewW = 0, viewH = 0, team = 0, field = 0, lastModel = -1, inspect = -1;
@@ -20,14 +121,17 @@ struct Lobby {
     Model preview;
     static constexpr int gold = 0xffcf43, paper = 0xf3f5f7, muted = 0xa3b7ca, black = 0x151a23;
     Lobby(SDL_Window *win, Hud &u, Sound &snd, int &level, int &who, float &sens, std::string &nick,
-          std::string &code, std::string server)
+          std::string &code, std::string server, std::string service)
         : window(win), ui(u), sound(snd), mapID(level), character(who), sensitivity(sens), player(nick),
-          room(code), host(server) {
+          room(code), host(server), port(service) {
         if (character < 0)
             character = 0;
         team = families[character].team;
     }
-    ~Lobby() { freeModel(preview); }
+    ~Lobby() {
+        closeLookup();
+        freeModel(preview);
+    }
     Sprite &image(const std::string &name) {
         return art.try_emplace(name, "menu/" + name).first->second;
     }
@@ -63,6 +167,8 @@ struct Lobby {
             SDL_StopTextInput();
     }
     void switchTo(Page p) {
+        if (p != Players)
+            closeLookup();
         page = p;
         error.clear();
         setField(0);
@@ -173,7 +279,9 @@ struct Lobby {
             labelAt(946, 865, 30, error, ui.red);
         if (button(925, 967, 230, 57, "OPTIONS"))
             switchTo(Settings);
-        if (button(1170, 967, 180, 57, "EXIT"))
+        if (button(1170, 967, 280, 57, "FIND ROOM"))
+            search();
+        if (button(739, 49, 119, 51, "EXIT"))
             switchTo(Exit);
         bool over = inside(1542, 943, 276, 100);
         image(over ? "play-over" : "room-start").fit(1542, 943, 276, 100);
@@ -360,7 +468,7 @@ struct Lobby {
                 setField(0);
             else if (page == Exit)
                 quit = true;
-            else if (page == Room)
+            else if (page == Room || (page == Players && !roster.empty()))
                 start();
             else
                 switchTo(Room);
@@ -426,6 +534,8 @@ struct Lobby {
                 characters();
             else if (page == Maps)
                 maps();
+            else if (page == Players)
+                players();
             else if (page == Settings)
                 settings();
             else {

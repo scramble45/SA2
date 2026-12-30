@@ -9,6 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
+    int chats = 0;
     int requests = 0, mapID = 1, character = -1;
     std::deque<Input> queue;
     Clock::time_point last = Clock::now();
@@ -76,7 +77,7 @@ int main(int argc, char **argv) try {
     std::cout << "SA2 server (" << levels.size() << " maps) listening on " << bindIP << ":" << port
               << ", fill " << fill << ", goal " << goal << std::endl;
     auto next = Clock::now();
-    int frame = 0;
+    int frame = 0, secondsFrame = 0;
     for (;;) {
         auto now = Clock::now();
         if (frame == 0) {
@@ -107,6 +108,8 @@ int main(int argc, char **argv) try {
             Peer &c = it->second;
             if (frame == 0)
                 c.requests = 0;
+            if (!secondsFrame)
+                c.chats = 0;
             auto parse = [&](const std::string &line) {
                 std::istringstream in(line);
                 std::string tag, extra;
@@ -121,6 +124,30 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 if (c.room.empty()) {
+                    if (tag == "CQ_RoomList") {
+                        std::string code;
+                        if (!(in >> code) || in >> extra || !label(code, 40))
+                            return false;
+                        if (lock && lock != code) {
+                            c.output += "SA_RoomList -1\n";
+                            return true;
+                        }
+                        auto it = rooms.find(code);
+                        if (it == rooms.end()) {
+                            c.output += "SA_RoomList 0\n";
+                            return true;
+                        }
+                        auto &r = it->second;
+                        c.output += "SA_RoomList " + std::to_string(r.mapID) + " " +
+                                    std::to_string(r.scores[0]) + " " + std::to_string(r.scores[1]) +
+                                    " " + std::to_string(r.limit) + " " +
+                                    std::to_string(r.players.size());
+                        for (auto &[pid, p] : r.players)
+                            c.output += " " + p.name + " " + std::to_string(p.character) + " " +
+                                        std::to_string(p.kills) + " " + std::to_string(p.deaths);
+                        c.output += "\n";
+                        return true;
+                    }
                     if (tag == "CQ_CreateRoom") {
                         if (!(in >> c.requested >> c.mapID >> c.character) || in >> extra ||
                             !label(c.requested, 40) || !levels.count(c.mapID) || c.character < -1 ||
@@ -159,6 +186,13 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 auto &room = rooms.at(c.room);
+                if (tag == "CQ_Chat") {
+                    std::string text;
+                    std::getline(in >> std::ws, text);
+                    if (messageText(text) && ++c.chats <= 3)
+                        room.notifications += "SN_Chat " + c.name + " " + text + "\n";
+                    return true;
+                }
                 if (tag == "CQ_LeaveRoom") {
                     room.depart(c.id);
                     if (room.players.empty())
@@ -225,6 +259,7 @@ int main(int argc, char **argv) try {
                 room.events.clear();
         }
         frame = (frame + 1) % 3;
+        secondsFrame = (secondsFrame + 1) % 60;
         next += std::chrono::nanoseconds(16666667);
         if (now - next > std::chrono::milliseconds(200))
             next = now;

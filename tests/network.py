@@ -65,6 +65,20 @@ with ExitStack() as stack:
     snap = until(a, lambda line: b'Bob' in line)
     assert b'AI-1' not in snap and b'Alice' in snap and b'Claire' not in snap
     assert b'Alice' not in until(c, lambda line: b'Claire' in line)
+    observer = stack.enter_context(socket.create_connection(address, 2))
+    observer.sendall(b'SA2R3 Observer\nCQ_RoomList test\n')
+    listing = stack.enter_context(observer.makefile('rb'))
+    assert listing.readline().startswith(b'W ')
+    roster = listing.readline().split()
+    assert roster[:6] == [b'SA_RoomList', b'1', b'0', b'0', b'100', b'2']
+    assert b'Alice' in roster and b'Bob' in roster and b'Claire' not in roster
+    s1.sendall(b'CQ_Chat Warehouse ready\n')
+    for _ in range(40):
+        if b.readline()==b'SN_Chat Alice Warehouse ready\n':
+            break
+    else:
+        raise AssertionError("room message missing")
+    assert b'SN_Chat' not in b''.join(c.readline() for _ in range(6))
     x = float(snap[11])
     for i in range(1, 18):
         s1.sendall(f'I {i} 65 0 0\n'.encode())

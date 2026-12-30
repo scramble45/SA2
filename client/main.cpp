@@ -23,6 +23,17 @@ struct Game {
     float yaw = 0, pitch = 0, clock = 0, shot = -10, hurt = -10, hit = -10, killTime = -10,
           started = -1, updated = 0;
     std::string kill;
+    std::string typed;
+    bool typing = false;
+    std::deque<std::pair<float, std::string>> messages;
+    void chat(bool open) {
+        typing = open;
+        typed.clear();
+        if (open)
+            SDL_StartTextInput();
+        else
+            SDL_StopTextInput();
+    }
     int captain = 0;
     bool inBattle = false;
     Game(Hud &ui, Sound &audio, const std::string &host, const std::string &port,
@@ -33,6 +44,8 @@ struct Game {
                         std::to_string(ui.level.id) + " " + std::to_string(character) + "\n";
     }
     ~Game() {
+        if (typing)
+            chat(false);
         stream.output += "CQ_LeaveRoom\n";
         stream.flush();
         net::close(stream.fd);
@@ -41,6 +54,17 @@ struct Game {
         std::istringstream in(line);
         std::string kind;
         in >> kind;
+        if (kind == "SN_Chat") {
+            std::string speaker, msg;
+            in >> speaker;
+            std::getline(in >> std::ws, msg);
+            if (!label(speaker, 16) || !messageText(msg))
+                return false;
+            messages.emplace_back(clock, speaker + "   >   " + msg);
+            if (messages.size() > 5)
+                messages.pop_front();
+            return true;
+        }
         if (kind == "W")
             return id == 0 && bool(in >> id) && id > 0;
         if (kind == "SA_CreateRoom") {
@@ -157,7 +181,8 @@ struct Game {
                     sound.play(sound.variant("fall"), .65f * gain, pan, .38f);
                 if (p.hp && old.hp) {
                     if (old.ground && !p.ground && p.vel.z > 150)
-                        sound.play(sound.variant("jump"), .42f * gain, pan);
+                        sound.play(sound.variant(p.character >= 6 ? "femaleJump" : "jump"), .42f * gain,
+                                   pan);
                     if (!old.ground && p.ground && old.vel.z < -140)
                         sound.foot(feet[p.id]++, gain, pan);
                     auto delta = p.pos - old.pos;
@@ -175,7 +200,7 @@ struct Game {
                     if (p.hp < old.hp) {
                         hurt = clock;
                         sound.play(sound.variant("hurt"), .52f);
-                        sound.play(sound.variant("pain"), .4f);
+                        sound.play(sound.variant(p.character >= 6 ? "femalePain" : "pain"), .4f);
                     }
                     if (p.hits > old.hits)
                         hit = clock;
@@ -259,6 +284,19 @@ struct Game {
         hud.begin(ratio);
         hud.draw(self, pawns, tick, a, b, goal, end, tab, .65f - (clock - hurt) * 2,
                  .2f - (clock - hit), clock - killTime < 4 ? kill : "", paused);
+        if (!paused && !tab) {
+            float y = 790;
+            for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
+                if (clock - it->first > 10 && !typing)
+                    break;
+                hud.text(25, y, 24, it->second, hud.white);
+                y -= 31;
+            }
+            if (typing) {
+                hud.rect(16, 829, std::min(hud.width - 32, 1470.f), 43, hud.dark, .8f);
+                hud.text(25, 833, 25, "ROOM   >   " + typed + "|", hud.yellow);
+            }
+        }
     }
 };
 void capture(const std::string &path, int w, int h) {
@@ -343,7 +381,7 @@ int main(int argc, char **argv) try {
     {
         Sound audio;
         Hud labels;
-        Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, host);
+        Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, host, port);
         std::string error;
         bool direct = quick || demo || seconds > 0;
         bool quit = false;
@@ -363,6 +401,8 @@ int main(int argc, char **argv) try {
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false, press = false, waitRelease = true;
                 auto menu = [&](bool open) {
+                    if (g.typing)
+                        g.chat(false);
                     paused = open;
                     press = false;
                     waitRelease = true;
@@ -380,6 +420,26 @@ int main(int argc, char **argv) try {
                         if (ev.type == SDL_QUIT) {
                             playing = false;
                             quit = true;
+                        }
+                        if (!paused && ev.type == SDL_KEYDOWN && !ev.key.repeat &&
+                            ev.key.keysym.sym == SDLK_RETURN) {
+                            if (g.typing && messageText(g.typed))
+                                g.stream.output += "CQ_Chat " + g.typed + "\n";
+                            g.chat(!g.typing);
+                            press = false;
+                            waitRelease = true;
+                            continue;
+                        }
+                        if (g.typing) {
+                            if (ev.type == SDL_TEXTINPUT && messageText(g.typed + ev.text.text))
+                                g.typed += ev.text.text;
+                            if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_BACKSPACE &&
+                                !g.typed.empty())
+                                g.typed.pop_back();
+                            if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE)
+                                g.chat(false);
+                            if (ev.type != SDL_WINDOWEVENT)
+                                continue;
                         }
                         if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
                             if (ev.key.keysym.sym == SDLK_q && paused)
@@ -415,14 +475,14 @@ int main(int argc, char **argv) try {
                     auto mouse = SDL_GetMouseState(nullptr, nullptr);
                     if (!(mouse & SDL_BUTTON_LMASK))
                         waitRelease = false;
-                    bool aim = !paused && (mouse & SDL_BUTTON_RMASK);
+                    bool aim = !paused && !g.typing && (mouse & SDL_BUTTON_RMASK);
                     float age = g.started < 0 ? 0 : g.clock - g.started;
                     if (g.started >= 0 && g.inBattle)
                         accum += delta;
                     while (accum >= dt) {
                         accum -= dt;
                         int keys = 0;
-                        if (!paused) {
+                        if (!paused && !g.typing) {
                             keys = k[SDL_SCANCODE_W] * Forward + k[SDL_SCANCODE_S] * Back +
                                    k[SDL_SCANCODE_A] * Left + k[SDL_SCANCODE_D] * Right +
                                    k[SDL_SCANCODE_SPACE] * Jump + k[SDL_SCANCODE_LCTRL] * Duck +

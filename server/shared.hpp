@@ -191,6 +191,10 @@ struct World {
         p.pos.z = next;
     }
 };
+inline bool messageText(const std::string &text) {
+    return !text.empty() && text.size() <= 96 &&
+           std::all_of(text.begin(), text.end(), [](unsigned char c) { return c >= 32 && c < 127; });
+}
 inline bool label(const std::string &s, size_t max) {
     return !s.empty() && s.size() <= max &&
            s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") ==
