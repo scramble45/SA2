@@ -4,7 +4,7 @@ SA2Pawn lines 2349–2356 select ladder cues separately from ground contacts. Bo
 
 ## Timing
 
-SA2Pawn.UpdateSA1Bob (1774–1898) and lines 1949–1975 drive local footsteps. Default__SA2FamilyInfo export 13791 sets running to 1.5 cycles/s and walking to 1 cycle/s. The client advances once per input tick, skipping prediction replays. Each half-cycle can emit one foot contact. Walk and crouch suppress local stride sounds. The six-tick stop decay approximates the original bob envelope. Equipment-specific velocity scaling and ghost-step skills remain unverified.
+SA2Pawn.UpdateSA1Bob (1774–1898) and lines 1949–1975 drive local footsteps. Default__SA2FamilyInfo export 13791 sets running to 1.5 cycles/s and walking to 1 cycle/s. The client advances once per input tick, skipping prediction replays. Each half-cycle can emit one foot contact. Walk and crouch suppress local stride sounds. SA2CameraOffsetMgr.Wave_Slow shapes the 100 ms rise and fall, sharing the phase with [weapon sway](locomotion.md#first-person-sway). Equipment-specific velocity scaling and ghost-step skills remain unverified.
 
 For other players, [the movement exporter](locomotion.md) writes 200 AnimNotify_Footstep events to `movement/contacts.txt`. Each row records sex, weapon group, gait, direction, normalized time and FootDown. Every active run loop has two contacts. Among walking clips only AR forward and backward have contacts. Crouched movement clips contain none. The renderer chooses the higher-weight directional track and emits events crossed by its animation phase, including loop wrap. SA2Pawn.PlayFootStepSound (2299–2328) excludes first-person playback and checks distance squared against 9,000,000. Packs without the table keep the older 104-unit remote timing.
 

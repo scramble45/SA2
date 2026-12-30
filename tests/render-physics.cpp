@@ -1,5 +1,6 @@
 // Exercise the same model skinning, lighting, mip selection and off-screen path as live games.
 #include "hud.hpp"
+#include "footsteps.hpp"
 #include "sound.hpp"
 #include "preview.hpp"
 #include <cassert>
@@ -238,6 +239,31 @@ int main() {
                 saveScreen(firing ? "fire-blur" : "fire-clear");
             }
             assert(normal != blurred);
+        }
+        {
+            Pawn runner = camera;
+            runner.ak47 = true;
+            runner.weapon = M4A1;
+            runner.vel = {groundSpeed, 0, 0};
+            LocalSteps steps;
+            std::vector<unsigned char> first(960 * 540 * 3), second(first.size());
+            for (int i = 0; i < 32; ++i) {
+                steps.tick(runner, Forward, Movement::Grounded, false);
+                if (i != 11 && i != 31)
+                    continue;
+                auto bob = steps.sample(1, true);
+                Pawn eye = camera;
+                eye.pos.z += bob.x;
+                view.scene(eye, referenceAspect, 0);
+                view.weapon(runner, referenceAspect, 1, 100, -1, 0, bob);
+                glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE,
+                             i == 11 ? first.data() : second.data());
+                saveScreen(i == 11 ? "stride-right" : "stride-left");
+            }
+            int changed = 0;
+            for (size_t i = 0; i < first.size(); ++i)
+                changed += std::abs(first[i] - second[i]) > 8;
+            assert(changed > 500);
         }
         for (int family = 0; family < int(families.size()); ++family) {
             Pawn shooter = camera;

@@ -1265,12 +1265,13 @@ struct View {
         return true;
     }
     void weapon(const Pawn &p, float aspect, float time, float shotAge,
-                int grenadeStage = -1, float elapsed = 0) {
+                int grenadeStage = -1, float elapsed = 0, Vec bob = {}) {
         glDisable(GL_FOG);
         if (!p.hp)
             return;
         glClear(GL_DEPTH_BUFFER_BIT);
         lens(75, aspect, .5f);
+        glTranslatef(0, bob.y, bob.z);
         if (prefs.hand)
             glScalef(1, -1, 1);
         bool mag = p.weapon == USP45 && p.magnum;
@@ -1310,8 +1311,6 @@ struct View {
                 action = "postfire";
                 phase = recovery / duration;
             }
-            float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
-            glTranslatef(0, sway * .35f * std::cos(time * 8), sway * .36f * std::sin(time * 16));
             rig.draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge);
             if (weaponFX.installed())
                 weaponFX.draw(p, time, shotAge, true);
@@ -1348,8 +1347,6 @@ struct View {
         float frame = std::clamp(t, 0.f, 1.f) * (clip.size() - 1);
         int a = clip[int(frame)], b = clip[std::min(clip.size() - 1, size_t(frame) + 1)];
         float k = prefs.character == 2 ? 0 : frame - int(frame);
-        float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
-        glTranslatef(0, sway * .35f * std::cos(time * 8), sway * .36f * std::sin(time * 16));
         track.at(a, b, k).apply();
         bool lit = weaponFX.illuminate(p, shotAge);
         auto &team = arms(p.character);

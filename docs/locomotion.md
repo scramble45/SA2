@@ -70,6 +70,12 @@ All fourteen tracks are additive. The builder checks every local key against the
 
 `SA2Weapon` lines 3651–3659, 3882 and 4045 start these actions without forcing a playback duration. `SA2Pawn` lines 3711–3716, 3784–3801 and 3821–3865 select the rate-based action slot and let the sequence finish after a return to the neutral action. The sampler infers the start from the replicated draw or reload timer, runs at the original rate of 1 and blends in over 0.15 s. It fades out over the 0.25 s default from `SA2Game.u` export 35628. A subsequent weapon change or shot can interrupt playback. The third-person action is independent of the ammunition transfer and first-person timer.
 
+## First-person sway
+
+SA2Pawn lines 1478–1502, 1774–1913 and 1995–2017 combine a shared vertical dip with a separate right/up displacement of the held item. SA2CameraOffsetMgr lines 134–151 shape the first half of acceleration and the last half of decay with a cosine curve. Both take 100 ms. Changes of direction in the envelope start from the current amplitude. Local footsteps use the same phase, which advances at 1.5 Hz running and 1 Hz walking.
+
+The base SA2Weapon defaults are overridden by all nine equipped items. Their horizontal and vertical amplitudes are 0.078 and 0.03, with a maximum pawn amplitude of 10. The first-person projection already follows the eye, so it receives only the extra displacement. The camera dip is 60% of WalkBob.Z and peaks at 2.7 units with full motion. The global bWeaponBob setting was unavailable. We default to the reduced 0.27-unit dip and expose the full value through `weaponBob=1`. Render frames interpolate the offsets between prediction ticks. Scoped view suppresses both offsets. The original weapon-specific velocity blend and precision transition timing remain unverified.
+
 ## Ladder movement
 
 `Engine.u` Actor lines 91–102 assign index 9 to `PHYS_Ladder`. The third-person physics nodes 478 and 481 map index 9 to child 1, which leads to the ordinary idle and movement branches at 232 and 236. These use 3D velocity. Ground movement takes the parallel 2D branches at 234 and 238. Searching 4,734 animation sequence names in 54 supplied Animation packages yielded no specific player ladder clips. The two named mid-cover climbs are NPC animations.

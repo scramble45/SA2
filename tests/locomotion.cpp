@@ -81,10 +81,22 @@ static void footsteps() {
     assert((feet == std::vector<int>{1, 0}));
     Pawn pawn;
     LocalSteps local;
+    for (int i = 0; i < 2; ++i)
+        assert(local.tick(pawn, Forward, Movement::Grounded, false) == -1);
+    assert(std::abs(local.amplitude - .0669873f) < .00001f);
     for (int i = 0; i < 120; ++i) {
         int foot = local.tick(pawn, Forward, Movement::Grounded, false);
         assert(foot == (i % 20 ? -1 : i % 40 ? 0 : 1));
+        if (i == 9) {
+            auto full = local.sample(1, true), reduced = local.sample(1, false);
+            assert(std::abs(full.x + 2.7f) < .0001f && std::abs(reduced.x + .27f) < .0001f);
+            assert(std::abs(full.y - .39f) < .0001f && std::abs(full.z) < .0001f);
+            assert((local.sample(.5f, true) - (local.previous + full) * .5f).len() < .0001f);
+        }
     }
+    for (int i = 0; i < 7; ++i)
+        local.tick(pawn, 0, Movement::Grounded, false);
+    assert(local.amplitude == 0 && local.current.len() == 0);
     for (int key : {Walk, Duck})
         for (int i = 0; i < 120; ++i)
             assert(local.tick(pawn, Forward | key, Movement::Grounded, false) < 0);

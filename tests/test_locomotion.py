@@ -43,6 +43,22 @@ def read_bank(name):
 
 @unittest.skipUnless((ROOT / 'soldier.motion').is_file(), 'Run tools/locomotion.py first')
 class Locomotion(unittest.TestCase):
+    def test_bob_settings(self):
+        import sys
+        sys.path.insert(0, str(OUT.parents[1] / 'tools'))
+        import models
+        import scripts
+        if not scripts.DEFAULT_PACKAGE.exists():
+            self.skipTest('Requires original SA2 packages')
+        family = models.Package(scripts.DEFAULT_PACKAGE).properties(13791)[0]
+        self.assertEqual((family['WalkBobSpeed'], family['RunBobSpeed']), (1, 1.5))
+        for name, index in {'M4A1': 127, 'M16': 21, 'AK47': 134, 'MP5': 119, 'TRG21': 117,
+                            'Magnum': 16, 'USP45': 25, 'Gurkha': 23, 'G400': 37}.items():
+            pkg = models.Package(next(models.SOURCE.rglob(f'SA2Weapon_{name}.upk')))
+            props = pkg.properties(index)[0]
+            self.assertAlmostEqual(props['BobAmplitudeX'], .078)
+            self.assertAlmostEqual(props['BobAmplitudeY'], .03)
+
     def test_clips(self):
         expected = {f'M_{w}_{m}_{d}' for w in GROUPS for m in GAITS for d in DIRECTIONS}
         expected.update(f'W_{s}_{w}' for w in GROUPS for s in ('Ready', 'Sit_Ready'))

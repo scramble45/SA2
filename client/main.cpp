@@ -891,6 +891,8 @@ struct Game {
         post.beginScene();
         float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
         bool scoped = self.hp && self.sniper() && self.zoom;
+        Vec bob = self.hp && !scoped ? localSteps.sample(fraction, prefs.weaponBob) : Vec{};
+        camera.pos.z += bob.x;
         if (scoped) {
             float duration = previousZoom == 1 && self.zoom == 2 ? .065476f : .059524f;
             float blend = std::clamp((clock - zoomChange) / duration, 0.f, 1.f);
@@ -935,7 +937,7 @@ struct Game {
         gunner.draw = std::max(0.f, self.draw - (clock - updated));
         auto hand = grenades.hand(id);
         if (!scoped)
-            view.weapon(gunner, ratio, clock, age, hand.stage, hand.ticks * dt + elapsed);
+            view.weapon(gunner, ratio, clock, age, hand.stage, hand.ticks * dt + elapsed, bob);
         hud.begin(ratio);
         if (scoped)
             hud.scope();
