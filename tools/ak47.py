@@ -75,6 +75,38 @@ def build(archive, out):
     (out / 'motion.txt').write_text(motion.getvalue(), encoding='ascii')
 
 
+def hand_rigs(archive, out):
+    """Store each sleeve once, with influences in animation bone space."""
+    upper = models.skeleton(models.chunks(archive.read(models.RIFLE.format('Upper'))))
+    order = (out / 'hands.txt').read_text().splitlines()
+    for family in sidearms.FAMILIES:
+        table, points, (rotation, origin), indices = sidearms.hand_model(
+            archive, family, upper, models.ANIMATION)
+        names = models.skeleton(table)['f0']
+        weights = models.records(table, 'RAWWEIGHTS', '<f4,<u4,<u4')
+        ids, bones = weights['f1'], weights['f2']
+        local = np.einsum('nji,nj->ni', rotation[bones], points[ids] - origin[bones]) @ sidearms.MIRROR
+        total = np.bincount(ids, weights=weights['f0'])
+        data = np.empty(len(ids), dtype='<u4,<u4,<f4,(3,)<f4')
+        data['f0'] = ids
+        data['f1'] = [order.index(names[b].decode()) for b in bones]
+        data['f2'] = weights['f0'] / total[ids]
+        data['f3'] = local
+        if not np.isfinite(local).all() or not np.all(total[indices] > 0):
+            raise ValueError(f'Invalid sleeve binding for {family}')
+        with (out / (family + '.rig')).open('wb') as stream:
+            np.array([len(points), len(data), len(indices)], '<u4').tofile(stream)
+            data.tofile(stream)
+            indices.astype('<u4').tofile(stream)
+
+
+def source():
+    nested = models.ROOT / 'work/second' / models.ASSETS
+    return models.source(nested if nested.is_file() else models.ROOT / 'Sudden Attack 2.zip')
+
+
 if __name__ == '__main__':
-    with models.source(models.ROOT / 'work/second' / models.ASSETS) as archive:
-        build(archive, models.ROOT / 'build/assets/AK47')
+    with source() as archive:
+        out = models.ROOT / 'build/assets/AK47'
+        build(archive, out)
+        hand_rigs(archive, out)

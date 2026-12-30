@@ -8,14 +8,16 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.ak47 import build, models
+from tools.ak47 import build, hand_rigs, source
 
 
 class AK47(unittest.TestCase):
     def test_conversion(self):
-        with TemporaryDirectory() as folder, models.source(models.ROOT / 'work/second' / models.ASSETS) as archive:
+        with TemporaryDirectory() as folder, source() as archive:
             out = Path(folder)
             build(archive, out)
+            hand_rigs(archive, out)
+            self.assertEqual(len(list(out.glob('*.rig'))), 18)
             actions = [line.split()[0] for line in (out / 'motion.txt').read_text().splitlines()]
             self.assertEqual(Counter(actions), dict(idle=25, fire=11, reload=51, reload1=51, select=35))
             self.assertEqual((out / 'joints.bin').stat().st_size, 10223 * 3)

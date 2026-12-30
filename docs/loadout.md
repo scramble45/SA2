@@ -147,3 +147,11 @@ A second build in a separate directory reproduced every WAV and the manifest byt
 Run `python3 tools/weapon_catalog.py > work/weapon-catalog.json` to inspect explicit overrides in the 33 original multiplayer weapon packages. Each record includes its package and export index. Of the 78 records, 12 are bot variants. The remaining records include equipment and cosmetic variants. This inventory does not indicate which weapons can be equipped in a match.
 
 An absent field can be inherited. For example, AK47 export 134 omits the fire mode array, while USP45 export 25 supplies it. Keep zero-duration animation slots in place so the attack indices stay aligned. Grenade projectile damage requires inspecting the projectile separately.
+
+## AK47 first-person assembly
+
+Run `python3 tools/ak47.py` after extracting the game packages. The converter joins the four base AR_AK47 component meshes with their matching 000 diffuse textures. The upper, barrel, stock and magazine produce 30,669 triangle vertices. The seven animated bones in the original animation set bind by name to the 13-bone weapon skeleton, leaving its unweighted accessory sockets in the bind pose. Two independently animated magazine bones handle the magazine exchange.
+
+The client reads 173 paired weapon and hand samples from the standard grip animation set. Each of the 18 sleeve models has a point index and weighted bind offsets into the shared 89-bone hand animation. This keeps the original sleeve textures and triangle order. The first-person draw path is exercised by `make check-render` in Warehouse. Captures named `ak-<family>-<stage>.ppm` show idle, selection, firing and both reloads in sequence for Eagle Eye and Leona.
+
+This stage covers first-person rendering. Live primary selection, remote attachments, firing effects, sound and server combat still need integration.

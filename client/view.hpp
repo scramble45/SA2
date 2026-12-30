@@ -460,7 +460,117 @@ struct Hands {
     }
     ~Hands() { freeModel(arms); }
 };
+// First-person assembly. The two magazine bones follow different paths during
+// reload. Each sleeve keeps its own PSK point order and bind-space offsets.
+struct AKView {
+    struct Matrix {
+        float m[3][4];
+        Vec transform(Vec v, float w = 1) const {
+            auto row = [&](int i) {
+                return v.x * m[i][0] + v.y * m[i][1] + v.z * m[i][2] + w * m[i][3];
+            };
+            return {row(0), row(1), row(2)};
+        }
+    };
+    struct Weight {
+        uint32_t point, bone;
+        float amount;
+        Vec local;
+    };
+    static_assert(sizeof(Weight) == 24 && sizeof(Matrix) == 48);
+    template <class T> static void read(std::istream &in, std::vector<T> &out, size_t count) {
+        out.resize(count);
+        readBytes(in, out.data(), count * sizeof(T));
+    }
+    struct Sleeve {
+        std::vector<Weight> weights;
+        std::vector<uint32_t> indices;
+        std::vector<Vec> points;
+        explicit Sleeve(int family, size_t vertices) {
+            std::ifstream in("assets/AK47/" + families.at(family).key + ".rig", std::ios::binary);
+            uint32_t header[3];
+            readBytes(in, header, sizeof header);
+            if (!header[0] || header[0] > 100000 || header[1] > 500000 || header[2] != vertices)
+                throw std::runtime_error("Wrong sleeve rig");
+            points.resize(header[0]);
+            read(in, weights, header[1]);
+            read(in, indices, vertices);
+            for (auto &w : weights)
+                if (w.point >= points.size() || w.bone >= 89 || !(w.amount >= 0 && w.amount <= 1))
+                    throw std::runtime_error("Invalid sleeve weight");
+            for (auto id : indices)
+                if (id >= points.size())
+                    throw std::runtime_error("Invalid sleeve point");
+        }
+    };
+    Track motion{"AK47/motion", 173};
+    std::vector<Matrix> hand, joint;
+    std::vector<unsigned char> bone;
+    std::map<int, Sleeve> sleeves;
+    Model gun;
+    int detail = -1;
+    AKView() {
+        std::ifstream hands("assets/AK47/hands.frames", std::ios::binary);
+        std::ifstream joints("assets/AK47/joints.frames", std::ios::binary);
+        std::ifstream ids("assets/AK47/joints.bin", std::ios::binary);
+        read(hands, hand, 173 * 89);
+        read(joints, joint, 173 * 13);
+        read(ids, bone, 30669);
+        for (auto id : bone)
+            if (id >= 13)
+                throw std::runtime_error("Invalid AK47 joint");
+        gun = load("AK47/weapon");
+        size_t n = 0;
+        for (auto &batch : gun)
+            n += batch.vertices.size();
+        if (n != bone.size()) {
+            freeModel(gun);
+            throw std::runtime_error("Wrong AK47 geometry");
+        }
+    }
+    ~AKView() { freeModel(gun); }
+    void draw(Hands &arms, int family, const std::string &action, float phase) {
+        auto &clip = motion.clips.at(action);
+        float f = std::clamp(phase, 0.f, 1.f) * (clip.size() - 1);
+        size_t a = clip.at(size_t(f)), b = clip.at(std::min(size_t(f) + 1, clip.size() - 1));
+        float k = prefs.character == 2 ? 0 : f - int(f);
+        motion.at(a, b, k).apply();
+        modelDetail(gun, detail);
+        modelDetail(arms.arms, arms.detail);
+        auto &rig = sleeves.try_emplace(family, family, arms.count).first->second;
+        std::fill(rig.points.begin(), rig.points.end(), Vec{});
+        for (auto &w : rig.weights) {
+            Vec x = hand[a * 89 + w.bone].transform(w.local);
+            Vec y = hand[b * 89 + w.bone].transform(w.local);
+            rig.points[w.point] = rig.points[w.point] + (x * (1 - k) + y * k) * w.amount;
+        }
+        size_t index = 0;
+        for (auto &batch : arms.arms) {
+            auto copy = batch.vertices;
+            if (batch.smooth.group.empty())
+                batch.smooth.prepare(batch.vertices);
+            for (auto &v : copy)
+                v.pos = rig.points[rig.indices[index++]];
+            batch.smooth.apply(copy);
+            drawBatch(batch, copy.data());
+        }
+        index = 0;
+        for (auto &batch : gun) {
+            auto copy = batch.vertices;
+            for (auto &v : copy) {
+                int id = bone[index++];
+                if (id == 1)
+                    continue;
+                auto &x = joint[a * 13 + id], &y = joint[b * 13 + id];
+                v.pos = x.transform(v.pos) * (1 - k) + y.transform(v.pos) * k;
+                v.norm = (x.transform(v.norm, 0) * (1 - k) + y.transform(v.norm, 0) * k).unit();
+            }
+            drawBatch(batch, copy.data());
+        }
+    }
+};
 struct View {
+    std::unique_ptr<AKView> ak;
     LevelView level;
     WeaponFX weaponFX;
     Blood blood;
@@ -797,7 +907,7 @@ struct View {
         }
         glPopMatrix();
     }
-    void weapon(const Pawn &p, float aspect, float time, float shotAge) {
+    void weapon(const Pawn &p, float aspect, float time, float shotAge, bool ak47 = false) {
         glDisable(GL_FOG);
         if (!p.hp)
             return;
@@ -808,6 +918,20 @@ struct View {
         modelDetail(p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife, detail[p.weapon]);
         actorLight(p.eye(), &p);
         const auto &spec = loadout[p.weapon];
+        if (ak47 && p.weapon == M4A1) {
+            if (!ak)
+                ak = std::make_unique<AKView>();
+            const char *action = p.draw > 0          ? "select"
+                                 : p.reload > 0      ? (p.emptyReload ? "reload" : "reload1")
+                                 : shotAge < .12001f ? "fire"
+                                                     : "idle";
+            float phase = p.draw > 0          ? 1 - p.draw / 1.22f
+                          : p.reload > 0      ? 1 - p.reload / 3.024f
+                          : shotAge < .12001f ? shotAge / .12001f
+                                              : std::fmod(time, 8.f) / 8.f;
+            ak->draw(arms(p.character), p.character, action, phase);
+            return;
+        }
         auto &track = p.weapon == USP45 ? usp : p.weapon == Gurkha ? kukri : motion;
         float idle = p.weapon == M4A1 ? 8.f : p.weapon == USP45 ? 10.666667f : 28.f;
         float fireLength = p.weapon == USP45 ? .624f : p.heavy ? 1.08f : spec.interval;
