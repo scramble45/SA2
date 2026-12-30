@@ -292,8 +292,9 @@ struct Match {
         }
         t.hp = std::max(0, t.hp - damage);
         p.hits++;
-        events += "H " + std::to_string(p.id) + " " + std::to_string(t.id) + " " +
-                  std::to_string(p.weapon) + " " + std::to_string(weight > 1 || !t.hp) + "\n";
+        events +=
+            HitEvent{p.id, t.id, p.weapon, weight > 1 || !t.hp, o + dir * best, dir, weight > 1, !t.hp}
+                .line();
         if (!t.hp) {
             t.dead = 10;
             t.deaths++;

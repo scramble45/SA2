@@ -55,6 +55,30 @@ inline std::istream &operator>>(std::istream &in, Vec &v) {
 inline std::ostream &operator<<(std::ostream &out, Vec v) {
     return out << v.x << ' ' << v.y << ' ' << v.z;
 }
+// The first four H fields also serve older SA2R4 peers that play only audio.
+struct HitEvent {
+    int from = 0, to = 0, slot = 0;
+    bool critical = false;
+    Vec point, direction;
+    bool head = false, lethal = false;
+    bool located() const { return direction.dot(direction) > .99f; }
+    bool read(std::istream &in) {
+        if (!(in >> from >> to >> slot >> critical) || slot < M4A1 || slot > Gurkha)
+            return false;
+        if ((in >> std::ws).eof()) {
+            direction = {};
+            return true;
+        }
+        return (in >> point >> direction >> head >> lethal) && point.len() < 101000 &&
+               std::abs(direction.len() - 1) < .001f && critical == (head || lethal);
+    }
+    std::string line() const {
+        std::ostringstream out;
+        out << std::setprecision(8) << "H " << from << ' ' << to << ' ' << slot << ' ' << critical
+            << ' ' << point << ' ' << direction << ' ' << head << ' ' << lethal << '\n';
+        return out.str();
+    }
+};
 struct Input {
     int seq = 0, keys = 0;
     float yaw = 0, pitch = 0;
