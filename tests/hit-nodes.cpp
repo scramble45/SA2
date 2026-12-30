@@ -198,6 +198,28 @@ int main() {
                 assert(reload.history.action == -1);
             }
         }
+        for (int code = 0; code < 24; ++code) {
+            Fighter caller = t;
+            caller.draw = caller.cool = caller.reload = 0;
+            caller.duck = true;
+            caller.handSignal(code);
+            constexpr int expected[] = {1,3,3,3,9,1, 1,1,3,3,7,7, 7,1,5,7,5,5};
+            assert(caller.signalClip == (code < 18 ? expected[code] : -1));
+            if (code >= 18)
+                continue;
+            HitSkeleton::Pose gesturing, resting;
+            caller.signalAge = .6f;
+            rig.sample(gesturing, caller, 1, world);
+            caller.signalClip = -1;
+            rig.sample(resting, caller, 1, world);
+            float delta = 0;
+            for (size_t j = 0; j < resting.centers.size(); ++j)
+                delta += (resting.centers[j] - gesturing.centers[j]).len();
+            assert(delta > 1);
+            caller.reload = 1;
+            caller.handSignal(code);
+            assert(caller.signalClip == -1);
+        }
         Pawn smg = t;
         smg.mp5 = true;
         smg.draw = 0;

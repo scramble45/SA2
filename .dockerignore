@@ -20,5 +20,6 @@ build/assets/maps/**
 !build/assets/hit-nodes/*.grenade
 !build/assets/hit-nodes/*.sniper
 !build/assets/hit-nodes/*.smg
+!build/assets/hit-nodes/*.radio
 !build/assets/cover.txt
 !build/assets/maps/*/cover.txt

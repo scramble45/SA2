@@ -86,3 +86,11 @@ The client infers contact from a nearly stationary horizontal position on the la
 * `.smg` and `.sniper` store eight and twelve ACT1 actions. With MOT3, the MP5 and TRG21 actions are relative to their own standing and crouched ready clips. The aim profiles are SubMachineGun and SniperRifle respectively. Install the movement files together to keep these references consistent.
 
 The source comparison checks four poses per M4A1, USP45 and Gurkha model, including the moving crouch. All body and weapon coordinates agree with the independent baked geometry within 0.0001 mesh units. The native sampler test exercises 2,160 directional selections, 90 jump trajectories, 252 action socket positions, climbing, aim, player isolation, weapon rigidity and fallback. The supplied preview data activate extra hair motion on Leona and Viper.
+
+## Radio hand signals
+
+The original SA2Pawn script maps Z, X and C menu commands to Go, Backup, No, OK and Hold in lines 5943–6043. The replacement uses this mapping. The V menu currently sends voice and text only. The active HUD also references localized list entries in SA2GFxHUD_RadioChat lines 130–152. Their individual signal values remain unverified.
+
+SA2Pawn lines 3917–3926 and 6063–6135 gate gestures on the current action and distribute the visible signal to all players. The client and server use the same ACT1 `.radio` bank of 60 clips per family, ordered by movement group, gesture and stance. The converter selects the matching AnimSet because C4 and GN share a crouched OK name on the male rig. On the female rifle Go clip, the original additive tracks differ from their target by up to 0.00272 mesh units on two foot IK helpers. The converter keeps the authored additive keys.
+
+The server freezes the starting stance and advances the sequence at 60 Hz. Firing, weapon changes, reloading and an active grenade throw cancel the gesture. The reconstructed playback uses the third-person sequence duration, a 0.15 s blend in and a 0.25 s fade out. First-person hand animation and radar indication are still pending.

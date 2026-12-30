@@ -376,6 +376,8 @@ struct Game {
                     stream.output += "CQ_SR1\n";
                 else if (capability == "MG1" && std::ifstream("assets/Magnum/weapon.bin").good())
                     stream.output += "CQ_MG1\n";
+                else if (capability == "HS1" && std::ifstream("assets/movement/soldier.radio"))
+                    stream.output += "CQ_HS1\n";
                 else if (capability == "MP5" && view.hasMP5)
                     stream.output += "CQ_MP5\n";
                 else if (capability == "M16" && view.hasM16)
@@ -554,6 +556,23 @@ struct Game {
             if (!view.hasMP5 || !(in >> mp5Mask) || mp5Mask >= (1u << n) ||
                 (mp5Mask & (rifles | m16Mask | trgMask)))
                 return false;
+            extension.clear();
+            in >> extension;
+        }
+        if (extension == "HS1") {
+            unsigned mask;
+            if (!(in >> mask) || !mask || mask >= (1u << n))
+                return false;
+            for (int i = 0; i < n; ++i) {
+                if (!(mask & (1u << i)))
+                    continue;
+                int ticks;
+                auto &p = rows[i];
+                if (!(in >> p.signalClip >> ticks) || p.signalClip < 0 || p.signalClip >= 60 ||
+                    ticks < 0 || ticks > 97)
+                    return false;
+                p.signalAge = ticks * dt;
+            }
             extension.clear();
             in >> extension;
         }
@@ -855,6 +874,7 @@ struct Game {
                 view.fallen(p, world, delta, clock);
             } else if (pid != id && p.hp) {
                 Pawn f = shown.at(pid).sample(p, clock - updated);
+                f.signalAge += std::clamp(clock - updated, 0.f, .05f);
                 view.shadow(world, f.pos, 40);
                 auto hand = grenades.hand(pid);
                 view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100, &world,

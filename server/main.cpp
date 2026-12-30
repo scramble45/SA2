@@ -9,6 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
+    bool sendSignals = false;
     bool mp5 = false, sendMP5 = false;
     bool magnum = false, sendMG = false;
     bool trg = false, sendSR = false, sendShotScope = false;
@@ -164,7 +165,7 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5" +
+                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1" +
                                 (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
@@ -204,6 +205,12 @@ int main(int argc, char **argv) try {
                     c.sendSR = true;
                     if (tag == "CQ_SS1")
                         c.sendShotScope = true;
+                    return true;
+                }
+                if (tag == "CQ_HS1") {
+                    if (in >> extra)
+                        return false;
+                    c.sendSignals = true;
                     return true;
                 }
                 if (tag == "CQ_MP5") {
@@ -376,9 +383,10 @@ int main(int argc, char **argv) try {
                         return false;
                     if (!room.loaded.count(c.id) || ++c.chats > 3)
                         return true;
-                    const auto &sender = room.players.at(c.id);
+                    auto &sender = room.players.at(c.id);
                     if (!sender.hp)
                         return true;
+                    sender.handSignal(code);
                     for (auto &[pid, peer] : peers)
                         if (peer.room == c.room && room.loaded.count(pid) &&
                             room.players.at(pid).team == sender.team)
@@ -444,6 +452,7 @@ int main(int argc, char **argv) try {
             unsigned m16Mask = 0;
             auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot(&m16Mask) : "";
             unsigned scopedShots = 0;
+            auto signals = snap.empty() ? std::string{} : room.signalState();
             auto mp5 = snap.empty() ? std::string{} : room.mp5State();
             auto mg = snap.empty() ? std::string{} : room.secondaryState();
             auto sr = snap.empty() ? std::string{} : room.sniperState(&scopedShots);
@@ -515,6 +524,10 @@ int main(int argc, char **argv) try {
                         if (c.sendMP5 && !mp5.empty()) {
                             c.output.pop_back();
                             c.output += mp5 + "\n";
+                        }
+                        if (c.sendSignals && !signals.empty()) {
+                            c.output.pop_back();
+                            c.output += signals + "\n";
                         }
                         if (c.sendSpread) {
                             // Only the owner needs the full precision reticle state.

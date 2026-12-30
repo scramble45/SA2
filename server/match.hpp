@@ -89,7 +89,17 @@ struct Fighter : Pawn {
     float lastFloorZ = 0;
     int landing = 0;
     std::vector<Vec> route, flybys;
+    void handSignal(int code) {
+        // Go, backup, no, OK, hold. The fourth radio menu is voice only.
+        static constexpr int commands[] = {0,1,1,1,4,0, 0,0,1,1,3,3, 3,0,2,3,2,2};
+        if (code < 0 || code >= 18 || signalClip >= 0 || !hp || draw > 0 || reload > 0 ||
+            cool > 0 || (holdingG400 && grenade.stage != G400Hand::Ready))
+            return;
+        signalClip = 10 * movementGroup(holdingG400) + 2 * commands[code] + duck;
+        signalAge = 0;
+    }
     void resetWeapon() {
+        signalClip = -1;
         zoom = desiredZoom = 0;
         scopedShot = 0;
         zoomTick = -100;
@@ -757,8 +767,18 @@ struct Match {
                 continue;
             }
             p.shield = std::max(0.f, p.shield - dt);
+            if (p.signalClip >= 0) {
+                p.signalAge += dt;
+                // Female crouched knife backup has one additional 30 Hz key.
+                float duration = (p.character >= 6 && p.signalClip == 23 ? 41 : 40) / 30.f;
+                if (p.signalAge >= duration + .25f)
+                    p.signalClip = -1;
+            }
             sampleHitPose(p);
             attack(p);
+            if (p.cool > 0 || p.draw > 0 || p.reload > 0 ||
+                (p.holdingG400 && p.grenade.stage != G400Hand::Ready))
+                p.signalClip = -1;
             if (intermission)
                 break;
         }
@@ -810,6 +830,19 @@ struct Match {
             bit <<= 1;
         }
         return mask ? std::string(tag) + std::to_string(mask) : "";
+    }
+    std::string signalState() const {
+        std::string values;
+        unsigned mask = 0, bit = 1;
+        for (const auto &[id, p] : players) {
+            if (p.hp && p.signalClip >= 0) {
+                mask |= bit;
+                values += " " + std::to_string(p.signalClip) + " " +
+                          std::to_string(std::lround(p.signalAge / dt));
+            }
+            bit <<= 1;
+        }
+        return mask ? " HS1 " + std::to_string(mask) + values : "";
     }
     std::string secondaryState() const { return loadoutMask(" MG1 ", &Pawn::magnum); }
     std::string mp5State() const {

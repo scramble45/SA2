@@ -734,6 +734,20 @@ int main() {
                 saveScreen("burst-" + std::to_string(slot) + "-" + std::to_string(frame));
             }
         }
+        if (std::ifstream("assets/movement/soldier.radio")) {
+            for (int gesture = 0; gesture < 5; ++gesture) {
+                Pawn caller = p;
+                caller.weapon = M4A1;
+                caller.character = gesture % 2 ? 6 : 0;
+                caller.duck = gesture % 2;
+                caller.signalClip = 2 * gesture + caller.duck;
+                caller.signalAge = .6f;
+                view.scene(camera, referenceAspect, 0);
+                view.actor(caller, 15.f + gesture, 100, &level);
+                assert(glGetError() == GL_NO_ERROR);
+                saveScreen("signal-" + std::to_string(gesture));
+            }
+        }
         if (std::ifstream("assets/MP5/weapon.bin")) {
             Pawn shooter = camera, target = p;
             shooter.weapon = target.weapon = M4A1;

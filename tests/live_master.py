@@ -38,7 +38,7 @@ def connect(stack, nick):
     send(stream, 'SA2R4 '+nick)
     welcome = expect(stream, 'W')
     if nick == 'CheckA':
-        assert {'G4', 'SP1', 'M16', 'HN1', 'BW1', 'BI1', 'BD1', 'KI1', 'WP1', 'KA1', 'SR1', 'SS1', 'MG1', 'MP5'} <= set(welcome)
+        assert {'G4', 'SP1', 'M16', 'HN1', 'BW1', 'BI1', 'BD1', 'KI1', 'WP1', 'KA1', 'SR1', 'SS1', 'MG1', 'MP5', 'HS1'} <= set(welcome)
         send(stream, 'CQ_Spread')
         send(stream, 'CQ_G400')
         send(stream, 'CQ_BulletWhip')
@@ -78,8 +78,14 @@ with contextlib.ExitStack() as sessions:
     send(bob, 'CQ_JoinRoom '+number+' 1')
     assert expect(bob, 'SA_JoinRoom')[2] == '0'
     ready(bob)
+    send(bob, 'CQ_HS1')
+    send(alice, 'CQ_Radio 4')
+    gesture = expect(bob, 'S', lambda row: 'HS1' in row)
+    assert gesture[-4:-1] == ['HS1', '1', '48']
+    print('Remote MP5 hold signal passed.')
     send(alice, 'I 1 65 0 0')
     state = expect(bob, 'S', lambda row: 'CheckA' in row and 'CheckB' in row and row[10]=='1')
+    assert 'HS1' not in state
     assert state[6]=='2' and int(state[21])<30
     assert 'SP1' not in state and 'MG1' not in state and 'MP5' not in state
     owner = expect(alice, 'S', lambda row: 'CheckB' in row and row[10] == '1')

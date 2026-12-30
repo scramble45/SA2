@@ -49,6 +49,7 @@ struct Locomotion : PoseBank {
     std::map<int, State> players;
     std::vector<Joint> joints;
     std::vector<Offset> aim, interpolated;
+    std::array<Action, 60> signals;
     std::array<Action, 14> actions;
     std::array<Action, 10> grenadeActions;
     std::array<Action, 12> sniperActions;
@@ -153,6 +154,7 @@ struct Locomotion : PoseBank {
         if (data.peek() != EOF)
             throw std::runtime_error("Unexpected movement data");
         loadActions(path + ".actions", actions);
+        loadActions(path + ".radio", signals);
         loadActions(path + ".sniper", sniperActions);
         loadActions(path + ".smg", smgActions);
         if (groups >= 4)
@@ -439,8 +441,8 @@ struct Locomotion : PoseBank {
     bool evaluate(State &s, const Pawn &p, float time, const World *world, int stage, float elapsed) {
         bool grenade = stage >= 0 && stage < 5 && !grenadeActions.front().keys.empty();
         int weapon = grenade ? 3 : int(p.weapon);
-        if (groups >= 6 && weapon == M4A1)
-            weapon = p.mp5 ? 4 : p.trg ? 5 : M4A1;
+        if (groups >= 6)
+            weapon = p.movementGroup(grenade);
         float delta = time - s.lastTime;
         if (delta < 0 || delta > .35f)
             s = {};
@@ -531,6 +533,13 @@ struct Locomotion : PoseBank {
                 primaryPose(s, p, time, smg);
             } else
                 equipment(s, p, time);
+        }
+        if (p.signalClip >= 0 && p.signalClip < int(signals.size()) &&
+            p.signalClip / 10 == weapon && !signals.front().keys.empty()) {
+            const auto &clip = signals[p.signalClip];
+            float weight = std::min(p.signalAge / clip.blend, (clip.seconds + .25f - p.signalAge) / .25f);
+            if (weight > 0)
+                applyAction(clip, p.signalAge, std::min(1.f, weight));
         }
         const auto *profile = aim.data() + (2 * weapon + (p.pitch < 0)) * joints.size();
         adjust(profile, std::min(1.f, std::abs(p.pitch) * 2 / pi), false);

@@ -115,6 +115,21 @@ with ExitStack() as stack:
     roster = listing.readline().split()
     assert roster[:6] == [b'SA_RoomList', b'1', b'0', b'0', b'100', b'2']
     assert b'Alice' in roster and b'Bob' in roster and b'Claire' not in roster
+    s2.sendall(b'CQ_HS1\n')
+    s1.sendall(b'CQ_Radio 4\n')
+    assert expect(a, b'SN_Radio')[-1] == b'4'
+    for _ in range(30):
+        packet = b.readline()
+        assert b'SN_Radio' not in packet
+        if b' HS1 ' in packet:
+            assert packet.split()[-4:-1] == [b'HS1', b'1', b'8']
+            break
+    else:
+        raise AssertionError('missing opposing hold gesture')
+    assert b'HS1' not in expect(a, b'S')
+    assert b'HS1' not in expect(c, b'S')
+    until(b, lambda line: b'HS1' not in line)
+    print('Visible hold signal, team radio privacy, expiry and legacy compatibility passed')
     s1.sendall(b'CQ_Radio 23\n')
     for _ in range(40):
         if a.readline().startswith(b'SN_Radio '):

@@ -72,3 +72,7 @@ Servers advertising `KI1` accept `CQ_KnifeImpact` independently of BI1. A melee 
 Servers advertising `KA1` accept `CQ_KillAwards`. Only the killer receives `SN_KillAwards flags` for nonzero descriptions. Flags combine all kills from that simulation tick. Bit zero is Wall Shot. Bits 1 through 15 use the original HUD PlayIndex values in `server/awards.hpp`. A single description can contain several bits. The client combines nearby messages before choosing a single announcement. Existing H, K and G4E messages are unchanged.
 
 `SR1` supports `CQ_Primary TRG21` before joining and `CQ_SR1` for replication. Snapshots append `SR1 rifleMask lowMask highMask` after the other rifle masks and before SP1. Each mask uses the sorted pawn row order. Low and high are disjoint subsets of rifleMask. A right-click press cycles the requested zoom through 20°, 7° and off. The server clears active zoom during the bolt cycle and reload, then restores the requested setting. Clients without SR1 receive the standard primary slot and scaled timers.
+
+### HS1 radio gestures
+
+A client with gesture files sends `CQ_HS1` when the welcome lists `HS1`. Active gestures add `HS1 mask` after the loadout extensions and before SP1 in periodic snapshots. Each set bit, in player row order, adds a clip index from 0 to 59 and an elapsed tick count from 0 to 97. An omitted bit clears that player's signal. Both teams see these poses. Only teammates receive the radio command in `SN_Radio`.

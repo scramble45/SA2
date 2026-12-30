@@ -116,6 +116,12 @@ constexpr float gravityZ = -1500, walkSpeed = 180;
 enum class Movement { Grounded, Falling, Climbing, Inactive };
 struct Pawn {
     int character = 0, weapon = M4A1;
+    // SA2Pawn.DoHandSignal, with stance and attachment frozen on activation.
+    int signalClip = -1;
+    float signalAge = 0;
+    int movementGroup(bool grenade = false) const {
+        return grenade ? 3 : weapon != M4A1 ? weapon : mp5 ? 4 : trg ? 5 : 0;
+    }
     bool ak47 = false, m16 = false, trg = false, magnum = false, mp5 = false;
     int zoom = 0;
     int scopedShot = -1; // -1 when the peer lacks shot-time scope data
