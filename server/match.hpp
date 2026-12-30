@@ -84,11 +84,15 @@ struct Fighter : Pawn {
     WeaponSpread spread;
     float verticalSpread = 0, spreadSign = 1;
     float armorFraction = 0;
-    int contacts = 0;
+    int contacts = 0, desiredZoom = 0, zoomTick = -100;
+    bool scopePressed = false;
     float lastFloorZ = 0;
     int landing = 0;
     std::vector<Vec> route, flybys;
     void resetWeapon() {
+        zoom = desiredZoom = 0;
+        zoomTick = -100;
+        scopePressed = false;
         contacts = 0;
         trigger = heavy = emptyReload = transferred = pendingReload = false;
         draw = reload = cool = 0;
@@ -500,6 +504,8 @@ struct Match {
         events += HitEvent{p.id, t.id, p.weapon, head || !t.hp, point, dir, head, !t.hp}.line();
         if (!t.hp) {
             creditKill(p, t, head, impact.through, p.weapon == Gurkha);
+            if (p.sniper() && p.zoom && ticks - p.zoomTick < 6)
+                p.killFlags |= KillAwards::bit(KillAwards::FlashZoom);
             events += "K " + p.name + " " + t.name + " " + (head ? "1" : "0") + " " +
                       std::to_string(p.weapon) + " " + std::to_string(t.id) + " " +
                       std::to_string(dir.x) + " " + std::to_string(dir.y) + " " +
@@ -603,6 +609,11 @@ struct Match {
             select(p, want);
             return;
         }
+        if (p.sniper()) {
+            if ((keys & Alternate) && !p.scopePressed)
+                p.desiredZoom = (p.desiredZoom + 1) % 3;
+            p.scopePressed = keys & Alternate;
+        }
         if (p.draw > 0) {
             p.draw = std::max(0.f, p.draw - dt);
             if (p.draw > 0)
@@ -667,19 +678,29 @@ struct Match {
         }
         if (!p.trigger && p.cool < 0)
             p.cool = 0;
-        bool pressed = (keys & Fire) && (!p.trigger || p.weapon == M4A1);
+        bool pressed = (keys & Fire) && (!p.trigger || (p.weapon == M4A1 && !p.trg));
         p.trigger = keys & Fire;
         if (((keys & Reload) || !p.ammo) && p.ammo < item.capacity && p.reserve)
             p.pendingReload = true;
         if (p.cool > 0)
             return;
         if (p.pendingReload) {
+            p.zoom = 0;
             p.pendingReload = false;
             p.reload = item.reload;
             p.emptyReload = !p.ammo;
             p.transferred = false;
-        } else if (pressed && p.ammo)
-            fire(p);
+        } else {
+            if (p.sniper() && p.desiredZoom != p.zoom) {
+                if (!p.zoom && p.desiredZoom)
+                    p.zoomTick = ticks;
+                p.zoom = p.desiredZoom;
+            }
+            if (pressed && p.ammo) {
+                fire(p);
+                p.zoom = 0; // Restore the selected level after cycling the bolt.
+            }
+        }
     }
     void tick() {
         worldImpacts.clear();
@@ -760,7 +781,22 @@ struct Match {
         out << '\n';
         return out.str();
     }
-    std::string snapshot(unsigned *m16Mask = nullptr, bool includeM16 = false) const {
+    std::string sniperState() const {
+        unsigned rifle = 0, low = 0, high = 0, bit = 1;
+        for (auto &[id, p] : players) {
+            if (p.trg) {
+                rifle |= bit;
+                if (p.hp && p.zoom == 1)
+                    low |= bit;
+                if (p.hp && p.zoom == 2)
+                    high |= bit;
+            }
+            bit <<= 1;
+        }
+        return rifle ? " SR1 " + std::to_string(rifle) + " " + std::to_string(low) + " " +
+                           std::to_string(high) : "";
+    }
+    std::string snapshot(unsigned *m16Mask = nullptr, bool includeM16 = false, bool includeSR = false) const {
         unsigned mask = 0;
         std::ostringstream out;
         out << std::fixed << std::setprecision(4) << "S " << ticks << ' ' << scores[0] << ' '
@@ -772,7 +808,7 @@ struct Match {
             if (p.ak47)
                 rifles |= 1u << index;
             ++index;
-            if ((p.ak47 || p.m16) && p.weapon == M4A1) {
+            if ((p.ak47 || p.m16 || p.trg) && p.weapon == M4A1) {
                 // Older clients validate timers against M4A1 limits.
                 Pawn wire = p;
                 wire.draw *= loadout[M4A1].swap / p.item().swap;
@@ -787,6 +823,8 @@ struct Match {
             *m16Mask = mask;
         if (includeM16 && mask)
             out << " M16 " << mask;
+        if (includeSR)
+            out << sniperState();
         return out.str() + "\n";
     }
 };

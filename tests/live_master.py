@@ -38,7 +38,7 @@ def connect(stack, nick):
     send(stream, 'SA2R4 '+nick)
     welcome = expect(stream, 'W')
     if nick == 'CheckA':
-        assert {'G4', 'SP1', 'M16', 'HN1', 'BW1', 'BI1', 'BD1', 'KI1', 'WP1', 'KA1'} <= set(welcome)
+        assert {'G4', 'SP1', 'M16', 'HN1', 'BW1', 'BI1', 'BD1', 'KI1', 'WP1', 'KA1', 'SR1'} <= set(welcome)
         send(stream, 'CQ_Spread')
         send(stream, 'CQ_G400')
         send(stream, 'CQ_BulletWhip')
@@ -58,6 +58,7 @@ def ready(peer):
 
 with contextlib.ExitStack() as sessions:
     alice = connect(sessions, 'CheckA')
+    send(alice, 'CQ_SR1')
     send(alice, 'CQ_CreateRoom '+name+' 1 0')
     number = expect(alice, 'SA_CreateRoom')[1]
     send(alice, 'CQ_JoinRoom '+number)

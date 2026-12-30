@@ -207,10 +207,54 @@ static void testAK(const World &w, const Navigation &nav) {
     assert(p.draw == 1.22f && p.reserve == 120);
 }
 
+static void testSniper(const World &w, const Navigation &nav) {
+    Match m(w, nav, 100, 0);
+    assert(m.join(1, "Scope") && m.join(2, "Target"));
+    auto &p = m.players.at(1);
+    auto &t = m.players.at(2);
+    p.trg = true;
+    m.spawn(p);
+    p.pos = {-1300, 200, 1176.9};
+    t.pos = {-1210, 200, 1176.9};
+    p.yaw = p.pitch = t.shield = 0;
+    assert(p.ammo == 5 && p.reserve == 25 && p.spread.width(p) == 80);
+    auto step = [&](int keys) {
+        p.action.keys = keys;
+        ++m.ticks;
+        m.attack(p);
+    };
+    step(Alternate);
+    step(Alternate);
+    assert(p.zoom == 1 && p.spread.width(p) == 0);
+    p.vel.x = 20;
+    assert(p.spread.width(p) == 80);
+    p.vel.x = 0;
+    step(0);
+    step(Alternate);
+    assert(p.zoom == 2);
+    step(Fire);
+    assert(!t.hp && !p.zoom && p.ammo == 4);
+    assert(p.killFlags & KillAwards::bit(KillAwards::FlashZoom));
+    for (int i = 0; i < 80; ++i)
+        step(Fire);
+    assert(p.shots == 1 && p.zoom == 2);
+    step(Alternate);
+    assert(!p.zoom);
+    step(Reload);
+    for (int i = 0; i < 171; ++i)
+        step(0);
+    assert(p.ammo == 4);
+    step(0);
+    assert(p.ammo == 5 && p.reserve == 24);
+    m.select(p, Gurkha);
+    assert(!p.zoom && !p.desiredZoom && !p.sniper());
+}
+
 int main() {
     World w("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
     testM16(w, nav);
+    testSniper(w, nav);
     testAK(w, nav);
     testDamage(w, nav);
     testSpread(w, nav);

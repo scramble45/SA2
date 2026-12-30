@@ -37,6 +37,9 @@ inline constexpr Tuning ak47Tuning{
 // Multiplayer SA2Weapon_M16 #21, transfer times scaled to the three-second reload.
 inline constexpr Tuning m16Tuning{
     "M16", 30, 150, 64, 7430, .108f, 3.f, 1.221f, 2.541177f, 2.596238f, {.1f, .3f, .333f, 2.08f, 3, 70}};
+// SA2Weapon_TRG21 #117 and the two SA2AnimNotify_Reloaded markers.
+inline constexpr Tuning trgTuning{
+    "TRG21", 5, 25, 320, 9870, 1.21f, 3.18f, .99492f, 2.862f, 2.862f, {2, 2, 1, 1.54f, 0, 20}};
 constexpr int maxPlayers = 16, autoRespawnDelay = 10, quickRespawnDelay = 2;
 enum Key {
     Forward = 1,
@@ -107,8 +110,12 @@ constexpr float gravityZ = -1500, walkSpeed = 180;
 enum class Movement { Grounded, Falling, Climbing, Inactive };
 struct Pawn {
     int character = 0, weapon = M4A1;
-    bool ak47 = false, m16 = false;
+    bool ak47 = false, m16 = false, trg = false;
+    int zoom = 0;
+    bool sniper() const { return trg && weapon == M4A1; }
     const Tuning &item(int slot) const {
+        if (slot == M4A1 && trg)
+            return trgTuning;
         if (slot == M4A1 && m16)
             return m16Tuning;
         return ak47 && slot == M4A1 ? ak47Tuning : loadout[slot];
@@ -138,6 +145,8 @@ struct WeaponSpread {
         const auto &s = p.item().spread;
         bool moving = p.vel.dot(p.vel) > 0 || (keys & (Forward | Back | Left | Right | Jump));
         float target = p.duck ? 0.f : moving && !(keys & Walk) ? s.moving : s.standard;
+        if (p.sniper())
+            target = p.zoom && !moving && p.ground ? 0.f : 2.f;
         if (jumpingOrClimbing || p.reload > 0)
             movement = 2;
         movement += std::clamp(target - movement, -3 * dt, 3 * dt);
@@ -147,7 +156,9 @@ struct WeaponSpread {
     // AddSpread uses thousandths of the forward vector. All three weapons have
     // a nonzero nMaxPerturb, which enables the calculation but does not cap it.
     int width(const Pawn &p) const {
-        float value = std::max(movement, firing) * (p.ground ? 1.f : 1.8f);
+        // A scoped, motionless TRG21 zeros movement spread immediately.
+        float drift = p.sniper() ? (p.zoom && p.ground && p.vel.dot(p.vel) == 0 ? 0.f : 2.f) : movement;
+        float value = std::max(drift, firing) * (p.ground ? 1.f : 1.8f);
         return p.item().spread.minimum + int(std::min(value * 40, 200.f));
     }
 };

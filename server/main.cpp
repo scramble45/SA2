@@ -9,6 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
+    bool trg = false, sendSR = false;
     bool ak47 = false, m16 = false, sendM16 = false, sendSpread = false, sendGrenades = false;
     bool sendFlybys = false, sendImpacts = false, sendDecals = false, sendKnife = false, sendAwards = false;
     int chats = 0;
@@ -161,7 +162,7 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1" +
+                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1" +
                                 (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
@@ -195,6 +196,12 @@ int main(int argc, char **argv) try {
                     c.sendFlybys = true;
                     return true;
                 }
+                if (tag == "CQ_SR1") {
+                    if (in >> extra)
+                        return false;
+                    c.sendSR = true;
+                    return true;
+                }
                 if (tag == "CQ_M16") {
                     if (in >> extra)
                         return false;
@@ -216,8 +223,9 @@ int main(int argc, char **argv) try {
                 if (c.room.empty()) {
                     if (tag == "CQ_Primary") {
                         std::string rifle;
-                        if (!(in >> rifle) || in >> extra || (rifle != "AK47" && rifle != "M16" && rifle != "M4A1"))
+                        if (!(in >> rifle) || in >> extra || (rifle != "AK47" && rifle != "M16" && rifle != "TRG21" && rifle != "M4A1"))
                             return false;
+                        c.trg = rifle == "TRG21";
                         c.m16 = rifle == "M16";
                         c.ak47 = rifle == "AK47";
                         return true;
@@ -318,7 +326,13 @@ int main(int argc, char **argv) try {
                     if (m.roomID != number || m.mapID != c.mapID ||
                         !m.enter(c.id, c.name, c.output, c.character))
                         return false;
-                    m.players.at(c.id).m16 = c.m16;
+                    auto &joined = m.players.at(c.id);
+                    joined.trg = c.trg;
+                    if (joined.trg) {
+                        joined.ammo = joined.magazines[M4A1] = trgTuning.capacity;
+                        joined.reserve = joined.spares[M4A1] = trgTuning.reserve;
+                    }
+                    joined.m16 = c.m16;
                     m.players.at(c.id).ak47 = c.ak47;
                     reserved.erase(c.requested);
                     c.room = c.requested;
@@ -354,7 +368,7 @@ int main(int argc, char **argv) try {
                     room.depart(c.id);
                     if (room.players.empty())
                         rooms.erase(c.room);
-                    c.m16 = c.ak47 = false;
+                    c.trg = c.m16 = c.ak47 = false;
                     c.requested.clear();
                     c.room.clear();
                     c.resetInput();
@@ -362,7 +376,7 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 if (tag != "I")
-                    return room.command(c.id, tag, in, c.output, battleSerial, c.sendM16);
+                    return room.command(c.id, tag, in, c.output, battleSerial, c.sendM16, c.sendSR);
                 if (!room.loaded.count(c.id) || room.intermission)
                     return true;
                 Input a;
@@ -400,6 +414,7 @@ int main(int argc, char **argv) try {
             room.advance();
             unsigned m16Mask = 0;
             auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot(&m16Mask) : "";
+            auto sr = snap.empty() ? std::string{} : room.sniperState();
             std::string grenades;
             if (!room.grenadeEvents.empty() || !snap.empty() ||
                 std::any_of(room.grenades.begin(), room.grenades.end(),
@@ -452,6 +467,10 @@ int main(int argc, char **argv) try {
                         if (c.sendM16 && m16Mask) {
                             c.output.pop_back();
                             c.output += " M16 " + std::to_string(m16Mask) + "\n";
+                        }
+                        if (c.sendSR && !sr.empty()) {
+                            c.output.pop_back();
+                            c.output += sr + "\n";
                         }
                         if (c.sendSpread) {
                             // Only the owner needs the full precision reticle state.
