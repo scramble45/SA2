@@ -222,12 +222,12 @@ static void testCM901(const World &w, const Navigation &nav) {
     assert(match.cm901State() == " CM1 1" && match.snapshot().find(" CM1 ") == std::string::npos);
     for (int remaining : {12, 0}) {
         p.setSight(2);
-        assert(p.sight == 2);
+        assert(p.sight == 2 && p.spreadProfile().verticalLimit == 28);
         p.ammo = remaining;
         p.action.keys = Reload;
         match.attack(p);
         p.action.keys = 0;
-        assert(p.sight == 1 && p.reload == cm901Tuning.reload);
+        assert(p.sight == 1 && p.reload == cm901Tuning.reload && p.spreadProfile().verticalLimit == 55);
         for (int tick = 1; tick < 153; ++tick)
             match.attack(p);
         assert(p.ammo == remaining);

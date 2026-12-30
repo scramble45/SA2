@@ -76,6 +76,35 @@ with ExitStack() as stack:
                 return line.split()
         raise AssertionError('snapshot timeout')
 
+    # Lobby traffic is explicit, attributed by the server and separate from room chat.
+    def listen(name):
+        for _ in range(60):
+            try:
+                peer = stack.enter_context(socket.create_connection(address, 2))
+                break
+            except ConnectionRefusedError:
+                time.sleep(.05)
+        else:
+            raise RuntimeError('Server did not start')
+        reader = stack.enter_context(peer.makefile('rb'))
+        peer.sendall(b'SA2R4 ' + name + b'\nCQ_Lobby\n')
+        assert b'LC1' in expect(reader, b'W')
+        return peer, reader
+
+    one, inbox = listen(b'Mika')
+    assert expect(inbox, b'SA_Lobby') == [b'SA_Lobby', b'1']
+    two, other_inbox = listen(b'Rio')
+    assert expect(other_inbox, b'SA_Lobby') == [b'SA_Lobby', b'2']
+    one.sendall(b'CQ_LobbyChat meet in Mansion\n' * 4)
+    for reader in (inbox, other_inbox):
+        for _ in range(3):
+            assert reader.readline() == b'SN_LobbyChat Mika meet in Mansion\n'
+    assert inbox.readline() == b'SA_LobbySlow\n'
+    two.sendall(b'CQ_Lobby\n')
+    assert other_inbox.readline() == b'SA_Lobby 2\n'
+    for peer in (inbox, one, other_inbox, two):
+        peer.close()
+
     for code, (name, rounds, spare) in enumerate([('DesertEagle', 7, 35), ('Anaconda', 6, 30),
                                                    ('B93R', 15, 45)], 1):
         side, stream = join('Pistol' + name, 'User', secondary=name)

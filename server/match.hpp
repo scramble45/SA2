@@ -358,7 +358,7 @@ struct Match {
         };
         float x = random(-n, n), y;
         if (n > 25) {
-            float limit = p.item().spread.verticalLimit;
+            float limit = p.spreadProfile().verticalLimit;
             if (std::abs(p.verticalSpread) > limit) {
                 p.spreadSign *= -1;
                 p.verticalSpread = std::copysign(limit, p.verticalSpread);

@@ -118,3 +118,11 @@ Run `build/sa2-server --assets build/assets --bomb-sites build/objectives` after
 ### ADS1 optional sight
 
 After joining a server advertising ADS1, a client with the M4A1 sight sends `CQ_ADS1 mode` once and on change. Modes 0, 1 and 2 mean stock, mounted and aiming. Opted-in clients receive `ADS1 mountedMask aimingMask` before HS1 in periodic snapshots when at least one M4A1 has a sight. Bit order follows the pawn rows. The server excludes other primaries and suppresses aim for dead, switching, reloading and grenade-handling players. This is presentation state only. Spectators see the replicated aim endpoint without the local easing curve.
+
+### Public lobby and CM901
+
+An unlocked server advertises `LC1`. A separate menu connection sends `CQ_Lobby` after the greeting and every three seconds to refresh `SA_Lobby <online>`. The count covers connected subscribers only. Chat connections cannot join games. The server accepts up to 32 subscribers, leaving capacity for directory queries and matches. A full subscription returns `SA_LobbyFull`. Locked servers omit LC1 and reject subscriptions.
+
+`CQ_LobbyChat <message>` broadcasts `SN_LobbyChat <name> <message>` only to these subscribers, including the sender. The name comes from the connection's greeting. It is a display name without account verification. Text uses the same 96 printable ASCII characters as match chat. Each subscriber starts with three messages and recovers one per second up to three. The server replies `SA_LobbySlow` on excess sends. It stores no scrollback. Clients retain up to 80 entries locally.
+
+A client with the CM901 files sends `CQ_CM1` when the server advertises `CM1`. It can then choose `CQ_Primary CM901` before joining. `CM1 <mask>` follows MP5 and precedes PT1 in opted-in snapshots. Each bit represents a primary rifle, so it cannot overlap another primary mask. Older installations see the standard rifle with scaled reload and equip timers. ADS1 carries the CM901 reflex position. The server applies the aimed spread only while the rifle is raised and ready.

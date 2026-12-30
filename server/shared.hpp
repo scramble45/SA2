@@ -139,7 +139,7 @@ struct Pawn {
     }
     bool ak47 = false, m16 = false, trg = false, magnum = false, mp5 = false, cm901 = false;
     Pistol pistol = Pistol::Standard;
-    int sight = 0; // ADS1: stock, mounted, aiming. Cosmetic, no ballistics override.
+    int sight = 0; // ADS1: stock, mounted, aiming.
     bool supportsSight() const { return !ak47 && !m16 && !mp5 && !trg; }
     bool baseRifle() const { return supportsSight() && !cm901; }
     int zoom = 0;
@@ -161,6 +161,10 @@ struct Pawn {
         return ak47 && slot == M4A1 ? ak47Tuning : loadout[slot];
     }
     const Tuning &item() const { return item(weapon); }
+    const SpreadTuning &spreadProfile() const {
+        static constexpr SpreadTuning cmAimed{.1f, .2f, .4f, 4.2f, 2, 28};
+        return cm901 && weapon == M4A1 && sight == 2 ? cmAimed : item().spread;
+    }
     float reloadDuration() const {
         return weapon == USP45 && pistol == Pistol::B93R && emptyReload ? 2.30f : item().reload;
     }
@@ -185,7 +189,7 @@ struct WeaponSpread {
     float movement = 0, firing = 0;
     bool fired = false;
     void update(const Pawn &p, int keys, bool jumpingOrClimbing) {
-        const auto &s = p.item().spread;
+        const auto &s = p.spreadProfile();
         bool moving = p.vel.dot(p.vel) > 0 || (keys & (Forward | Back | Left | Right | Jump));
         float target = p.duck ? s.crouched : moving && !(keys & Walk) ? s.moving : s.standard;
         if (p.sniper())
@@ -202,7 +206,7 @@ struct WeaponSpread {
         // A scoped, motionless TRG21 zeros movement spread immediately.
         float drift = p.sniper() ? (p.zoom && p.ground && p.vel.dot(p.vel) == 0 ? 0.f : 2.f) : movement;
         float value = std::max(drift, firing) * (p.ground ? 1.f : 1.8f);
-        return p.item().spread.minimum + int(std::min(value * 40, 200.f));
+        return p.spreadProfile().minimum + int(std::min(value * 40, 200.f));
     }
 };
 inline std::ostream &operator<<(std::ostream &o, const Pawn &p) {

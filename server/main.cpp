@@ -36,6 +36,22 @@ struct Peer : net::Stream {
     bool ak47 = false, m16 = false, sendM16 = false, sendSpread = false, sendGrenades = false;
     bool sendFlybys = false, sendImpacts = false, sendDecals = false, sendKnife = false, sendAwards = false;
     int chats = 0;
+    // Directory sockets may opt into a separate, public lobby channel.
+    // Use real time so a burst spanning a simulation frame cannot refill it.
+    bool lobbyChat = false;
+    int lobbyTokens = 3;
+    Clock::time_point refill = Clock::now();
+    bool takeChatToken(Clock::time_point now) {
+        auto seconds = std::chrono::duration_cast<std::chrono::seconds>(now - refill);
+        if (seconds.count() > 0) {
+            lobbyTokens = std::min(3, lobbyTokens + int(seconds.count()));
+            refill += seconds;
+        }
+        if (!lobbyTokens)
+            return false;
+        --lobbyTokens;
+        return true;
+    }
     int requests = 0, mapID = 1, character = -1;
     std::deque<Input> queue;
     Clock::time_point last = Clock::now();
@@ -203,7 +219,41 @@ int main(int argc, char **argv) try {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
                     c.output += "W " + std::to_string(c.id) + " SP1 R1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1 PT1 CM1" +
+                                (lock ? "" : " LC1") +
                                 (!objectives.empty() ? " B1 B2" : "") + (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
+                    return true;
+                }
+                // Only fresh public directory connections may subscribe.
+                // A chat socket cannot reserve or join rooms, even while idle.
+                if (tag == "CQ_Lobby" && !lock && c.room.empty() && c.requested.empty()) {
+                    if (in >> extra)
+                        return false;
+                    int online = std::count_if(peers.begin(), peers.end(),
+                        [](const auto &entry) { return entry.second.lobbyChat; });
+                    // Leave half of the socket budget for matches and lookups.
+                    if (!c.lobbyChat) {
+                        if (online >= 32) {
+                            c.output += "SA_LobbyFull\n";
+                            return true;
+                        }
+                        c.lobbyChat = true;
+                        ++online;
+                    }
+                    c.output += "SA_Lobby " + std::to_string(online) + "\n";
+                    return true;
+                }
+                if (c.lobbyChat) {
+                    std::string text;
+                    if (tag != "CQ_LobbyChat" || !std::getline(in >> std::ws, text) || !messageText(text))
+                        return false;
+                    if (!c.takeChatToken(now)) {
+                        c.output += "SA_LobbySlow\n";
+                        return true;
+                    }
+                    auto msg = "SN_LobbyChat " + c.name + " " + text + "\n";
+                    for (auto &[id, peer] : peers)
+                        if (peer.lobbyChat && peer.output.size() < 32768)
+                            peer.output += msg;
                     return true;
                 }
                 if (tag == "CQ_KillAwards") {
