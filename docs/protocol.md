@@ -26,6 +26,8 @@ The shared catalog in `server/catalog.hpp` enumerates the 13 maps with two-team 
 
 The family field accepts −1 for auto assignment or a zero-based index in the catalog. The server honors the preferred team and model when this maintains team balance. Two friends preferring the same team will be placed on opposite teams. A client missing a remote model falls back to that team's default. Each snapshot ends a pawn record with its family, weapon, draw timer, heavy attack and empty reload flags. Button mask bits 9–10 select a slot (0 retains the current weapon), and bit 11 requests a secondary attack. The kill event includes the weapon, victim ID and impact direction for [local death physics](ragdoll-rig.md). See the [loadout notes](loadout.md) and [sidearm animations](sidearms.md).
 
+In team matches, reaching the goal freezes both team scores until the next round. A grenade can still award multiple personal kills, including any beyond the goal. This follows `SA2TeamGame.ScoreKill` lines 295–332 and the goal state checks at lines 742–781 (SA-14281). For simultaneous explosions the server resolves grenades in launch order.
+
 Before entering a match, `CQ_RoomList <code>` looks up a specific room. Its response contains the map, team scores, goal and roster, with a negative result for a locked room and zero for an empty room. The lobby uses this to select the existing map. The client never receives a directory of private room codes. `CQ_Chat` (SA2Server line 697) accepts a short printable ASCII message. The server attaches the display name and broadcasts `SN_Chat` only to that match. Chat is ephemeral and supports three messages per player per server second.
 
 ## Master directory

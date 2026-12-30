@@ -491,7 +491,9 @@ struct Match {
                                                (awardRandom() & 1) != 0);
         firstBlood = true;
         ++killer.kills;
-        if (++scores[killer.team] >= limit)
+        // SA2TeamGame.ScoreKill locks both team scores at the first goal.
+        // The rest of this tick can still award individual grenade kills.
+        if (!intermission && ++scores[killer.team] >= limit)
             intermission = 360;
     }
     bool applyHit(Fighter &p, Vec dir, Impact impact) {

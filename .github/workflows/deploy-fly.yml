@@ -12,6 +12,7 @@ on:
       - 'tests/hit-nodes.cpp'
       - 'tests/movement.cpp'
       - 'tests/ladders.cpp'
+      - 'tests/grenade.cpp'
       - 'fly.example.toml'
       - 'Dockerfile'
       - '.dockerignore'

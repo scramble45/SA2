@@ -151,6 +151,8 @@ check-hit-nodes: | build
 	$(CXX) $(FLAGS) tests/hit-nodes.cpp -o build/test-hit-nodes
 	build/test-hit-nodes
 check-hosting: package-server check-hit-nodes check-movement
+	$(CXX) $(FLAGS) tests/grenade.cpp -o build/test-grenade
+	build/test-grenade
 	python3 tests/hosting.py
 
 build/test-visuals: tests/render-physics.cpp $(CLIENT) $(SHARED) | build

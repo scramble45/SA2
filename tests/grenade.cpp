@@ -1,6 +1,34 @@
 #include "match.hpp"
 #include <cassert>
 using namespace sa;
+static void goalChecks(World &world) {
+    // SA2TeamGame SA-14281. One explosion at 99 must never display 102.
+    Navigation nav("build/assets/navigation.txt");
+    Match match(world, nav, 100, 0);
+    for (int id = 1; id <= 6; ++id)
+        assert(match.join(id, "Player" + std::to_string(id)));
+    world.boxes.clear();
+    auto &owner = match.players.at(1);
+    for (auto &[id, p] : match.players) {
+        p.shield = 0;
+        p.pos = {float(id * 10), 0, 0};
+    }
+    match.scores[0] = match.scores[1] = 99;
+    G400 first(owner, 0), second(match.players.at(2), 0);
+    first.pos = second.pos = {0, 0, 48};
+    match.detonate(first);
+    assert(owner.kills == 3 && match.intermission);
+    assert(match.scores[owner.team] == 100);
+    // Another grenade in the same simulation tick still damages players.
+    match.detonate(second);
+    assert(match.players.at(2).kills == 2);
+    assert(match.scores[1 - owner.team] == 99);
+    match.intermission = 1;
+    match.tick();
+    match.creditKill(owner, match.players.at(2));
+    assert(match.scores[owner.team] == 1 && !match.intermission);
+}
+
 static void matchChecks(World &world) {
     Navigation nav("build/assets/navigation.txt");
     Match match(world, nav, 1, 0);
@@ -172,5 +200,6 @@ int main() {
     p.pos.x = -400;
     assert(g.damage(world, p) == 0);
     matchChecks(world);
+    goalChecks(world);
     std::cout << "G400 pin, hold, throw, enemy contact, flight, fuse, bounce, cover and falloff passed\n";
 }
