@@ -11,7 +11,10 @@ from struct import unpack_from
 import numpy as np
 from PIL import Image
 
-from level import Package, read_level, matrix, _placement
+if __package__:
+    from .level import Package, read_level, matrix, _placement
+else:
+    from level import Package, read_level, matrix, _placement
 
 
 # The first position stream follows an array of FStaticMeshElement records.

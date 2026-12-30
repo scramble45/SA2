@@ -5,8 +5,10 @@ import argparse
 import numpy as np
 
 if __package__:
+    from .warehouse import geometry
     from . import particles as fx, loadout_audio
 else:
+    from warehouse import geometry
     import particles as fx
     import loadout_audio
 
@@ -145,7 +147,53 @@ BLAST_SYSTEMS = {'Stone': 21517, 'Metal': 21519, 'Wood': 21522, 'Clay': 21514,
                  'StagnantWater': 21520, 'Water': 21521}
 
 
+FRACTURES = {'Stone': 21171, 'Wood': 21231, 'Clay': 21128, 'StagnantWater': 21201}
+
+
+def fractures(wp, out):
+    props = lambda i: wp.properties(i)[0]
+    with (out/'fractures.txt').open('w', encoding='ascii', newline='\n') as table:
+        print('FR01', VARIANTS, file=table)
+        for mesh, material, sheet in [(22397, 13879, 22508), (22400, 13880, 22509)]:
+            (name, _, vertices), = geometry(wp, mesh)
+            if name != wp.path(material):
+                raise ValueError('Unexpected fracture material')
+            fx.save(out, str(sheet), fx.texture(wp, wp.exports[sheet].name))
+            print(mesh, len(vertices), file=table)
+            np.savetxt(table, vertices[:, :8], fmt='%.8g')
+        for surface, emitter in FRACTURES.items():
+            if (emitter,) not in fx._array(props(BLAST_SYSTEMS[surface])['Emitters'], 'i'):
+                raise ValueError('Unexpected fracture system')
+            lod = props(fx._array(props(emitter)['LODLevels'], 'i')[0][0])
+            mesh = props(lod['TypeDataModule'])['Mesh']
+            burst, = loadout_audio.tagged(wp, lod['SpawnModule'], 'BurstList', array=True)
+            fields = {}
+            for module, in fx._array(lod['Modules'], 'i'):
+                d = props(module)
+                if d.get('bEnabled', True):
+                    for k in (fx.FIELDS | {'MaxCollisions', 'DampingFactor', 'DampingFactorRotation'}) & d.keys():
+                        fields[k] = fx.distribution(wp, module, d[k])
+            rng = np.random.default_rng(emitter)
+            def get(k):
+                return fx.draw(fields[k], rng, {})
+            print(surface, mesh, file=table)
+            for _ in range(VARIANTS):
+                count = rng.integers(burst['CountLow'], burst['Count'] + 1)
+                print(count, file=table)
+                for _ in range(count):
+                    hits = round(float(get('MaxCollisions'))) if 'MaxCollisions' in fields else 0
+                    bounce = [*get('DampingFactor'), *get('DampingFactorRotation')] if hits else [0]*6
+                    colors = np.broadcast_to(get('ColorOverLife'), (len(fx.SAMPLES), 3))
+                    row = [float(get('Lifetime')), hits, *get('StartLocation'), *get('StartVelocity'),
+                           *get('Acceleration'), *get('StartRotationRate'), *(get('StartSize') * get('SizeScale')),
+                           *bounce, *colors.ravel()]
+                    if len(row) != 62 or not np.isfinite(row).all():
+                        raise ValueError('Invalid fracture particle')
+                    print(*(f'{v:.8g}' for v in row), file=table)
+
+
 def explosion(wp, env, out):
+    fractures(wp, out)
     for i in sorted(set(BLAST_TEXTURES.values()) - set(TEXTURES.values())):
         fx.save(out, str(i), fx.texture(env, env.exports[i].name))
     for surface, index in BLAST_SYSTEMS.items():

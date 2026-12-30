@@ -28,7 +28,9 @@ Export 6 of `ImpactInfos.upk` selects a separate Cascade system for each of the 
 | Water | 21521 | 42 |
 | Stagnant water | 21520 | 34 |
 
-The renderer places each burst at the server's detonation point. The G4 event has no surface normal. The client traces along six axes for the nearest opaque face within ten units and rotates local X toward its normal. It uses an upward normal for water or an airborne explosion. Mesh debris and distortion are still missing. Sprite shading and initial placement approximate the original material graphs and primitive distributions.
+The renderer places each burst at the server's detonation point. The G4 event has no surface normal. The client traces along six axes for the nearest opaque face within ten units and rotates local X toward its normal. It uses an upward normal for water or an airborne explosion. Sprite shading and initial placement approximate the original material graphs and primitive distributions.
+
+The two highest effect settings also spawn 5–7 mesh fragments for stone, wood, clay and stagnant water. The exporter uses emitters 21171, 21231, 21128 and 21201, LOD0 meshes 22397 and 22400, and textures 22508 and 22509. Each piece follows its sampled launch direction, acceleration and spin. Stone uses the squared texture color from the original emissive material. Wood lighting is approximate. The client advances at 60 Hz and tests each fragment center against the map triangles, applying per-axis damping until the last allowed collision. Clay disables collision. These cosmetic pieces have no effect on player health. The beam, ribbon, secondary mesh and water splash mesh layers remain incomplete.
 
 `SA2Proj_GrenadeBase.ShakeWorld` requests 0.28 seconds of local camera movement. The default object supplies radii of 700 and 800 units. `SA2PlayerController` lines 2169–2225 provide a random offset of up to 4.8 units on each axis with linear falloff over those last 100 units. The replacement samples at 60 Hz, independently of display refresh and without modifying the aim sent to the server.
 

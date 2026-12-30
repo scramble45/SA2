@@ -837,7 +837,7 @@ struct Game {
         view.blastDecals.draw(view.level.receiver, clock);
         view.bulletDecals.draw(clock);
         view.blood.scene(view.level.receiver, camera, clock);
-        view.weaponFX.drawExplosions(clock);
+        view.weaponFX.drawExplosions(clock, &view.level.receiver);
         post.apply(&view.env, 50, prefs.fireEffect && self.hp && fireCamera.blur(clock));
         Pawn gunner = self;
         gunner.pos = camera.pos;

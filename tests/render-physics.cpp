@@ -48,6 +48,29 @@ int main() {
     auto context = SDL_GL_CreateContext(win);
     assert(context);
     {
+        {
+            Fractures fragments;
+            assert(fragments.sets.size() == 4 && fragments.geometry.size() == 2);
+            Receiver floor;
+            floor.positions = {{-50, -50, 0}, {50, -50, 0}, {0, 50, 0}};
+            floor.groups.push_back({{{-50, -50, -.01f}, {50, 50, .01f}}, 0, 3, 0});
+            auto wood = fragments.sets.at("Wood").variants[0][0];
+            assert(wood.hits == 2);
+            wood.pos = {0, 0, 10};
+            wood.velocity = {0, 0, -200};
+            auto slow = wood, fast = wood;
+            for (int i = 1; i <= 3; ++i)
+                assert(slow.advance(i / 60.f, &floor));
+            for (int i = 1; i <= 12; ++i)
+                assert(fast.advance(i / 240.f, &floor));
+            assert(slow.hits == 1 && slow.velocity.z > 0);
+            assert((slow.pos - fast.pos).len() < .001f && (slow.angle - fast.angle).len() < .001f);
+            assert(!slow.advance(.5f, &floor));
+            auto clay = fragments.sets.at("Clay").variants[0][0];
+            clay.pos = wood.pos;
+            clay.velocity = wood.velocity;
+            assert(!clay.hits && clay.advance(.1f, &floor) && clay.pos.z < 0);
+        }
         Preview preview;
         glEnable(GL_TEXTURE_2D);
         glEnable(GL_DEPTH_TEST);
@@ -460,7 +483,7 @@ int main() {
         for (std::string surface : {"Metal", "Wood", "Water", "StagnantWater", "Clay", "Stone"}) {
             fx.explode({-1000, 200, 1177}, 0, 1, surface);
             view.scene(camera, referenceAspect, 0);
-            fx.drawExplosions(.24f);
+            fx.drawExplosions(.24f, &view.level.receiver);
             glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, blastPixels.data());
             assert(beforeBlast != blastPixels);
             for (const auto &prior : materials)

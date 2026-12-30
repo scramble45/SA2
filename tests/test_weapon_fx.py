@@ -122,7 +122,26 @@ class WeaponFXTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             out = Path(d)
             wf.build(out=out)
-            self.assertEqual(len(list(out.glob('*.rgba'))), 29)
+            self.assertEqual(len(list(out.glob('*.rgba'))), 31)
+            with (out/'fractures.txt').open() as stream:
+                self.assertEqual(stream.readline().strip(), 'FR01 8')
+                for mesh, count in [(22397, 114), (22400, 72)]:
+                    self.assertEqual(stream.readline().split(), [str(mesh), str(count)])
+                    data = np.array([stream.readline().split() for _ in range(count)], float)
+                    self.assertEqual(data.shape, (count, 8))
+                    self.assertTrue(np.isfinite(data).all())
+                for surface in ('Stone', 'Wood', 'Clay', 'StagnantWater'):
+                    mesh = 22400 if surface == 'Wood' else 22397
+                    self.assertEqual(stream.readline().split(), [surface, str(mesh)])
+                    for _ in range(8):
+                        count = int(stream.readline())
+                        self.assertTrue(5 <= count <= 7)
+                        data = np.array([stream.readline().split() for _ in range(count)], float)
+                        self.assertEqual(data.shape, (count, 62))
+                        self.assertTrue(np.isfinite(data).all())
+                        self.assertTrue((data[:, 10] < 0).all())
+                        self.assertTrue(((data[:, 1] == 0) == (surface == 'Clay')).all())
+                self.assertFalse(stream.read())
             mark = np.fromfile(out/'g400-scorch.rgba', 'u1', offset=8).reshape(512, 512, 4)
             self.assertFalse(mark[0, 0, :3].any())
             np.testing.assert_array_equal(mark[256, 256, :3], [188, 187, 188])

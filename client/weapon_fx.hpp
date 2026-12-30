@@ -1,5 +1,6 @@
 #pragma once
 #include "sprite.hpp"
+#include "fractures.hpp"
 #include <map>
 
 namespace sa {
@@ -29,12 +30,14 @@ class WeaponFX {
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
     std::array<std::array<std::vector<Layer>, 8>, 12> systems;
+    Fractures fractures;
     struct Blast {
         Vec pos;
         float start;
         unsigned variant;
         std::string surface;
         Vec normal, right, up;
+        std::vector<Fractures::Particle> debris;
     };
     std::map<std::string, std::array<std::vector<Layer>, 8>> blasts;
     std::vector<Blast> active;
@@ -129,6 +132,7 @@ class WeaponFX {
         }
         program.link(R"glsl(
 #version 120
+varying float illumination;
 uniform sampler2D image, scene, smokeMask;
 uniform vec3 sceneRect, sceneSize;
 uniform vec3 tint;
@@ -137,6 +141,12 @@ uniform int kind;
 uniform vec3 frameBlend;
 void main() {
     vec4 sampleColor = texture2D(image, gl_TexCoord[0].xy);
+    if (kind == 5 || kind == 6) {
+        vec3 base = pow(sampleColor.rgb, vec3(2.2));
+        vec3 rgb = (kind == 5 ? base * base : base * illumination) * tint;
+        gl_FragColor = vec4(pow(max(rgb, vec3(0)), vec3(1.0 / 2.2)), 1);
+        return;
+    }
     if (kind == 4) {
         // Env_FX_01.Distortion.M_Normal_01 uses signed XY, smoke RGB and vertex alpha.
         vec2 mask = pow(texture2D(smokeMask, gl_TexCoord[0].xy).rg, vec2(2.2));
@@ -165,7 +175,10 @@ void main() {
 )glsl",
                      R"glsl(
 #version 120
+varying float illumination;
 void main() {
+    vec3 normal = normalize(gl_NormalMatrix * gl_Normal);
+    illumination = .4 + .6 * max(0., dot(normal, vec3(.0, .8, .6)));
     gl_Position = ftransform();
     gl_TexCoord[0] = gl_MultiTexCoord0;
 }
@@ -294,9 +307,11 @@ void main() {
         // UE rotator with local X along the impact normal and zero roll.
         Vec right =
             std::hypot(normal.x, normal.y) > .0001f ? Vec{-normal.y, normal.x, 0}.unit() : Vec{0, 1, 0};
-        active.push_back({pos, now, seed % 8, surface, normal, right, cross(normal, right)});
+        Vec up = cross(normal, right);
+        active.push_back({pos, now, seed % 8, surface, normal, right, up,
+                          fractures.spawn(surface, seed % 8, pos, normal, right, up)});
     }
-    void drawExplosions(float now) {
+    void drawExplosions(float now, const Receiver *level = nullptr) {
         active.erase(
             std::remove_if(active.begin(), active.end(),
                            [now](const Blast &b) { return now < b.start || now - b.start >= 8; }),
@@ -308,6 +323,12 @@ void main() {
         glPushAttrib(GL_ENABLE_BIT | GL_TEXTURE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT |
                      GL_COLOR_BUFFER_BIT);
         glDisable(GL_LIGHTING);
+        glDisable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+        glDepthMask(GL_TRUE);
+        program.UseProgram(program.program);
+        for (auto &blast : active)
+            fractures.draw(blast.debris, blast.surface, now - blast.start, level, program, kind, tint);
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
