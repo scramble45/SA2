@@ -82,6 +82,8 @@ check: native fly.toml
 	build/test-lobby
 	$(CXX) $(FLAGS) tests/loadout.cpp -o build/test-loadout
 	build/test-loadout
+	$(CXX) $(FLAGS) tests/grenade.cpp -o build/test-grenade
+	build/test-grenade
 	$(CXX) $(FLAGS) tests/routes.cpp -o build/routes
 	build/routes
 	$(CXX) $(FLAGS) tests/simulation.cpp -o build/test-match

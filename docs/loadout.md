@@ -155,3 +155,14 @@ Run `python3 tools/ak47.py` after extracting the game packages. The converter jo
 The client reads 173 paired weapon and hand samples from the standard grip animation set. Each of the 18 sleeve models has a point index and weighted bind offsets into the shared 89-bone hand animation. This keeps the original sleeve textures and triangle order. The first-person draw path is exercised by `make check-render` in Warehouse. Captures named `ak-<family>-<stage>.ppm` show idle, selection, firing and both reloads in sequence for Eagle Eye and Leona.
 
 Select AK47 or M4A1 in Inventory → Weapons before joining a room. The selection lasts until the client exits. The AK47 uses export 134 with 85 base damage, 7,750 range, a 0.12001 s fire interval and 30 rounds plus 150 reserve. Both reloads last 3.024 s and transfer at 2.646 s. The sound bank includes two local shots, three nearby shots, distant fire, selection and both reloads. The third-person attachment and emitters use the rifle socket rotation and translation from the standing and crouched firing clips. The AK47 uses its own barrel and ejection sockets with the shared rifle particle systems. Older game data lacks the AK47 card and displays the M4A1 for remote rifle users.
+
+## G400 simulation
+
+The local game scripts and packages supply these game-unit values for the standard multiplayer G400. The server simulation in `server/grenade.hpp` can be exercised independently with `tests/grenade.cpp`. The input, network and presentation paths still need integration.
+
+* `SA2Weapon_G400.upk` export 37 supplies the selection (0.5146 s), pin pull (0.612 s), throw (0.625 s) and hand release (0.15 s). Export 41 is the standard projectile. Export 43 is the test projectile.
+* `SA2Game.u` ScriptText 39532 starts the projectile at the pawn's view position. An early release waits for the pin animation. Holding the pin out does not start the fuse.
+* `SA2Game.u` default object 26321 and ScriptText 39330 supply the 2 s timer plus 0.012 s adjustment, 1,800 launch speed, movement bonus, wall response, cover trace and damage curve. The trajectory preview advances in 50 ms slices using a quarter acceleration displacement term and Z acceleration of −2,000. The replacement divides each clear slice into three sweeps for the 60 Hz match. Contact within a slice is approximate.
+* `SA2GameWeapon.u` default component 16 uses a cylinder of radius and half height 0.2. The replacement uses its bounding box. The simulation excludes teammates, permits self damage and computes the raw 260 damage out to 100 units with linear falloff to zero at 400. Victim modifiers, special map volumes, pawn contacts and native UE3 physics are outside this test.
+
+Inspect the script with `python3 tools/scripts.py --class SA2Proj_GrenadeBase` and `python3 tools/scripts.py --class SA2WeapGrenade`.
