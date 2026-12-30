@@ -83,5 +83,36 @@ int main() {
     assert(!room.battle && room.loaded.empty() && room.ready.empty());
     assert(!red.kills && !blue.deaths && room.roundNumber() == 1);
     assert(!room.ticks && room.objective.result == BombRound::Playing);
+    command(2, "CQ_ChangePlayerState", "Ready");
+    command(1, "CQ_StartBattle");
+    command(1, "CQ_ReadyBattleSuccess", "2");
+    command(2, "CQ_ReadyBattleSuccess", "2");
+    plant();
+    blue.pos = {2600, 1100, 29};
+    blue.action = {1, Duck | Match::objectiveUse, 0, -1.52f};
+    step(30);
+    assert(room.defusing.count(2));
+    room.notifications.clear();
+    room.depart(1);
+    step(1);
+    assert(room.captain == 2 && room.intermission == 359 && room.defusing.empty());
+    assert(!room.objective.planted && !room.objective.fuse && !room.roundPause);
+    assert(room.notifications.find("SN_EndBattleBegin 2\n") != std::string::npos);
+    assert(room.notifications.find("SN_DefuseStop 2\n") != std::string::npos);
+    step(359);
+    assert(!room.battle && !room.ticks && !room.scores[0] && !room.scores[1]);
+    // Losing one member while loading is harmless if both teams remain.
+    assert(room.enter(3, "Red2", reply) && room.enter(4, "Red3", reply));
+    assert(room.players.at(4).team == room.players.at(3).team);
+    command(3, "CQ_ChangePlayerState", "Ready");
+    command(4, "CQ_ChangePlayerState", "Ready");
+    command(2, "CQ_StartBattle");
+    command(3, "CQ_ReadyBattleSuccess", "3");
+    room.depart(4);
+    step(1);
+    assert(!room.intermission && !room.ticks);
+    room.depart(2);
+    step(360);
+    assert(!room.battle && room.captain == 3 && !room.ticks);
     std::cout << "3Supply room loading, objective inputs, one life, 5-4 series and reset passed\n";
 }

@@ -32,11 +32,25 @@ struct Room : Match {
             reply += startNotice(false);
         return true;
     }
+    bool bothTeamsPresent() const {
+        bool present[2] = {};
+        for (const auto &[id, player] : players)
+            present[player.team] = true;
+        return present[0] && present[1];
+    }
     void depart(int id) {
         ready.erase(id);
         loaded.erase(id);
         remove(id);
         notice("SN_LeaveRoomPlayer", id);
+        // SA2ServerImp treats EmptyTeam as final even below the round target.
+        // Count connected members, including dead and still-loading players.
+        if (sites && battle && !intermission && !players.empty() && !bothTeamsPresent()) {
+            objective = {};
+            roundPause = 0;
+            intermission = 360;
+            notice("SN_EndBattleBegin", battle);
+        }
         if (id == captain) {
             captain = 0;
             for (auto &[pid, p] : players)
@@ -70,6 +84,10 @@ struct Room : Match {
                 return false;
             if (battle || id != captain) {
                 reply += "SA_StartBattleFail -1\n";
+                return true;
+            }
+            if (sites && !bothTeamsPresent()) {
+                reply += "SA_StartBattleFail -2\n";
                 return true;
             }
             for (auto &[pid, p] : players)

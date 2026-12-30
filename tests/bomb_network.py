@@ -7,7 +7,7 @@ import time
 
 
 def expect(conn, tag):
-    for _ in range(100):
+    for _ in range(2000 if tag == "SN_EndBattle" else 100):
         line = conn.readline().decode().split()
         assert line, tag
         if line[0] == tag:
@@ -49,6 +49,8 @@ with ExitStack() as stack:
     old.write(f'CQ_ListRooms\nCQ_JoinRoom {room} -1\n'.encode())
     assert expect(old, 'SA_ListRooms')[1] == '0'
     assert expect(old, 'SA_JoinRoom')[2] == '-1'
+    host.write(b'CQ_StartBattle\n')
+    assert expect(host, 'SA_StartBattleFail')[1] == '-2'
     guest = connect('Blue')
     guest.write(f'CQ_ListRooms\nCQ_JoinRoom {room} -1\n'.encode())
     assert expect(guest, 'SA_ListRooms')[1:7] == ['1', room, 'Objective', '4', '1', '0']
@@ -71,3 +73,19 @@ with ExitStack() as stack:
         snap = expect(peer, 'S')
         assert snap[1] == state[1] and snap[2:7] == ['0', '0', '5', '0', '2']
     print('Opt-in directory, legacy isolation, readiness and synchronized round clocks passed')
+    host.write(b'CQ_LeaveRoom\n')
+    expect(host, 'SA_LeaveRoom')
+    assert expect(guest, 'SN_EndBattleBegin')[1] == start[2]
+    assert expect(guest, 'S')[2:4] == ['0', '0']
+    expect(guest, 'SN_EndBattle')
+    guest.write(b'CQ_RoomCurrent\n')
+    current = expect(guest, 'SN_RoomCurrent')
+    assert current[2:4] == ['0', '1'] and current[1] == current[4] and current[-1] == 'Wait'
+    replacement = connect('Replacement')
+    replacement.write(f'CQ_JoinRoom {room} -1\n'.encode())
+    assert expect(replacement, 'SA_JoinRoom')[2] == '0'
+    replacement.write(b'CQ_ChangePlayerState Ready\n')
+    expect(replacement, 'SN_ChangePlayerOption')
+    guest.write(b'CQ_StartBattle\n')
+    assert expect(guest, 'SN_StartBattle')[2] != start[2]
+    print('Empty team ended battle, transferred captain and reopened room for a new series')
