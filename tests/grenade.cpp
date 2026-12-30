@@ -7,6 +7,15 @@ static void matchChecks(World &world) {
     assert(match.join(1, "Thrower") && match.join(2, "Target"));
     auto &owner = match.players.at(1);
     auto &target = match.players.at(2);
+    world.boxes.clear();
+    owner.pos = {};
+    owner.pitch = owner.yaw = 0;
+    target.pos = {40, 0, 0};
+    match.grenades.emplace_back(owner, 0);
+    match.advanceGrenades();
+    assert(match.grenades.front().slowed && match.grenades.front().vel.x == 1170);
+    assert(match.grenadeEvents.empty() && target.hp == 100);
+    match.grenades.clear();
     owner.ammo = 17;
     owner.action.keys = SelectG400;
     match.attack(owner);
@@ -94,6 +103,39 @@ int main() {
     p.vel = {900, 0, 0};
     assert(G400(p, Forward).vel.x == 2600);
     assert(G400(p, Back).vel.x == 1000);
+    Pawn enemy;
+    enemy.id = 9;
+    enemy.pos = {40, 0, 0};
+    G400 pass(p, 0);
+    pass.step(world, {&enemy});
+    assert(!pass.slowed && pass.vel.x == 1800); // same team
+    enemy.team = 1;
+    G400 hit(p, 0);
+    hit.step(world, {&enemy});
+    assert(hit.slowed && !hit.bounced && hit.vel.x == 1170);
+    assert(std::abs(hit.pos.x - (15.8f + 14.2f * .65f)) < .001f);
+    for (int i = 0; i < 3; ++i) {
+        hit.step(world, {&enemy});
+        assert(!hit.slowed && hit.vel.x == 1170);
+    }
+    assert(hit.touching.empty());
+    hit.vel.x = -1800;
+    hit.remaining = 0;
+    hit.step(world, {&enemy});
+    assert(hit.slowed && hit.vel.x == -1170);
+    enemy.hp = 0;
+    G400 dead(p, 0);
+    dead.step(world, {&enemy});
+    assert(!dead.slowed);
+    enemy.hp = 100;
+    enemy.duck = true;
+    G400 high(p, 0);
+    high.pos.z = 120;
+    high.step(world, {&enemy});
+    assert(!high.slowed);
+    assert(G400::pawnEntry(enemy, {40, 0, 150}, {0, 0, -80}) < 1);
+    assert(G400::pawnEntry(enemy, {0, 24, 50}, {90, 0, 0}) < 1);
+    assert(G400::pawnEntry(enemy, {0, 25, 50}, {90, 0, 0}) > 1);
     G400 g(p, Left);
     assert(g.vel.x == 1800);
     for (int i = 1; i <= 120; ++i) {
@@ -107,7 +149,7 @@ int main() {
     assert(g.step(world) && !g.step(world));
     world.boxes = {{{15, -50, 0}, {15.01f, 50, 150}}};
     G400 wall(p, 0);
-    assert(!wall.step(world));
+    assert(!wall.step(world, {&enemy}) && !wall.slowed);
     assert(wall.pos.x < 14.8f && wall.vel.x < 0);
     assert(std::abs(wall.vel.x + 460.7616f) < .01f);
     world.boxes = {{{-100, -100, -20}, {100, 100, 0}}};
@@ -128,5 +170,5 @@ int main() {
     p.pos.x = -400;
     assert(g.damage(world, p) == 0);
     matchChecks(world);
-    std::cout << "G400 pin, hold, throw, flight, fuse, bounce, cover and falloff passed\n";
+    std::cout << "G400 pin, hold, throw, enemy contact, flight, fuse, bounce, cover and falloff passed\n";
 }

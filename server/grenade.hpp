@@ -90,12 +90,41 @@ struct G400 {
         normal = face;
         return true;
     }
+    // Intersect the swept grenade with a vertical pawn cylinder. Clip the
+    // horizontal chord to the pawn's current standing or crouched height.
+    static float pawnEntry(const Pawn &p, Vec start, Vec delta) {
+        Vec r = start - p.pos;
+        float lo = 0, hi = 1;
+        float a = delta.x * delta.x + delta.y * delta.y;
+        float b = r.x * delta.x + r.y * delta.y;
+        float c = r.x * r.x + r.y * r.y - (pawnRadius + radius) * (pawnRadius + radius);
+        if (a > 1.e-10f) {
+            float disc = b * b - a * c;
+            if (disc < 0)
+                return 2;
+            float root = std::sqrt(disc);
+            lo = std::max(lo, (-b - root) / a);
+            hi = std::min(hi, (-b + root) / a);
+        } else if (c > 0)
+            return 2;
+        if (std::abs(delta.z) > 1.e-6f) {
+            float bottom = (-radius - r.z) / delta.z;
+            float top = (p.height() + radius - r.z) / delta.z;
+            lo = std::max(lo, std::min(bottom, top));
+            hi = std::min(hi, std::max(bottom, top));
+        } else if (r.z < -radius || r.z > p.height() + radius)
+            return 2;
+        return lo <= hi ? lo : 2;
+    }
+    std::vector<int> touching;
+    bool slowed = false;
+
     // Advance one server tick. Keep the 50 ms script trajectory on clear
     // paths by splitting its displacement into three equal swept segments.
     Vec segment;
     int remaining = 0;
-    bool step(const World &world) {
-        bounced = false;
+    bool step(const World &world, const std::vector<const Pawn *> &pawns = {}) {
+        bounced = slowed = false;
         if (ticks * dt >= fuse)
             return false;
         ++ticks;
@@ -108,15 +137,38 @@ struct G400 {
         --remaining;
         Vec direction = segment;
         float time = dt;
-        for (int n = 0; n < 4 && time > 0; ++n) {
+        int impacts = 0;
+        while (impacts < 4 && time > 0) {
             float first = 1;
             Vec normal;
             for (const auto &box : world.boxes)
                 contact(box, pos, direction, first, normal);
+            // SA2Proj_GrenadeBase.IgnoreCollideActor lets grenades pass
+            // through enemies, losing velocity once per contact.
+            const Pawn *enemy = nullptr;
+            for (const Pawn *p : pawns) {
+                if (!p->hp || p->team == team || p->id == owner)
+                    continue;
+                float entry = pawnEntry(*p, pos, direction);
+                if (entry < first && std::find(touching.begin(), touching.end(), p->id) == touching.end()) {
+                    enemy = p;
+                    first = entry;
+                }
+            }
             pos = pos + direction * first;
             vel.z = std::max(-3500.f, vel.z - 2000 * time * first);
+            if (enemy) {
+                touching.push_back(enemy->id);
+                slowed = true;
+                vel = vel * .65f;
+                remaining = 0;
+                time *= 1 - first;
+                direction = vel * time;
+                continue;
+            }
             if (!normal.dot(normal))
                 break;
+            ++impacts;
             pos = pos + normal * .001f;
             if ((pos - lastSound).len() > 10) {
                 bounced = true;
@@ -131,6 +183,11 @@ struct G400 {
             time *= 1 - first;
             direction = vel * time;
         }
+        touching.erase(std::remove_if(touching.begin(), touching.end(), [&](int id) {
+            return std::none_of(pawns.begin(), pawns.end(), [&](const Pawn *p) {
+                return p->id == id && p->hp && pawnEntry(*p, pos, {}) == 0;
+            });
+        }), touching.end());
         return ticks * dt >= fuse;
     }
     // Script's CalcHurtRadius result before the victim's damage modifiers.

@@ -350,7 +350,9 @@ int main(int argc, char **argv) try {
             room.advance();
             auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot() : "";
             std::string grenades;
-            if (!room.grenadeEvents.empty() || !snap.empty())
+            if (!room.grenadeEvents.empty() || !snap.empty() ||
+                std::any_of(room.grenades.begin(), room.grenades.end(),
+                            [](const G400 &g) { return g.slowed; }))
                 grenades = room.grenadeUpdate();
             for (auto &[id, c] : peers)
                 if (c.room == key) {

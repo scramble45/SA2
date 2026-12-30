@@ -437,8 +437,14 @@ struct Match {
         }
     }
     void advanceGrenades() {
+        if (grenades.empty())
+            return;
+        std::vector<const Pawn *> bodies;
+        for (const auto &[id, p] : players)
+            if (p.active && p.hp)
+                bodies.push_back(&p);
         for (auto it = grenades.begin(); it != grenades.end();) {
-            if (it->step(world)) {
+            if (it->step(world, bodies)) {
                 detonate(*it);
                 it = grenades.erase(it);
             } else {
