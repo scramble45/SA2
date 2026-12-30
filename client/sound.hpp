@@ -35,6 +35,9 @@ struct Sound {
     // Keep the start cue out of the rotating effects pool. Its cursor also
     // drives the lobby fade, independent of loading time and frame rate.
     Voice startCue;
+    // The spoken briefing overlaps the start cue and can outlast several
+    // complete rotations of the effects pool in a busy match.
+    Voice briefing;
     const Sample *afterResult = nullptr;
     SDL_AudioDeviceID device = 0;
     size_t next = 0;
@@ -45,16 +48,16 @@ struct Sound {
         auto *output = reinterpret_cast<float *>(data);
         int frames = size / 8;
         SDL_memset(data, 0, size);
-        for (size_t i = 0; i <= audio.voices.size(); ++i) {
-            Voice &v = i == audio.voices.size() ? audio.startCue : audio.voices[i];
+        auto mixVoice = [&](Voice &v) {
             if (!v.sample)
-                continue;
-            float gain = i == 0 ? audio.musicVolume : audio.effectsVolume;
+                return;
+            const bool music = &v == &audio.voices[0];
+            float gain = music ? audio.musicVolume : audio.effectsVolume;
             int skip = std::min(frames, v.delay);
             v.delay -= skip;
             for (int j = skip; j < frames; ++j) {
                 float level = gain;
-                if (i == 0 && audio.startCue.sample) {
+                if (music && audio.startCue.sample) {
                     size_t at = audio.startCue.cursor + 2 * size_t(j);
                     if (at >= audio.startCue.sample->size()) {
                         v = {};
@@ -76,7 +79,7 @@ struct Sound {
                     v.fraction -= advance;
                 }
                 if (v.cursor >= v.sample->size()) {
-                    if (!i && audio.afterResult) {
+                    if (music && audio.afterResult) {
                         v = {audio.afterResult, 0, .72f, .72f, 0, true};
                         audio.afterResult = nullptr;
                     }
@@ -89,7 +92,12 @@ struct Sound {
                     v.cursor = 0;
                 }
             }
-        }
+        };
+        // Mix music before advancing the start cue's fade cursor.
+        for (auto &v : audio.voices)
+            mixVoice(v);
+        mixVoice(audio.startCue);
+        mixVoice(audio.briefing);
         for (int i = 0; i < frames * 2; ++i)
             output[i] = std::clamp(output[i], -1.f, 1.f);
     }
@@ -224,6 +232,22 @@ struct Sound {
         startCue = {&sample, 0, .45f, .45f};
         SDL_UnlockAudioDevice(device);
     }
+    void playBriefing(const std::string &name, float gain) {
+        if (!device || name.empty())
+            return;
+        const auto &sample = clips.at(name);
+        SDL_LockAudioDevice(device);
+        briefing = {&sample, 0, gain, gain, 44100 / 4};
+        SDL_UnlockAudioDevice(device);
+    }
+    bool briefingActive() const {
+        if (!device)
+            return false;
+        SDL_LockAudioDevice(device);
+        bool active = briefing.sample != nullptr;
+        SDL_UnlockAudioDevice(device);
+        return active;
+    }
     void menuMusic(bool room) {
         if (!device)
             return;
@@ -281,6 +305,7 @@ struct Sound {
         if (device)
             SDL_LockAudioDevice(device);
         std::fill(voices.begin() + 1, voices.end(), Voice{});
+        briefing = {};
         if (transition != Transition::Map)
             startCue = {};
         if (transition == Transition::Stop || (!startCue.sample && voices[0].loop))

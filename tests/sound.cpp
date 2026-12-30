@@ -3,6 +3,48 @@
 #include <set>
 #include <iostream>
 using namespace sa;
+
+static void completeBriefings(Sound &sound) {
+    for (std::string name : {"briefRed", "briefBlue", "call-Bomb-Red-Briefing-1",
+                             "call-Bomb-Blue-Briefing-1"}) {
+        sound.clear();
+        sound.beginMatch();
+        sound.scene("CrossCounter");
+        const auto &start = sound.clips.at("start");
+        const auto &speech = sound.clips.at(name);
+        float gain = name.find("Bomb") == std::string::npos ? .52f : .65f;
+        sound.playBriefing(name, gain);
+        constexpr size_t delay = 2 * (44100 / 4);
+        size_t end = delay + speech.size();
+        std::array<float, 1024> buffer;
+        for (size_t at = 0; at < end; at += buffer.size()) {
+            // Reuse every effects slot repeatedly while the line plays.
+            // Delay the effects so every mixed briefing sample is testable.
+            if (at % (8 * buffer.size()) == 0) {
+                sound.play("stepStone0", .4f, 0, 20);
+                sound.play("gear0", .2f, 0, 20);
+                sound.play("shot1", .6f, 0, 20);
+            }
+            assert(sound.briefingActive());
+            Sound::mix(&sound, reinterpret_cast<Uint8 *>(buffer.data()), sizeof buffer);
+            for (size_t i = 0; i < buffer.size(); ++i) {
+                size_t t = at + i;
+                float expected = t < start.size() ? start[t] * .45f : 0;
+                if (t >= delay && t < end)
+                    expected += speech[t - delay] * gain;
+                assert(std::abs(buffer[i] - expected * sound.effectsVolume) < .00001f);
+            }
+        }
+        assert(!sound.briefingActive());
+    }
+    for (auto transition : {Sound::Transition::Stop, Sound::Transition::Map, Sound::Transition::Menu}) {
+        sound.playBriefing("briefRed", .52f);
+        sound.clear(transition);
+        assert(!sound.briefingActive());
+    }
+    sound.next = 0;
+}
+
 int main() {
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
     SDL_Init(SDL_INIT_TIMER);
@@ -10,6 +52,7 @@ int main() {
         Sound sound;
         assert(sound.device);
         SDL_PauseAudioDevice(sound.device, 1);
+        completeBriefings(sound);
         {
             sound.music("lobby");
             sound.beginMatch();

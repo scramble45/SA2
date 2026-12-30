@@ -19,6 +19,8 @@ Run `python3 tools/callouts.py` after the base sound export. The cue graph suppl
 
 The English properties of SA2SystemVoiceTDMPackage.Red and Blue point to SystemVoice_Tdm. Each side has one WinnerKillcount and one Draw wave. The win and defeat random nodes import three equally weighted waves each from SystemVoice_Bomb. Run `python3 tools/callouts.py` to export all 16. Older banks keep the result music without the new voices.
 
+The match start cue and the spoken round briefing have independent playback channels. Red and Blue briefings start 250 ms after the round begins and keep playing as footsteps and gunfire reuse the 63 effects channels. Returning to the menu, changing maps or playing the result clears the briefing. The mixer test compares the output sample by sample with the original team and Bomb Mission briefings while repeatedly filling the effects pool.
+
 SA2GFxHUD_TopScoreBar.UpdateAutoVoice checks the local team's score against GoalScore minus 20. The replacement plays the encouragement once per round when alive, waiting for the initial briefing to finish. The original per-event cooldown configuration is unknown. SA2PlayerController.ClientFinalRoundEnded schedules sound and text together. We use the one-second GetRoundResultDelay fallback because the configured RoundResultDelay was unavailable. The six-second intermission remains a server choice.
 
 ### Bullet flybys

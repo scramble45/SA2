@@ -44,7 +44,6 @@ struct Game {
     IdleTimer idle;
     bool serverImpacts = false;
     TeamAnnouncements announcer;
-    float briefingUntil = 0;
     LandingCamera landing;
     int landingLevel = 0;
     void choose(int slot) {
@@ -1068,17 +1067,12 @@ struct Game {
                 fallback = {};
                 announcements = {};
                 sound.scene(hud.level.code);
-                briefingUntil = 0;
                 if (bomb && !end) {
                     objectiveAudio = {};
-                    sound.call(bombTeam() + ObjectiveAudio::briefing(objective.round, self.team ? b : a, goal),
-                               .65f, 0, .25f);
-                }
-                if (!bomb && !end && tick < 120) {
-                    auto brief = self.team ? "briefBlue" : "briefRed";
-                    sound.play(brief, .52f, 0, .25f);
-                    briefingUntil = clock + .25f + sound.clips.at(brief).size() / 88200.f;
-                }
+                    auto event = bombTeam() + ObjectiveAudio::briefing(objective.round, self.team ? b : a, goal);
+                    sound.playBriefing(sound.voiceVariant("call-" + event + "-"), .65f);
+                } else if (!end && tick < 120)
+                    sound.playBriefing(self.team ? "briefBlue" : "briefRed", .52f);
                 newRound = false;
             }
             if (!end)
@@ -1106,7 +1100,7 @@ struct Game {
         }
         if (bomb)
             objectiveSounds();
-        auto cue = announcer.update(self.team, !bomb && self.hp && clock >= briefingUntil, a, b, goal, end);
+        auto cue = announcer.update(self.team, !bomb && self.hp && !sound.briefingActive(), a, b, goal, end);
         if (cue != TeamAnnouncements::Silent) {
             std::string team = self.team ? "TDM-Blue-" : "TDM-Red-";
             if (cue == TeamAnnouncements::Cheer) {
