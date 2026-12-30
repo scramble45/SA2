@@ -1,0 +1,103 @@
+// Exercise the same model skinning, lighting, mip selection and off-screen path as live games.
+#include "view.hpp"
+#include <cassert>
+using namespace sa;
+void saveScreen(const std::string &name) {
+    std::vector<char> pixels(960 * 540 * 3);
+    glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+    auto error = glGetError();
+    if (error)
+        std::cerr << "GL error " << std::hex << error << std::endl;
+    assert(error == GL_NO_ERROR);
+    std::ofstream out("captures/" + name + ".ppm", std::ios::binary);
+    assert(out);
+    out << "P6\n960 540\n255\n";
+    for (int i = 539; i >= 0; i--)
+        out.write(pixels.data() + i * 960 * 3, 960 * 3);
+}
+int main() {
+    assert(SDL_Init(SDL_INIT_VIDEO) == 0);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_Window *win = SDL_CreateWindow("Physics test", 0, 0, 960, 540, SDL_WINDOW_OPENGL);
+    assert(win);
+    auto context = SDL_GL_CreateContext(win);
+    assert(context);
+    {
+        World level("assets/warehouse.txt");
+        View view(arena(1));
+        Canvas canvas;
+        Post post;
+        Pawn camera;
+        camera.pos = {-1450, 200, 1176.9f};
+        camera.pitch = -.3f;
+        Pawn p;
+        p.pos = {-1210, 200, 1176.9f};
+        p.id = 1;
+        p.character = 1;
+        p.weapon = USP45;
+        p.yaw = 2.f;
+        Pawn q = p;
+        q.id = 2;
+        q.weapon = Gurkha;
+        q.character = 6;
+        p.pos.y -= 69;
+        q.pos.y += 69;
+        view.impacts[1] = {{1, 0, 0}, false};
+        view.impacts[2] = {{1, 0, 0}, true};
+        prefs.mode = 0;
+        prefs.width = 800;
+        prefs.height = 600;
+        for (int frame = 0; frame < 48; ++frame) {
+            bool save = frame == 0 || frame == 5 || frame == 13 || frame == 23 || frame == 47;
+            if (frame == 1)
+                p.hp = q.hp = 0;
+            p.dead = q.dead = 10 - std::max(frame - 1, 0) * .1f;
+            if (frame % 12 == 0)
+                prefs.preset(frame / 12);
+            bool render = save || !view.corpses.count(1) || !view.corpses.count(2);
+            if (render) {
+                canvas.begin(win);
+                view.scene(camera, canvas.aspect(), 0, false);
+            }
+            for (auto actor : {p, q}) {
+                if (actor.hp)
+                    view.actor(actor, .2f);
+                else if (render) {
+                    view.fallen(actor, level, .1f, frame * .1f);
+                } else
+                    view.corpses.at(actor.id).advance(view.body(actor.character).rig, level, .1f);
+            }
+            if (!render)
+                continue;
+            post.apply(&view.env);
+            post.apply(nullptr, 55);
+            canvas.finish();
+            if (!save)
+                continue;
+            saveScreen("fall-" + std::to_string(frame));
+        }
+        assert(view.corpses.size() == 2);
+        for (auto &[id, body] : view.corpses) {
+            std::cout << "Body " << id << " at " << body.pos[0] << " after " << body.ticks
+                      << " steps\n";
+            assert(body.pos[0].z >= 1176.f && body.pos[0].z < 1210.f);
+        }
+    }
+    prefs.preset(0);
+    for (const std::string code : {"Lobby", "First_5min", "WaveDefence"}) {
+        Arena scene{14, code, code};
+        std::ifstream in("assets/" + scene.directory() + "camera.txt");
+        Pawn cam;
+        assert(in >> cam.pos >> cam.yaw >> cam.pitch);
+        cam.pos.z -= 108;
+        View view(scene);
+        Post post;
+        view.scene(cam, 16.f / 9, 0, false);
+        post.apply(&view.env);
+        saveScreen(code);
+        std::cout << "Rendered " << code << " from original camera or spawn\n";
+    }
+    SDL_GL_DeleteContext(context);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+}

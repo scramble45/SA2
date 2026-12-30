@@ -4,13 +4,14 @@ set -eu
 if [[ ${1-} != "--inside-xvfb" ]]; then
     exec xvfb-run -a -s '-screen 0 1440x900x24' bash "$0" --inside-xvfb
 fi
-cd "$(dirname "$0")/../build"
+programs=$(cd "$(dirname "$0")/../build" && pwd)
+cd "${SA2_TEST_DATA:-$programs}"
 mkdir -p captures
 export SA2_SETTINGS="captures/menu-$$.ini"
 export SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1
-./sa2-server --fill 0 --port 28614 > captures/menu-server.log &
+"$programs/sa2-server" --fill 0 --port 28614 > captures/menu-server.log &
 server=$!
-./sa2-client --port 28614 > captures/menu.log 2>&1 &
+"$programs/sa2-client" --port 28614 > captures/menu.log 2>&1 &
 game=$!
 trap 'kill "$game" "$server" 2>/dev/null || true' EXIT
 sleep 1

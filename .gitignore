@@ -11,3 +11,6 @@ __pycache__/
 .env
 *.log
 node_modules/
+
+# Temporary data-only compression directory
+/.gamefiles-*/

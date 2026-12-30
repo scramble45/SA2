@@ -7,7 +7,7 @@ import time
 import sys
 import os
 
-build = Path(__file__).resolve().parents[1] / 'build'
+build = Path(os.environ.get("SA2_TEST_DATA", Path(__file__).resolve().parents[1] / "build"))
 with socket.socket() as reservation:
     reservation.bind(('127.0.0.1', 0))
     address = reservation.getsockname()

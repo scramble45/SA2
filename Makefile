@@ -79,3 +79,16 @@ image-data: build/server-static
 build/server-static: $(SERVER) $(SHARED) | build
 	test "$$(uname -sm)" = "Linux x86_64"
 	$(CXX) $(FLAGS) -static -s $< -o $@
+
+.PHONY: gamefiles package-server
+gamefiles:
+	python3 tools/gamefiles.py
+package-server: build/server-static
+	python3 tools/package_server.py
+
+build/test-visuals: tests/render-physics.cpp $(CLIENT) $(SHARED) | build
+	$(CXX) $(FLAGS) -Iclient $< -o $@ $$(sdl2-config --cflags --libs) -lGL
+.PHONY: check-render
+check-render: build/test-visuals
+	mkdir -p build/captures
+	cd build && SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./test-visuals

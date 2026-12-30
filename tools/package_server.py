@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Create a self-contained Fly build context with the same assets as the local simulation."""
+from pathlib import Path
+import tarfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def package():
+    assets = Path("build/assets")
+    dirs = [assets, *(path.parent for path in sorted((ROOT / assets / "maps").glob("*/navigation.txt")))]
+    if len(dirs) != 13:
+        raise ValueError("Run make image-data before packaging the server")
+    names = ["Dockerfile", "fly.toml", ".dockerignore", "build/server-static"]
+    for level in dirs:
+        for table in ("warehouse.txt", "navigation.txt"):
+            names.append((ROOT / level / table).relative_to(ROOT).as_posix())
+    out = ROOT / "dist" / "SA2-server-fly.tar.gz"
+    out.parent.mkdir(exist_ok=True)
+    with tarfile.open(out, "w:gz") as bundle:
+        for name in names:
+            source = ROOT / name
+            if not source.is_file() or source.is_symlink():
+                raise FileNotFoundError(name)
+            bundle.add(source, arcname=name, recursive=False)
+    with tarfile.open(out) as bundle:
+        if bundle.getnames() != names or not bundle.getmember("build/server-static").mode & 0o111:
+            raise ValueError("Bad server bundle")
+    print(f"{out}   {out.stat().st_size:,} bytes   {len(names)} files")
+
+
+if __name__ == "__main__":
+    package()
