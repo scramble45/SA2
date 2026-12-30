@@ -1,0 +1,307 @@
+#pragma once
+#include "dynamics.hpp"
+#include "pose.hpp"
+
+namespace sa {
+// One bank per installed character, with a separate stride and transition for
+// each player using that character. Poses use mesh units before actor scaling.
+struct Locomotion : PoseBank {
+    Matrices current;
+
+    // Supply the standalone weapon's local coordinates after the body batches.
+    Vec position(size_t index, Vec local) const {
+        return index < vertices.size() ? skin(current, index) : transform(current.back(), local);
+    }
+
+  private:
+    enum Gait { Walking, Running, Crouching, Standing, Sitting, Airborne };
+    struct Joint {
+        uint32_t parent, upper;
+        Vec pivot;
+    };
+    struct Aim {
+        Vec axis;
+        float w;
+        Vec offset;
+    };
+    static_assert(sizeof(Joint) == 20 && sizeof(Aim) == 28);
+    struct State {
+        float lastTime = 0, phase = 0, angle = 0, airborne = 0, landed = -1;
+        int mode = -1, weapon = -1, jump = 0;
+        float changed = 0, duration = 0;
+        Matrices previous, from;
+        Dynamics hair;
+    };
+    std::map<int, State> players;
+    std::vector<Joint> joints;
+    std::vector<Aim> aim;
+    Dynamics initialHair;
+    Matrices extra, correction;
+    unsigned spine = 0, helper = 0;
+    bool checked = false;
+    float reference[3][3][8]{};
+    static constexpr const char *types[] = {"AR", "PT", "KN"};
+    static constexpr const char *gaits[] = {"Walk", "Run", "Sit"};
+    static constexpr const char *direction[] = {"F", "RF", "R", "RB", "B", "LB", "L", "LF"};
+    static constexpr const char *jumps[] = {"M_Jump_", "M_F_jump_", "M_R_jump_", "M_B_jump_",
+                                            "M_L_jump_"};
+    static std::string stride(int type, int mode, int heading) {
+        return std::string("M_") + types[type] + "_" + gaits[mode] + "_" + direction[heading];
+    }
+    static std::string ready(int type, bool duck) {
+        return std::string(duck ? "W_Sit_Ready_" : "W_Ready_") + types[type];
+    }
+
+    void load(const std::string &base, size_t count) {
+        checked = true;
+        auto path = "assets/movement/" + base + "soldier";
+        std::ifstream file(path + ".pose", std::ios::binary), data(path + ".motion", std::ios::binary);
+        if (!file || !data)
+            return;
+        readPoses(file, count, 98);
+        for (int type = 0; type < 3; ++type) {
+            for (int mode = 0; mode < 3; ++mode)
+                for (int heading = 0; heading < 8; ++heading)
+                    clips.at(stride(type, mode, heading));
+            clips.at(ready(type, false));
+            clips.at(ready(type, true));
+        }
+        for (auto stem : jumps)
+            for (auto stage : {"Start", "Fall", "PreLand", "Land"})
+                clips.at(std::string(stem) + stage);
+        uint32_t header[4];
+        readBytes(data, header, sizeof header);
+        spine = header[2];
+        helper = header[3];
+        if (header[0] != 0x31544f4d || header[1] != bones - 1 || spine >= bones - 1 ||
+            helper >= bones - 1)
+            throw std::runtime_error("Mismatched movement skeleton " + base);
+        readBytes(data, reference, sizeof reference);
+        for (auto &type : reference)
+            for (auto &mode : type)
+                for (float speed : mode)
+                    if (!(speed > 0 && speed < 2000))
+                        throw std::runtime_error("Invalid stride speed");
+        joints.resize(bones - 1);
+        readBytes(data, joints.data(), joints.size() * sizeof(Joint));
+        for (size_t i = 0; i < joints.size(); ++i) {
+            const auto &j = joints[i];
+            if (j.parent >= (i ? i : 1) || j.upper > 1 || !(j.pivot.len() < 10000))
+                throw std::runtime_error("Invalid movement joint");
+        }
+        aim.resize(6 * joints.size());
+        readBytes(data, aim.data(), aim.size() * sizeof(Aim));
+        for (const auto &v : aim)
+            if (!(std::abs(v.axis.dot(v.axis) + v.w * v.w - 1) < .003f && v.offset.len() < 1000))
+                throw std::runtime_error("Invalid movement aim");
+        if (data.peek() != EOF)
+            throw std::runtime_error("Unexpected movement data");
+        // The preview uses the same PSK in the same bone order. Reuse any
+        // authored hair chains, with no dependency on the preview pack.
+        if (std::ifstream("assets/preview/" + base + "soldier.dyn"))
+            initialHair.load(base);
+    }
+
+    static Vec column(const Matrix &m, int j) { return {m[j], m[j + 4], m[j + 8]}; }
+    static void setColumn(Matrix &m, int j, Vec p) {
+        m[j] = p.x;
+        m[j + 4] = p.y;
+        m[j + 8] = p.z;
+    }
+    static void compose(Matrix &m, const Matrix &parent) {
+        for (int j = 0; j < 4; ++j)
+            setColumn(m, j, transform(parent, column(m, j), j == 3));
+    }
+
+    // Restore unit axes after interpolating transforms, keeping the animated
+    // pivot fixed. The PSK skin is mirrored on Y. The socket is right-handed.
+    void normalize() {
+        for (size_t i = 0; i < bones; ++i) {
+            Matrix &m = current[i];
+            bool socket = i == bones - 1;
+            Vec pivot = socket ? Vec{} : joints[i].pivot;
+            Vec point = transform(m, pivot);
+            Vec x = column(m, 0).unit(), z = cross(x, column(m, 1)).unit();
+            setColumn(m, 0, x);
+            setColumn(m, 1, cross(z, x));
+            setColumn(m, 2, socket ? z : z * -1);
+            setColumn(m, 3, point - transform(m, pivot, 0));
+        }
+    }
+
+    void aimAt(int weapon, float pitch) {
+        float k = std::min(1.f, std::abs(pitch) * 2 / pi);
+        if (k < .0001f)
+            return;
+        // CU/CD store mesh-space deltas on the parent-adjusted bone. A bone
+        // with no local offset still inherits the correction of its parent.
+        const Aim *profile = aim.data() + (2 * weapon + (pitch < 0)) * joints.size();
+        correction.resize(joints.size());
+        for (size_t i = 0; i < joints.size(); ++i) {
+            auto &change = correction[i];
+            if (i)
+                change = correction[joints[i].parent];
+            else
+                change = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+            const auto &a = profile[i];
+            Segment turn;
+            turn.axis = a.axis * (a.w < 0 ? -k : k);
+            turn.w = 1 + (std::abs(a.w) - 1) * k;
+            float inv = 1 / std::sqrt(turn.axis.dot(turn.axis) + turn.w * turn.w);
+            turn.axis = turn.axis * inv;
+            turn.w *= inv;
+            Vec center = transform(change, transform(current[i], joints[i].pivot));
+            for (int j = 0; j < 3; ++j)
+                setColumn(change, j, turn.rotate(column(change, j)));
+            setColumn(change, 3, center + a.offset * k + turn.rotate(column(change, 3) - center));
+            compose(current[i], change);
+        }
+        compose(current.back(), correction[helper]);
+    }
+
+    void blend(const Matrices &other, float alpha) {
+        for (size_t i = 0; i < bones; ++i)
+            for (int j = 0; j < 12; ++j)
+                current[i][j] += (other[i][j] - current[i][j]) * alpha;
+    }
+
+    void ground(State &state, int weapon, int mode, float speed, float dt) {
+        if (mode >= Standing) {
+            PoseBank::sample(clips.at(ready(weapon, mode == Sitting)), 0, current);
+            return;
+        }
+        float sector = state.angle * 4 / pi;
+        if (sector < 0)
+            sector += 8;
+        int a = int(sector) % 8, b = (a + 1) % 8;
+        float mix = sector - int(sector);
+        const auto &left = clips.at(stride(weapon, mode, a));
+        const auto &right = clips.at(stride(weapon, mode, b));
+        auto &rates = reference[weapon][mode];
+        // The loops have different key counts and SequenceLength values.
+        // Use a single stride phase across adjacent synchronized clips.
+        float step = left.seconds * rates[a] * (1 - mix) + right.seconds * rates[b] * mix;
+        state.phase = std::fmod(state.phase + speed * dt / step, 1.f);
+        PoseBank::sample(left, state.phase, current, true);
+        if (mix > .0001f) {
+            PoseBank::sample(right, state.phase, extra, true);
+            blend(extra, mix);
+        }
+    }
+
+    void jump(State &state, const Pawn &p, float time, const World *world) {
+        std::string prefix = jumps[state.jump];
+        auto &start = clips.at(prefix + "Start");
+        auto &fall = clips.at(prefix + "Fall");
+        auto &pre = clips.at(prefix + "PreLand");
+        auto &land = clips.at(prefix + "Land");
+        float elapsed = time - state.airborne;
+        if (p.ground) {
+            PoseBank::sample(land, (time - state.landed) / land.seconds, extra);
+        } else if (elapsed < start.seconds && p.vel.z > 0) {
+            PoseBank::sample(start, elapsed / start.seconds, extra);
+        } else {
+            constexpr float window = .23f;
+            float until = (p.jumpSpeed() + p.vel.z) / -gravityZ;
+            if (world && p.vel.z < 0) {
+                // Use the actual level below the player when available, so
+                // long falls don't enter their pre-landing pose prematurely.
+                float drop = (-.5f * gravityZ * window - p.vel.z) * window;
+                float height = world->trace(p.pos, {0, 0, -1}, drop);
+                until = (p.vel.z + std::sqrt(p.vel.z * p.vel.z - 2 * gravityZ * height)) / -gravityZ;
+            }
+            if (p.vel.z < 0 && until < window)
+                PoseBank::sample(pre, 1 - until / window, extra);
+            else
+                PoseBank::sample(fall, (elapsed - start.seconds) / fall.seconds, extra);
+        }
+        // The common jump has a rifle grip. Retain the active weapon pose
+        // above the authored spine branch, following its translated pivot.
+        if (!p.ground)
+            PoseBank::sample(clips.at(ready(p.weapon, p.duck)), 0, current);
+        Vec pivot = joints[spine].pivot;
+        Vec shift = transform(extra[spine], pivot) - transform(current[spine], pivot);
+        for (size_t i = 0; i < bones; ++i) {
+            if (i < joints.size() && !joints[i].upper)
+                std::swap(current[i], extra[i]);
+            else {
+                extra[i] = current[i];
+                setColumn(current[i], 3, column(current[i], 3) + shift);
+            }
+        }
+        if (p.ground) {
+            // Blend the landing compression back into the current stride.
+            float k = std::clamp((time - state.landed - .5f * land.seconds) / .15f, 0.f, 1.f);
+            blend(extra, k);
+        }
+    }
+
+  public:
+    bool sample(const Pawn &p, float time, const std::string &base, size_t count,
+                const World *world = nullptr) {
+        if (!p.hp || p.weapon < M4A1 || p.weapon > Gurkha)
+            return false;
+        if (!checked)
+            load(base, count);
+        if (joints.empty())
+            return false;
+        if (players.size() >= 2 * maxPlayers && !players.count(p.id))
+            players.clear();
+        auto &s = players[p.id];
+        float delta = time - s.lastTime;
+        if (delta < 0 || delta > .35f)
+            s = {};
+        bool fresh = s.previous.empty();
+        if (fresh) {
+            delta = 0;
+            s.hair = initialHair;
+        }
+        float speed = std::hypot(p.vel.x, p.vel.y);
+        float angle = std::remainder(std::atan2(p.vel.y, p.vel.x) - p.yaw, 2 * pi);
+        Gait mode = speed > (walkSpeed + groundSpeed) * .5f ? Running : Walking;
+        if (!p.ground)
+            mode = Airborne;
+        else if (speed <= 5)
+            mode = p.duck ? Sitting : Standing;
+        else if (p.duck)
+            mode = Crouching;
+        if (!fresh) {
+            bool turn = mode < Standing && std::abs(std::remainder(angle - s.angle, 2 * pi)) > pi / 4;
+            if (s.mode != mode || s.weapon != p.weapon || turn) {
+                s.from = s.previous;
+                s.changed = time;
+                s.duration = .10f;
+                if (s.weapon != p.weapon || mode == Airborne)
+                    s.duration = .15f;
+                else if (s.mode < Crouching && mode < Crouching && s.mode != mode)
+                    s.duration = .25f;
+            }
+        }
+        if (mode == Airborne && s.mode != Airborne) {
+            s.airborne = time - std::clamp((p.jumpSpeed() - p.vel.z) / -gravityZ, 0.f, .7f);
+            s.jump = speed <= 5 ? 0 : 1 + (int(std::round(angle * 2 / pi)) + 4) % 4;
+        } else if (mode != Airborne && s.mode == Airborne)
+            s.landed = time;
+        s.mode = mode;
+        s.weapon = p.weapon;
+        s.lastTime = time;
+        s.angle = angle;
+        if (p.ground)
+            ground(s, p.weapon, mode, speed, delta);
+        if (!p.ground || (s.landed >= 0 && time - s.landed < .3f))
+            jump(s, p, time, world);
+        if (!s.from.empty()) {
+            float remaining = 1 - (time - s.changed) / s.duration;
+            if (remaining > 0)
+                blend(s.from, remaining);
+            else
+                s.from.clear();
+        }
+        normalize();
+        s.previous = current;
+        aimAt(p.weapon, p.pitch);
+        s.hair.update(current, time, p.yaw);
+        return true;
+    }
+};
+} // namespace sa

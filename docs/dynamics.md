@@ -1,6 +1,6 @@
-# Lobby character motion
+# Character motion in the lobby and matches
 
-The full-body clips contain the original secondary motion. The client also estimates how two loose hairstyles respond to manually rotating the character preview. This extra response applies only to the menu.
+The full-body clips contain the original secondary motion. The client also estimates how two loose hairstyles respond to turning a character in the preview or in a match. The [movement sampler](locomotion.md) keeps each player's response separate, even for players using the same character.
 
 ## Build and inspect
 
@@ -34,7 +34,7 @@ Leona's weighted fourth segment follows the third. Export 126 stores the nominal
 
 Each of the 18 `build/assets/preview/<prefix>soldier.dyn` text files begins with `DYN1 boneCount jointCount`. A zero joint count is valid. Each row stores the first and last PSK bone indices in an unbranched subtree, three coordinates of the pivot in bind space, a unit vector along the strand, the source capsule length including both rounded ends and the nominal limit in radians. Indices start at zero. The final strand tip continues along the previous link where the PSK has no child bone.
 
-`sa::Dynamics::load(prefix)` clears the state on character changes. Pass freshly interpolated row-major 3×4 skin matrices, monotonic time in seconds and the actor yaw in radians to `update` before skinning. A stationary preview starts with unchanged matrices. Rotation moves each link against its tangential motion. A damped pendulum restores the authored orientation, rotating each affected subtree about the current animated pivot. Long gaps and abrupt jumps clear the response.
+`sa::Dynamics::load(prefix)` clears the state on character changes. Pass freshly interpolated row-major 3×4 skin matrices, monotonic time in seconds and the actor yaw in radians to `update` before skinning. A stationary preview starts with unchanged matrices. Rotation moves each link against its tangential motion. A damped pendulum restores the authored orientation, rotating each affected subtree about the current animated pivot. Long gaps and abrupt jumps clear the response. During a match, each player starts with a copy of the character's resting parameters. The sampler updates the hair after applying aim offsets. If the preview data are missing, gameplay uses only the secondary motion in the clips.
 
 The drag response is an approximation. The original preview sets actor physics to `PHYS_None`. Its physics asset is assigned, but no hair body explicitly enables `bAlwaysFullAnimWeight`. The check in `SA2Pawn` and the field descriptions in `Engine.u` exports 27983 and 28461 leave continuous physics blending unconfirmed. For the added motion the runtime assumes gravity of 980 mesh units per second squared, damping ratio 0.65, input scale 0.12, a cap of one third of each nominal angle and time steps of at most 1/120 s. It does not solve hair collisions or reproduce a native PhysX simulation.
 

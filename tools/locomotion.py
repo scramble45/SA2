@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Export directional SA2 movement, jump masks and vertical aim profiles."""
+import argparse
+from pathlib import Path
+from struct import pack, unpack, unpack_from
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+if __package__:
+    from . import level, loadout_audio, models, preview_poses, secondary, sidearms
+else:
+    import level, loadout_audio, models, preview_poses, secondary, sidearms
+
+CATEGORIES = ('AR', 'PT', 'KN')
+TYPES = ('EWAT_Default', 'EWAT_Pistol', 'EWAT_Knife')
+DIRECTIONS = ('F', 'RF', 'R', 'RB', 'B', 'LB', 'L', 'LF')
+MODES = ('Walk', 'Run', 'Sit')
+STAGES = ('Start', 'Fall', 'PreLand', 'Land')
+TREE = Path('Animation/AnimTree/AnimTree_Original/AnimTree_Third_Person.upk')
+
+
+def sequences(pkg):
+    """Select the active AnimSet. The archives also contain unused namesakes."""
+    active = {}
+    for i, entry in pkg.exports.items():
+        if entry.kind != 'AnimSequence':
+            continue
+        parent = pkg.path(entry.outer).split('.')
+        if parent[-2] != 'AnimSets':
+            continue
+        key = parent[-1], pkg.properties(i)[0]['SequenceName']
+        if key in active:
+            raise ValueError(f'Duplicate active sequence {key}')
+        active[key] = i
+    for category in CATEGORIES:
+        group = 'Anim_PC_TP_' + category
+        for mode in MODES:
+            for direction in DIRECTIONS:
+                name = f'M_{category}_{mode}_{direction}'
+                yield name, active[group, name]
+        for mode in ('Ready', 'Sit_Ready'):
+            name = f'W_{mode}_{category}'
+            yield name, active[group, name]
+    for stem in ('M_Jump', 'M_F_jump', 'M_R_jump', 'M_B_jump', 'M_L_jump'):
+        for stage in STAGES:
+            name = f'{stem}_{stage}'
+            yield name, active['Anim_PC_TP_Jump', name]
+
+
+def nested_array(tree, index, data):
+    entry = tree.exports[index]
+    start = tree.data.index(data, entry.offset, entry.offset + entry.size)
+    pos, end = start+4, start+len(data)
+    for _ in range(unpack_from('<I', data)[0]):
+        props, after = tree.tags(pos, end)
+        yield props, pos, after
+        pos = after
+    if pos != end:
+        raise ValueError(f'Invalid nested array in {tree.path(index)}')
+
+
+def animation_tree(tree, gender, sequences):
+    """Follow the gameplay tree, excluding similar Scenario and Lobby branches."""
+    def nodes(kind):
+        return [i for i, e in tree.exports.items()
+                if e.kind == kind and f'.AT_TP_{gender}.' in tree.path(i)]
+
+    def rows(i, prop):
+        return loadout_audio.tagged(tree, i, prop, array=True)
+
+    # Each direction node's children link the actual weapon sequences and
+    # reference speeds. The original child order differs from angular order.
+    links = set()
+    speeds = np.zeros((len(TYPES), len(MODES), len(DIRECTIONS)), '<f4')
+    for i in nodes('SA2Anim_ScaleRateByAnimType'):
+        child, = rows(i, 'Children')
+        for direction in rows(child['Anim'], 'Children'):
+            names = {r['AnimType']: r['AnimName'] for r in rows(direction['Anim'], 'AnimTypeList')}
+            for rates in rows(i, 'ScaleRates'):
+                types = {tree.names[n] for n, _ in level._array(rates['AnimTypes'], 'II')}
+                for weapon in types.intersection(TYPES):
+                    name = names[weapon]
+                    _, category, mode, heading = name.split('_')
+                    if category != CATEGORIES[TYPES.index(weapon)]:
+                        raise ValueError(f'Unexpected weapon in {name}')
+                    links.add(name)
+                    group = 'Forward' if 'F' in heading else 'Backward' if 'B' in heading else 'Side'
+                    if len(heading) == 2:
+                        group += 'Cross'
+                    speeds[TYPES.index(weapon), MODES.index(mode), DIRECTIONS.index(heading)] = rates[group]
+    for i in nodes('SA2Anim_SequenceByFall'):
+        links.update(r['AnimName'] for r in rows(i, 'Anims'))
+    for i in nodes('SA2Anim_SequenceByAnimType'):
+        if tree.properties(i)[0].get('NameExpression', '').startswith('W_'):
+            links.update(r['AnimName'] for r in rows(i, 'AnimTypeList') if r['AnimType'] in TYPES)
+    if links != set(sequences) or not (np.isfinite(speeds).all() and speeds.min() > 0):
+        raise ValueError(f'Unmatched animation tree links for {gender}: {links ^ set(sequences)}')
+
+    mask, = nodes('AnimNode_MultiBlendPerBone')
+    layer, = rows(mask, 'MaskList')
+    roots = [r['BoneName'] for r, _, _ in nested_array(tree, mask, layer['BranchList'])]
+    aim, = nodes('SA2Anim_AimOffset')
+    profiles = {r['ProfileName']: r for r in rows(aim, 'Profiles')}
+    offsets = []
+    for name in ('Rifle', 'Pistol', 'Knife'):
+        profile = profiles[name]
+        values = {}
+        for bone, first, end in nested_array(tree, aim, profile['AimComponents']):
+            axes = []
+            for direction in ('CU', 'CD'):
+                raw = bone[direction]
+                pos = tree.data.index(raw, first, end)
+                data, after = tree.tags(pos, pos+len(raw))
+                if after != pos+len(raw):
+                    raise ValueError(f'Unexpected aim data for {name}')
+                axes.append((*unpack('<4f', data['Quaternion']), *data['Translation']))
+            values[bone['BoneName']] = axes
+        offsets.append(values)
+    return speeds, roots, offsets
+
+
+def write_motion(output, rig, settings):
+    """Supply data needed to layer the ready pose and aim on animated bones."""
+    speeds, roots, offsets = settings
+    bones, helper, _, parts, _ = rig
+    names = [n.decode() for n in bones['f0']]
+    spine, = [names.index(n) for n in roots if n.endswith('Point001')]
+    origin = next(iter(parts.values()))[-1]
+    upper = np.zeros(len(bones), bool)
+    aim = np.zeros((len(offsets), 2, len(bones), 7), '<f4')
+    aim[..., 3] = 1
+    with output.open('wb') as stream:
+        stream.write(pack('<4sIII', b'MOT1', len(bones), spine, helper))
+        stream.write(speeds.tobytes())
+        for i, name in enumerate(names):
+            parent = bones['f3'][i]
+            upper[i] = name in roots or upper[parent]
+            stream.write(pack('<II3f', parent, int(upper[i]), *origin[i]))
+            for weapon, values in enumerate(offsets):
+                if name in values:
+                    aim[weapon, :, i] = values[name]
+        if (not upper[helper] or not np.isfinite(aim).all() or
+                not np.allclose(np.linalg.norm(aim[..., :4], axis=-1), 1, atol=.001)):
+            raise ValueError('Invalid animation tree offsets or jump mask')
+        stream.write(aim.tobytes())
+
+
+def build(archive_path, content, target, families=None):
+    target.mkdir(parents=True, exist_ok=True)
+    tree = models.Package(content / TREE)
+    with models.source(archive_path) as archive, TemporaryDirectory(dir=target) as temp:
+        for gender in ('Male', 'Female'):
+            selected = [k for k in dict.fromkeys(families or sidearms.FAMILIES)
+                        if k.startswith(gender[0].lower())]
+            if not selected:
+                continue
+            pkg = secondary.third_person(content, gender)
+            names = dict(sequences(pkg))
+            settings = animation_tree(tree, gender, names)
+            if len(names) != 98 or max(map(len, names)) > 16:
+                raise ValueError('Invalid movement clip inventory')
+            for key in selected:
+                rig = sidearms.body_model(archive, content, key, gender, pkg)
+                bones = rig[0]
+                clips = {name: models.raw_tracks(pkg, index, name, bones)
+                         for name, index in names.items()}
+                output = Path(temp) / sidearms.family_path(key, 'soldier').with_suffix('.pose')
+                preview_poses.write(output, rig, (list(bones['f0']), clips), None)
+                write_motion(output.with_suffix('.motion'), rig, settings)
+                print(key, len(clips), 'movement and stance clips', flush=True)
+        for file in Path(temp).rglob('*'):
+            if file.is_file():
+                destination = target / file.relative_to(temp)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                file.replace(destination)
+
+
+if __name__ == '__main__':
+    nested = models.ROOT / 'work/second' / models.ASSETS
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--archive', type=Path, default=nested if nested.is_file()
+                        else models.ROOT / 'Sudden Attack 2.zip')
+    parser.add_argument('--content', type=Path, default=models.SOURCE, help='Path to SA-RE')
+    parser.add_argument('--out', type=Path, default=models.ROOT / 'build/assets/movement')
+    parser.add_argument('--family', choices=sidearms.FAMILIES, action='append')
+    args = parser.parse_args()
+    build(args.archive, args.content, args.out, args.family)

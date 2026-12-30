@@ -102,6 +102,28 @@ int main() {
                 }
             }
         }
+        for (int slot : {M4A1, USP45, Gurkha}) {
+            Pawn strafe = q;
+            strafe.weapon = slot;
+            strafe.yaw = pi;
+            strafe.vel = {0, -groundSpeed, 0};
+            Pawn air = strafe;
+            air.id = 3;
+            air.pos = p.pos;
+            air.pos.z += 35;
+            air.vel.z = -300;
+            air.pitch = -.25f;
+            air.ground = false;
+            for (int frame = 0; frame < 2; ++frame) {
+                view.scene(camera, referenceAspect, 0);
+                view.actor(strafe, slot + .2f * frame, 100, &level);
+                view.actor(air, slot + .2f * frame, 100, &level);
+            }
+            auto &model = view.body(strafe.character);
+            assert(model.movement.clips.size() == 98 && model.movement.current.size() > 1);
+            assert(model.movement.vertices.size() == model.bodyOnlyCount);
+            saveScreen("strafe-" + std::to_string(slot));
+        }
         assert(View::knifeFrame(true, true, 1.08f) == 71);
         assert(View::knifeFrame(false, false, 0) == 0);
         q.heavy = true;

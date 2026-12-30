@@ -1,6 +1,7 @@
 #pragma once
 #include "blood.hpp"
 #include "light_volume.hpp"
+#include "locomotion.hpp"
 #include "materials.hpp"
 #include "ragdoll.hpp"
 #include "render.hpp"
@@ -418,16 +419,22 @@ struct FirePose {
 };
 struct Body {
     FirePose fire[2];
+    Locomotion movement;
     int detail = -1;
     Rig rig;
     Model soldier;
     std::string base;
     std::array<std::vector<Vec>, 3> weapons;
     std::vector<Vec> walk, crouch, fall, strikes;
-    size_t bodyCount = 0;
+    size_t bodyCount = 0, bodyOnlyCount = 0;
     explicit Body(const std::string &prefix) : soldier(load(prefix + "soldier")), base(prefix) {
-        for (auto &b : soldier)
-            bodyCount += b.vertices.size();
+        if (soldier.size() <= 4)
+            throw std::runtime_error("Missing weapon or body batches");
+        for (size_t i = 0; i < soldier.size(); ++i) {
+            bodyCount += soldier[i].vertices.size();
+            if (i + 4 < soldier.size())
+                bodyOnlyCount = bodyCount;
+        }
         frames(walk, prefix + "soldier", bodyCount * 20);
         frames(crouch, prefix + "soldier-crouch", bodyCount * 31);
         frames(fall, prefix + "soldier-death", bodyCount * 10);
@@ -455,10 +462,7 @@ struct View {
         if (!prefs.blood || !hit.located())
             return;
         auto &model = body(victim.character);
-        size_t count = 0;
-        for (size_t i = 0; i + 4 < model.soldier.size(); i++)
-            count += model.soldier[i].vertices.size();
-        blood.stain(hit, victim, victim.duck ? model.crouch : model.walk, count, time);
+        blood.stain(hit, victim, victim.duck ? model.crouch : model.walk, model.bodyOnlyCount, time);
         if (!local || hit.lethal)
             blood.burst(hit, time);
         blood.splatter(level.receiver, hit.point, hit.direction, time);
@@ -603,10 +607,7 @@ struct View {
     void fallen(const Pawn &p, const World &world, float delta, float time) {
         auto &m = body(p.character);
         modelDetail(m.soldier, m.detail);
-        size_t n = 0;
-        for (size_t i = 0; i + 4 < m.soldier.size(); ++i)
-            n += m.soldier[i].vertices.size();
-        m.rig.load(m.base, n);
+        m.rig.load(m.base, m.bodyOnlyCount);
         const auto &rig = m.rig;
         const auto &impact = impacts[p.id];
         int frame = 0;
@@ -662,7 +663,7 @@ struct View {
         return (heavy ? 40 : 0) + (crouch ? count : 0) + i - 1 +
                (f - keys[i - 1]) / (keys[i] - keys[i - 1]);
     }
-    void actor(const Pawn &p, float time, float shotAge = 100) {
+    void actor(const Pawn &p, float time, float shotAge = 100, const World *world = nullptr) {
         actorLight(p.pos + Vec{0, 0, p.height() * .55f});
         glPushMatrix();
         glTranslatef(p.pos.x, p.pos.y, p.pos.z);
@@ -676,21 +677,33 @@ struct View {
         auto &soldier = model.soldier;
         modelDetail(soldier, model.detail);
         bool moving = std::hypot(p.vel.x, p.vel.y) > 5;
-        bool swap = p.hp && p.weapon != M4A1;
-        Model &attachment = p.weapon == USP45 ? pistol : knife;
-        if (swap)
-            modelDetail(attachment, detail[p.weapon]);
+        bool strike = p.hp && p.weapon == Gurkha && p.draw <= 0 &&
+                      shotAge < (p.heavy ? 1.08f : loadout[Gurkha].interval);
+        bool animated =
+            p.hp && !strike && model.movement.sample(p, time, model.base, model.bodyOnlyCount, world);
+        // Legacy poses include the assembled rifle. Skeletal poses carry a
+        // separate weapon on the same socket for all three slots.
+        bool swap = p.hp && (animated || p.weapon != M4A1);
+        Model &attachment = p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife;
         size_t batches = soldier.size() - ((!p.hp || swap) ? 4 : 0);
         size_t stride = model.bodyCount;
-        const auto *poses = !p.hp ? &model.fall : p.duck ? &model.crouch : &model.walk;
-        float frame = 0;
         if (swap) {
-            auto &track = model.weapons[p.weapon];
-            stride = 0;
-            for (size_t i = 0; i < batches; ++i)
-                stride += soldier[i].vertices.size();
+            modelDetail(attachment, detail[p.weapon]);
+            stride = model.bodyOnlyCount;
             for (const auto &batch : attachment)
                 stride += batch.vertices.size();
+            if (p.weapon == M4A1 && stride != model.bodyCount)
+                throw std::runtime_error("Rifle attachment does not match firing poses");
+        }
+        const auto *poses = !p.hp ? &model.fall : p.duck ? &model.crouch : &model.walk;
+        float frame = 0;
+        if (strike) {
+            if (model.strikes.empty())
+                frames(model.strikes, "secondary/" + model.base + "soldier", stride * 72);
+            poses = &model.strikes;
+            frame = knifeFrame(p.heavy, p.duck, shotAge);
+        } else if (!animated && swap) {
+            auto &track = model.weapons[p.weapon];
             if (track.empty())
                 frames(track, std::string(loadout[p.weapon].name) + "/" + model.base + "soldier",
                        stride * 52);
@@ -698,19 +711,12 @@ struct View {
             frame = p.duck ? 21 : 0;
             if (moving)
                 frame += 1 + std::fmod(time * 30, p.duck ? 29.f : 19.f);
-            if (p.weapon == Gurkha && p.draw <= 0 &&
-                shotAge < (p.heavy ? 1.08f : loadout[Gurkha].interval)) {
-                if (model.strikes.empty())
-                    frames(model.strikes, "secondary/" + model.base + "soldier", stride * 72);
-                poses = &model.strikes;
-                frame = knifeFrame(p.heavy, p.duck, shotAge);
-            }
         } else if (!p.hp)
             frame = std::clamp((10.f - p.dead) * 6, 0.f, 9.f);
-        else if (moving)
+        else if (!animated && moving)
             frame = p.duck ? 1 + std::fmod(time * 30, 29.f) : std::fmod(time * 30, 19.f);
         size_t a = size_t(frame) * stride;
-        size_t b = std::min(a + stride, poses->size() - stride);
+        size_t b = animated ? 0 : std::min(a + stride, poses->size() - stride);
         float k = prefs.character == 2 ? 0 : frame - int(frame);
         auto *fire = p.weapon == Gurkha ? nullptr : &model.fire[p.weapon];
         if (fire)
@@ -727,13 +733,19 @@ struct View {
                 drawBatch(part);
             } else {
                 temp = part.vertices;
+                size_t index = offset;
                 for (auto &vertex : temp) {
-                    if (!standing)
+                    if (animated) {
+                        vertex.pos = model.movement.position(index++, vertex.pos);
+                        if (i >= batches)
+                            vertex.norm =
+                                PoseBank::transform(model.movement.current.back(), vertex.norm, 0);
+                    } else if (!standing)
                         vertex.pos = (*poses)[a++] * (1 - k) + (*poses)[b++] * k;
                     if (firing)
                         vertex.pos = vertex.pos + fire->next();
                 }
-                if (part.shader)
+                if (part.shader || (animated && i < batches))
                     part.smooth.apply(temp);
                 drawBatch(part, temp.data());
             }

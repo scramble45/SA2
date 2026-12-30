@@ -519,7 +519,7 @@ struct Game {
                 Pawn f = p;
                 f.pos = xyz;
                 view.shadow(world, xyz, 40);
-                view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100);
+                view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100, &world);
             }
         view.blood.scene(view.level.receiver, camera, clock);
         post.apply(&view.env);

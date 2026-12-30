@@ -1,0 +1,135 @@
+"""Check the directional animation banks against the original baked forward poses."""
+
+from struct import unpack
+import unittest
+
+import numpy as np
+
+if __package__:
+    from .test_models import OUT, batches, stream
+    from .test_preview_poses import BODY, FAMILIES, skin
+else:
+    from test_models import OUT, batches, stream
+    from test_preview_poses import BODY, FAMILIES, skin
+
+
+ROOT = OUT / 'movement'
+GROUPS = ('AR', 'PT', 'KN')
+GAITS = ('Walk', 'Run', 'Sit')
+DIRECTIONS = ('F', 'RF', 'R', 'RB', 'B', 'LB', 'L', 'LF')
+JUMPS = ('M_Jump', 'M_F_jump', 'M_R_jump', 'M_B_jump', 'M_L_jump')
+STAGES = ('Start', 'Fall', 'PreLand', 'Land')
+JOINT = np.dtype([('parent', '<u4'), ('upper', '<u4'), ('pivot', '<f4', 3)])
+
+
+def read_bank(name):
+    with (ROOT / (name + '.pose')).open('rb') as f:
+        magic, count, bones, clips = unpack('<4sIII', f.read(16))
+        if magic != b'PSE1' or clips != 98 or not 0 < count < 300000 or bones not in (82, 118):
+            raise ValueError(f'Invalid movement bank for {name}')
+        body = np.fromfile(f, BODY, count)
+        motions = {}
+        for _ in range(clips):
+            raw, samples, duration = unpack('<16sIf', f.read(24))
+            key = raw.rstrip(b'\0').decode('ascii')
+            if key in motions or not 2 <= samples <= 30:
+                raise ValueError(f'Invalid motion {key}')
+            rows = np.fromfile(f, '<f4', samples*bones*12).reshape(samples, bones, 3, 4)
+            motions[key] = duration, rows
+        if f.read():
+            raise ValueError(f'Unexpected trailing data in {name}')
+    return body, motions
+
+
+@unittest.skipUnless((ROOT / 'soldier.motion').is_file(), 'Run tools/locomotion.py first')
+class Locomotion(unittest.TestCase):
+    def test_clips(self):
+        expected = {f'M_{w}_{m}_{d}' for w in GROUPS for m in GAITS for d in DIRECTIONS}
+        expected.update(f'W_{s}_{w}' for w in GROUPS for s in ('Ready', 'Sit_Ready'))
+        expected.update(f'{stem}_{stage}' for stem in JUMPS for stage in STAGES)
+        for prefix in FAMILIES:
+            name = prefix + 'soldier'
+            with self.subTest(model=name):
+                body, animations = read_bank(name)
+                self.assertEqual(animations.keys(), expected)
+                self.assertTrue(np.isfinite(body['xyz']).all())
+                self.assertGreaterEqual(body['weights'].min(), 0.)
+                np.testing.assert_allclose(body['weights'].sum(axis=1), 1, atol=1.e-6)
+                for key, (duration, rows) in animations.items():
+                    self.assertTrue(np.isfinite(rows).all(), key)
+                    self.assertEqual(rows.shape[1], 118 if '/f_' in prefix else 82)
+                    self.assertLess(body['joints'].max(), rows.shape[1]-1)
+                    self.assertGreater(duration, 0)
+                    # Export 2056 in Anim_PC_Third_Male uses 23 samples over 23/30 s.
+                    extra = key == 'M_AR_Walk_B' and '/f_' not in prefix
+                    self.assertAlmostEqual(duration, (len(rows)-1+extra)/30, delta=.00001)
+                    np.testing.assert_allclose(np.linalg.det(rows[:, -1, :, :3]), 1, atol=1.e-5)
+                    if key.startswith('W_'):
+                        self.assertEqual(len(rows), 2)
+                    elif '_Sit_' in key:
+                        self.assertEqual(len(rows), 30)
+                for w in GROUPS:
+                    for gait in GAITS:
+                        starts = {animations[f'M_{w}_{gait}_{d}'][1][0].tobytes()
+                                  for d in DIRECTIONS}
+                        self.assertEqual(len(starts), 8)
+
+    def test_tree(self):
+        for prefix in FAMILIES:
+            name = prefix + 'soldier'
+            labels = (ROOT / (name + '.bones')).read_text().splitlines()
+            with self.subTest(model=name), (ROOT / (name + '.motion')).open('rb') as f:
+                magic, count, spine, helper = unpack('<4sIII', f.read(16))
+                self.assertEqual(magic, b'MOT1')
+                self.assertEqual(count+1, len(labels))
+                self.assertEqual(labels[spine], 'Spine-Point001' if '/f_' in prefix else 'Point001')
+                self.assertEqual(labels[helper], 'W_Helper')
+                self.assertEqual(labels[-1], 'WeaponPoint')
+                speeds = np.fromfile(f, '<f4', 72).reshape(3, 3, 8)
+                np.testing.assert_allclose(speeds[0, 1], [303.6, 300.55, 248.95, 214.67,
+                                                        197.34, 214.67, 248.95, 300.55], atol=.001)
+                np.testing.assert_allclose(speeds[1, :, 0], [192.42, 337.97, 150.], atol=.001)
+                np.testing.assert_array_equal(speeds[1], speeds[2])
+                joints = np.fromfile(f, JOINT, count)
+                self.assertTrue((joints['parent'][1:] < np.arange(1, count)).all())
+                self.assertTrue(np.isfinite(joints['pivot']).all())
+                self.assertEqual(joints['upper'][helper], 1)
+                self.assertEqual(joints['upper'][labels.index('Bip001-L-Foot001')], 0)
+                aim = np.fromfile(f, '<f4', 6*count*7).reshape(3, 2, count, 7)
+                self.assertTrue(np.isfinite(aim).all())
+                np.testing.assert_allclose(np.linalg.norm(aim[..., :4], axis=-1), 1, atol=.001)
+                self.assertGreater(np.max(np.abs(aim[:, 0] - aim[:, 1])), .1)
+                self.assertEqual(f.read(), b'')
+
+    def test_source_alignment(self):
+        gear = [np.concatenate(list(batches(w)))[:, :3]
+                for w in ('rifle', 'USP45/weapon', 'Gurkha/weapon')]
+        for prefix in FAMILIES:
+            name = prefix + 'soldier'
+            body, motions = read_bank(name)
+            model = np.concatenate(list(batches(name)))[:, :3]
+            count = len(body) + len(gear[0])
+            self.assertEqual(len(model), count)
+            walk = stream(name, 20, count)
+            crouch = stream(name+'-crouch', 31, count)
+            # Compare the exact weapon-local coordinates and the body binding
+            # to independently baked meshes and animations for all three slots.
+            for i, weapon in enumerate(GROUPS):
+                with self.subTest(model=name, weapon=weapon):
+                    poses = [model, walk[7], crouch[0], crouch[22]]
+                    if i:
+                        path = ('USP45/' if i == 1 else 'Gurkha/') + name
+                        source = stream(path, 52, len(body) + len(gear[i]))
+                        poses = [source[j] for j in (0, 8, 21, 43)]
+                    keys = [(f'W_Ready_{weapon}', 0), (f'M_{weapon}_Walk_F', 7),
+                            (f'W_Sit_Ready_{weapon}', 0), (f'M_{weapon}_Sit_F', 21)]
+                    for (key, index), source in zip(keys, poses, strict=True):
+                        matrices = motions[key][1][index]
+                        socket = matrices[-1]
+                        placed = gear[i] @ socket[:, :3].T + socket[:, 3]
+                        np.testing.assert_allclose(placed, source[len(body):], atol=.0001)
+                        np.testing.assert_allclose(skin(body, matrices), source[:len(body)], atol=.0001)
+
+
+if __name__ == '__main__':
+    unittest.main()
