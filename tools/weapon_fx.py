@@ -34,6 +34,20 @@ def sockets(content):
         yield props['RelativeLocation']
 
 
+def ak_sockets(content):
+    base = content / 'Weapon/Weapon_Original/Weapon_Asset'
+    for part, index, name in [('Barrel', 45, 'MuzzleFlashSocket'), ('Upper', 62, 'ShellEjectSocket'),
+                              ('Upper', 66, 'MuzzleFlashLightSocket')]:
+        path, = base.rglob(f'AR_AK47_{part}_00.upk')
+        pkg = fx.Package(path)
+        props = pkg.properties(index)[0]
+        if (pkg.exports[pkg.exports[index].outer].name != f'AR_AK47_{part}_000_L0'
+                or props['SocketName'] != name
+                or props['BoneName'] != ('World_Dummy' if index == 66 else 'Bone001')):
+            raise ValueError(f'Unexpected AK47 {name}')
+        yield props['RelativeLocation']
+
+
 def bursts(pkg, index):
     props = lambda i: pkg.properties(i)[0]
     for emitter, in fx._array(props(index)['Emitters'], 'i'):
@@ -112,6 +126,9 @@ def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
                 print(system, variant, len(rows), file=table)
                 for row in rows:
                     print(row, file=table)
+        print('AK47', file=table)
+        for socket in ak_sockets(content):
+            print(*socket, file=table)
 
 
 if __name__ == '__main__':

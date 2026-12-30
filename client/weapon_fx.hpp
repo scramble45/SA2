@@ -24,11 +24,16 @@ class WeaponFX {
     struct Shot {
         int slot, serial;
         float start;
+        bool ak47;
     };
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
     std::array<std::array<std::vector<Layer>, 8>, 8> systems;
     Vec sockets[6];
+    // Original LOD0 offsets for installations with the earlier WF01 table.
+    Vec akSockets[3] = {{52.277901f, 0, 3.5f},
+                        {10.502032f, 1.055205f, 5.999999f},
+                        {10.043382f, -6.508479f, 12.749999f}};
     Program program;
     GLint tint, alpha, kind;
     void load(std::istream &in) {
@@ -64,6 +69,13 @@ class WeaponFX {
                         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
                 }
             }
+        if (in >> magic) {
+            if (magic != "AK47")
+                throw std::runtime_error("Unknown weapon socket table");
+            for (auto &v : akSockets)
+                if (!(in >> v) || !(v.len() < 100))
+                    throw std::runtime_error("Invalid AK47 socket");
+        }
         program.link(R"glsl(
 #version 120
 uniform sampler2D image;
@@ -108,13 +120,15 @@ void main() {
             load(input);
     }
     bool installed() const { return !sheets.empty(); }
-    Vec socket(int slot, bool shell) const { return sockets[slot * 2 + shell]; }
-    // The two supplied MuzzleFlashLightArchetypes share the same TimeShift.
+    Vec socket(int slot, bool shell, bool ak47 = false) const {
+        return ak47 && slot == M4A1 ? akSockets[shell] : sockets[slot * 2 + shell];
+    }
+    // The supplied MuzzleFlashLightArchetypes share the same TimeShift.
     bool illuminate(const Pawn &p, float age) const {
         if (!installed() || p.weapon == Gurkha || !prefs.flash || prefs.lighting > 1 ||
             prefs.effect > 1 || age < 0 || age >= .1f || p.draw > 0)
             return false;
-        auto v = sockets[4 + p.weapon];
+        auto v = p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
         float k = age / .1f, radius = 200 - 20 * k;
         float brightness = .5f + .5f * k;
         GLfloat color[] = {brightness, brightness, brightness * (1 - k * 33 / 255), 1};
@@ -137,13 +151,13 @@ void main() {
         history.erase(std::remove_if(history.begin(), history.end(),
                                      [&](const Shot &s) {
                                          return now - s.start >= 1 || s.slot != p.weapon ||
-                                                now < s.start;
+                                                s.ak47 != p.ak47 || now < s.start;
                                      }),
                       history.end());
         if (!p.draw && (history.empty() || history.back().serial != p.shots)) {
             if (history.size() >= 12)
                 history.erase(history.begin());
-            history.push_back({p.weapon, p.shots, now - shotAge});
+            history.push_back({p.weapon, p.shots, now - shotAge, p.ak47});
         }
         if (history.empty())
             return;
@@ -172,8 +186,8 @@ void main() {
                     if (age >= layer.life || (smoke && prefs.effect >= 2) ||
                         (prefs.effect == 3 && !shell && layer.sheet != 2823 && layer.sheet != 2890))
                         continue;
-                    Vec local = socket(shot.slot, shell) + layer.offset + layer.velocity * age +
-                                layer.acceleration * (.5f * age * age);
+                    Vec local = socket(shot.slot, shell, shot.ak47) + layer.offset +
+                                layer.velocity * age + layer.acceleration * (.5f * age * age);
                     Vec center = origin + x * local.x + y * local.y + z * local.z;
                     if (center.z >= 0)
                         continue;

@@ -529,12 +529,14 @@ struct AKView {
         }
     }
     ~AKView() { freeModel(gun); }
-    void draw(Hands &arms, int family, const std::string &action, float phase) {
+    void draw(Hands &arms, int family, const std::string &action, float phase, const WeaponFX &fx,
+              const Pawn &p, float age) {
         auto &clip = motion.clips.at(action);
         float f = std::clamp(phase, 0.f, 1.f) * (clip.size() - 1);
         size_t a = clip.at(size_t(f)), b = clip.at(std::min(size_t(f) + 1, clip.size() - 1));
         float k = prefs.character == 2 ? 0 : f - int(f);
         motion.at(a, b, k).apply();
+        bool lit = fx.illuminate(p, age);
         modelDetail(gun, detail);
         modelDetail(arms.arms, arms.detail);
         auto &rig = sleeves.try_emplace(family, family, arms.count).first->second;
@@ -567,6 +569,8 @@ struct AKView {
             }
             drawBatch(batch, copy.data());
         }
+        if (lit)
+            glDisable(GL_LIGHT1);
     }
 };
 struct View {
@@ -883,7 +887,7 @@ struct View {
                         vertex.pos = vertex.pos + kick;
                         if (burst && !custom && i >= batches) {
                             auto local = part.vertices[index - offset - 1].pos;
-                            auto d = local - weaponFX.socket(p.weapon, false);
+                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47);
                             if (d.dot(d) < nearest) {
                                 nearest = d.dot(d);
                                 barrelKick = kick;
@@ -944,7 +948,7 @@ struct View {
                                                     : std::fmod(time, 8.f) / 8.f;
             float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
             glTranslatef(0, sway * .35f * std::cos(time * 8), sway * .36f * std::sin(time * 16));
-            ak->draw(arms(p.character), p.character, action, phase);
+            ak->draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge);
             if (weaponFX.installed())
                 weaponFX.draw(p, time, shotAge, true);
             return;

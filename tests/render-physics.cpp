@@ -147,6 +147,35 @@ int main() {
             }
         }
         assert(view.weaponFX.installed());
+        auto &fx = view.weaponFX;
+        assert((fx.socket(M4A1, false, true) - Vec{52.277901f, 0, 3.5f}).len() < .0001f);
+        assert((fx.socket(M4A1, true, true) - Vec{10.502032f, 1.055205f, 6}).len() < .0001f);
+        assert(fx.socket(USP45, false, true).x == fx.socket(USP45, false).x);
+        {
+            Pawn shooter = camera;
+            shooter.ak47 = true;
+            shooter.id = 11;
+            shooter.shots = 1;
+            prefs.flash = prefs.shell = 1;
+            for (float age : {.012f, .09f, .18f}) {
+                view.scene(camera, referenceAspect, 0);
+                view.weapon(shooter, referenceAspect, 1 + age, age);
+                assert(!glIsEnabled(GL_LIGHT1));
+                saveScreen("burst-ak-" + std::to_string(int(age * 1000)));
+            }
+            shooter.ak47 = false;
+            view.scene(camera, referenceAspect, 0);
+            view.weapon(shooter, referenceAspect, 1.2f, .01f);
+            // Reusing a player ID and shot serial with another rifle must not
+            // carry over the old smoke, casing or time of birth.
+            std::vector<unsigned char> switched(960 * 540 * 3), fresh(switched.size());
+            glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, switched.data());
+            shooter.id = 12;
+            view.scene(camera, referenceAspect, 0);
+            view.weapon(shooter, referenceAspect, 1.2f, .01f);
+            glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, fresh.data());
+            assert(switched == fresh);
+        }
         for (int slot : {M4A1, USP45}) {
             Pawn shooter = camera;
             shooter.weapon = slot;

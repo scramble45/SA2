@@ -17,10 +17,12 @@ class WeaponFXTest(unittest.TestCase):
     def test_sources(self):
         wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
         env = fx.Package(fx.SOURCE/'FX/Env_FX/Env_FX_01.upk')
-        for name, index, system in [('M4A1', 127, 21550), ('USP45', 25, 21557)]:
+        for name, index, system in [('M4A1', 127, 21550), ('AK47', 134, 21550), ('AK47', 136, 21551), ('USP45', 25, 21557)]:
             pkg = fx.Package(fx.SOURCE/f'Archetypes/AT_Original/Weapons/SA2Weapon_{name}.upk')
             props = pkg.properties(index)[0]
             self.assertEqual(pkg.path(props['MuzzleFlashPSCTemplate']), wp.path(system))
+            if name == 'AK47':
+                self.assertEqual(pkg.path(props['ShellEjectPSCTemplate']), wp.path(system + 16))
             ref = props['MuzzleFlashLightArchetype']
             obj = pkg.exports[ref]
             shift = pkg.tags(obj.offset + 8, obj.offset + obj.size)[0]['TimeShift']
@@ -58,6 +60,9 @@ class WeaponFXTest(unittest.TestCase):
                             self.assertTrue(0 < row[3] <= 1)
                             frames = row[15:].reshape(13, 7)[:, 6]
                             self.assertTrue(np.all((frames >= 0) & (frames < row[2]**2)))
+                self.assertEqual(stream.readline().strip(), 'AK47')
+                for point in wf.ak_sockets(fx.SOURCE):
+                    self.assertEqual(tuple(map(float, stream.readline().split())), point)
                 self.assertFalse(stream.read())
 
 
