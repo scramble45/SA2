@@ -90,7 +90,7 @@ def sample(layer, rng):
     grid = req.get('SubImages_Horizontal', 1)
     explosion = 'times' in burst
     rows = req.get('SubImages_Vertical', 1)
-    if grid != rows and not (explosion and (grid, rows) == (8, 4)):
+    if grid != rows and not (explosion and (grid, rows) in ((8, 4), (6, 4), (4, 1))):
         raise ValueError('Unexpected sheet layout')
     number = rng.integers(max(1, burst['CountLow']), burst['Count'] + 1)
     for _ in range(number):
@@ -112,34 +112,40 @@ def sample(layer, rng):
         keys[:, 2:5] = get('ColorOverLife', 1.)
         keys[:, 5:6] = get('AlphaOverLife', 1.)
         if 'Random' in req.get('InterpolationMethod', ''):
-            keys[:, 6] = rng.integers(grid * grid)
+            keys[:, 6] = rng.integers(grid * rows)
         else:
             keys[:, 6:7] = np.clip(get('SubImageIndex'), 0, grid*rows-1)
         data = np.r_[base, keys.ravel()]
-        if len(data) != 106 or not np.isfinite(data).all() or not 0 < base[3] <= (6 if explosion else 1):
+        if len(data) != 106 or not np.isfinite(data).all() or not 0 < base[3] <= (7 if explosion else 1):
             raise ValueError(f'Invalid layer {emitter}')
         yield ' '.join(f'{x:.8g}' for x in data)
 
 
 BLAST_TEXTURES = {-311: 2908, 13877: 2792, -262: 2823, -267: 2829, -300: 2888,
-                  -260: 2789, -291: 2878, -281: 2861}
+                  -260: 2789, -291: 2878, -281: 2861, -342: 2925, -341: 2920, -323: 2929,
+                  -322: 2927, -317: 2916, -316: 2915, -298: 2896, -295: 2882,
+                  -293: 2880, -286: 2874, -279: 2864, -278: 2861, -263: 2823, 13878: 2792}
+BLAST_SYSTEMS = {'Stone': 21517, 'Metal': 21519, 'Wood': 21522, 'Clay': 21514,
+                 'StagnantWater': 21520, 'Water': 21521}
 
 
 def explosion(wp, env, out):
     for i in sorted(set(BLAST_TEXTURES.values()) - set(TEXTURES.values())):
         fx.save(out, str(i), fx.texture(env, env.exports[i].name))
-    layers = list(bursts(wp, 21517, explosion=True))
-    rng = np.random.default_rng(21517)
-    with (out/'g400.txt').open('w', encoding='ascii', newline='\n') as table:
-        print('G400', VARIANTS, file=table)
-        for variant in range(VARIANTS):
-            particles = []
-            for layer in layers:
-                for time in layer[-1]['times']:
-                    delay = time + layer[2].get('EmitterDelay', 0.)
-                    row, = sample(layer, rng)
-                    particles.append(f'{delay:.8g} {row}')
-            print(len(particles), *particles, sep='\n', file=table)
+    for surface, index in BLAST_SYSTEMS.items():
+        layers = list(bursts(wp, index, explosion=True))
+        rng = np.random.default_rng(index)
+        filename = 'g400.txt' if surface == 'Stone' else f'g400-{surface}.txt'
+        with (out/filename).open('w', encoding='ascii', newline='\n') as table:
+            print('G400', VARIANTS, file=table)
+            for variant in range(VARIANTS):
+                particles = []
+                for layer in layers:
+                    for time in layer[-1]['times']:
+                        delay = time + layer[2].get('EmitterDelay', 0.)
+                        row, = sample(layer, rng)
+                        particles.append(f'{delay:.8g} {row}')
+                print(len(particles), *particles, sep='\n', file=table)
 
 
 def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):

@@ -39,11 +39,40 @@ class WeaponFXTest(unittest.TestCase):
             self.assertIn(sheet, refs)
         self.assertEqual([len(list(wf.bursts(wp, s))) for s in wf.SYSTEMS], [5, 4, 2, 3, 1, 1, 1, 1])
 
+    def test_grenade_materials(self):
+        pkg = fx.Package(fx.SOURCE/'Archetypes/AT_Original/ImpactInfos/ImpactInfos.upk')
+        wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
+        rows = wf.loadout_audio.tagged(pkg, 6, 'ImpactEffects', array=True)
+        for row in rows:
+            self.assertEqual(row['GrenadeImpactSound'], row['GrenadeImpactWallSound'])
+            self.assertFalse(row['GrenadeImpactTemplate'])
+            surface = row['MaterialType']
+            if surface in wf.BLAST_SYSTEMS:
+                self.assertEqual(pkg.path(row['GrenadeProjExplosionTemplate']),
+                                 wp.path(wf.BLAST_SYSTEMS[surface]))
+        self.assertTrue(set(wf.BLAST_SYSTEMS) <= {r['MaterialType'] for r in rows})
+
     def test_bursts(self):
         with TemporaryDirectory() as d:
             out = Path(d)
             wf.build(out=out)
-            self.assertEqual(len(list(out.glob('*.rgba'))), 16)
+            self.assertEqual(len(list(out.glob('*.rgba'))), 27)
+            for surface, count in [('Metal', 26), ('Wood', 36), ('Clay', 30),
+                                   ('Water', 42), ('StagnantWater', 34)]:
+                with (out/f'g400-{surface}.txt').open() as stream:
+                    self.assertEqual(stream.readline().split(), ['G400', '8'])
+                    for _ in range(8):
+                        self.assertEqual(int(stream.readline()), count)
+                        data = np.asarray([stream.readline().split() for _ in range(count)], float)
+                        self.assertEqual(data.shape, (count, 107))
+                        self.assertTrue(np.isfinite(data).all())
+                        self.assertLess(max(data[:, 0] + data[:, 4]), 8)
+                        for row in data:
+                            grid = int(row[3])
+                            rows = 1 if row[2] == 2915 else min(4, grid)
+                            frames = row[16:].reshape(13, 7)[:, 6]
+                            self.assertTrue(((frames >= 0) & (frames < grid*rows)).all())
+                    self.assertFalse(stream.read())
             with (out/'g400.txt').open() as stream:
                 self.assertEqual(stream.readline().split(), ['G400', '8'])
                 for _ in range(8):
@@ -52,7 +81,7 @@ class WeaponFXTest(unittest.TestCase):
                     data = np.asarray([stream.readline().split() for _ in range(count)], float)
                     self.assertEqual(data.shape, (20, 107))
                     self.assertTrue(np.isfinite(data).all())
-                    self.assertEqual(set(data[:, 2]), set(wf.BLAST_TEXTURES.values()))
+                    self.assertEqual(set(data[:, 2]), {2789, 2792, 2823, 2829, 2861, 2878, 2888, 2908})
                     fire, = data[data[:, 2] == 2888]
                     self.assertEqual(fire[3], 8)
                     self.assertAlmostEqual(fire[4], .3)

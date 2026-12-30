@@ -19,8 +19,8 @@ STEP = 16
 Z_STEP = 4
 CLASSES = ('Clay', 'Fabric', 'Glass', 'Metal', 'Plastic', 'Rubber', 'Snow',
            'StagWater', 'Stone', 'Wood')
-CHANNELS = {name: i+1 for i, name in enumerate(CLASSES)}
-CHANNELS.update(Water=CHANNELS['StagWater'], StagnantWater=CHANNELS['StagWater'])
+MATERIALS = CLASSES + ('Water', 'StagnantWater')
+CHANNELS = {name: i+1 for i, name in enumerate(MATERIALS)}
 
 
 def sounds(content, output):
@@ -189,7 +189,7 @@ def rectangles(cells):
         for i, y in enumerate(ys):
             if i == len(ys)-1 or ys[i+1] != y+1:
                 yield (x1*STEP-STEP//2, first*STEP-STEP//2, x2*STEP-STEP//2,
-                       y*STEP+STEP//2, z*Z_STEP, CLASSES[channel-1])
+                       y*STEP+STEP//2, z*Z_STEP, MATERIALS[channel-1])
                 if i+1 < len(ys):
                     first = ys[i+1]
 
@@ -242,7 +242,7 @@ def check_map(name, source, output):
     for row in (output/(name+'.surfaces')).read_text().splitlines():
         data = row.split()
         x1, y1, x2, y2, z = map(int, data[:-1])
-        if data[-1] not in CLASSES or x1 >= x2 or y1 >= y2 or z % Z_STEP:
+        if data[-1] not in MATERIALS or x1 >= x2 or y1 >= y2 or z % Z_STEP:
             raise ValueError(f'Invalid {name} surface record')
         for x in range(x1, x2, STEP):
             for y in range(y1, y2, STEP):

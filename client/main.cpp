@@ -245,15 +245,13 @@ struct Game {
             if (pawns.count(e.owner) && pawns.at(e.owner).team == self.team)
                 sound.call(Sound::voice(pawns.at(e.owner)) + "Grenade");
         } else if (e.kind == 1) {
-            auto surface = sound.surface(e.pos);
-            for (auto &c : surface)
-                c = char(std::tolower(static_cast<unsigned char>(c)));
+            auto surface = Sound::grenadeSurface(sound.surface(e.pos));
             if (!sound.call("G400-grenade_drop_" + surface, gain, pan))
                 sound.call("G400-grenade_drop_stone", gain, pan);
         } else if (e.kind == 2) {
             sound.call("G400-explosion", gain, pan);
             unsigned seed = unsigned(e.owner) + unsigned(e.tick);
-            view.weaponFX.explode(e.pos, clock, seed);
+            view.weaponFX.explode(e.pos, clock, seed, sound.surface(e.pos));
             blastShake.begin(e.pos, self, clock, seed);
         } else if (pawns.count(e.victim) && pawns.count(e.owner)) {
             auto &victim = pawns.at(e.victim);

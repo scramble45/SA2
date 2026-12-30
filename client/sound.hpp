@@ -217,11 +217,22 @@ struct Sound {
             }
         return type;
     }
+    static std::string grenadeSurface(std::string type) {
+        if (type == "Clay")
+            return "dust";
+        if (type == "Water" || type == "StagnantWater" || type == "StagWater")
+            return "stagntwater";
+        for (auto &c : type)
+            c = char(std::tolower(static_cast<unsigned char>(c)));
+        return type;
+    }
     void foot(Vec point, int step, float gain = 1, float pan = 0) {
         if (prefs.boost)
             gain *= 1 + prefs.amplification * .14f;
+        std::string type = surface(point);
+        if (type == "Water" || type == "StagnantWater")
+            type = "StagWater";
         if (prefs.footStyle) {
-            std::string type = surface(point);
             if (type == "StagWater")
                 type = "Water";
             if (!clips.count("sa1-step" + type + "0"))
@@ -230,7 +241,7 @@ struct Sound {
             return;
         }
         auto n = std::to_string((step % 2) + 2 * (rng() % 2));
-        play("step" + surface(point) + n, gain * .42f, pan);
+        play("step" + type + n, gain * .42f, pan);
         play("cloth" + n, gain * .19f, pan);
         play("gear" + n, gain * .12f, pan);
     }

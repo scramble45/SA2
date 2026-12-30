@@ -33,8 +33,9 @@ class WeaponFX {
         Vec pos;
         float start;
         unsigned variant;
+        std::string surface;
     };
-    std::array<std::vector<Layer>, 8> blasts;
+    std::map<std::string, std::array<std::vector<Layer>, 8>> blasts;
     std::vector<Blast> active;
     Vec sockets[6];
     // Original LOD0 offsets for installations with the earlier WF01 table.
@@ -50,9 +51,10 @@ class WeaponFX {
             int emitter;
             if (!(in >> emitter >> p.sheet >> p.grid >> p.life >> p.turn >> p.spin >> p.offset >>
                   p.velocity >> p.acceleration) ||
-                !(p.life > 0 && p.life <= (blast ? 6 : 1)) ||
-                (p.grid != 1 && p.grid != 4 && !(blast && p.grid == 8)) || p.sheet < 1 ||
-                p.sheet > 22548)
+                !(p.life > 0 && p.life <= (blast ? 7 : 1)) ||
+                (p.grid != 1 && p.grid != 4 &&
+                 !(blast && (p.grid == 2 || p.grid == 6 || p.grid == 8))) ||
+                p.sheet < 1 || p.sheet > 22548)
                 throw std::runtime_error("Invalid weapon particle");
             for (auto &key : p.keys)
                 for (float &x : key)
@@ -88,11 +90,14 @@ class WeaponFX {
                 if (!(in >> v) || !(v.len() < 100))
                     throw std::runtime_error("Invalid AK47 socket");
         }
-        std::ifstream grenade("assets/weapon-fx/g400.txt");
-        if (grenade) {
+        for (std::string surface : {"Stone", "Clay", "Metal", "Wood", "Water", "StagnantWater"}) {
+            auto suffix = surface == "Stone" ? "" : "-" + surface;
+            std::ifstream grenade("assets/weapon-fx/g400" + suffix + ".txt");
+            if (!grenade)
+                continue;
             if (!(grenade >> magic >> count) || magic != "G400" || count != 8)
                 throw std::runtime_error("Invalid explosion table");
-            for (auto &layers : blasts) {
+            for (auto &layers : blasts[surface]) {
                 if (!(grenade >> count) || count < 1 || count > 128)
                     throw std::runtime_error("Invalid explosion count");
                 layers.resize(count);
@@ -111,7 +116,8 @@ void main() {
     if (frameBlend.z > 0.0)
         sampleColor = mix(sampleColor, texture2D(image, gl_TexCoord[0].xy + frameBlend.xy), frameBlend.z);
     vec3 color = pow(max(tint, vec3(0)), vec3(1.0 / 2.2));
-    if (kind == 1) {
+    if (kind == 3) sampleColor.r = 1.0 - sampleColor.r;
+    if (kind == 1 || kind == 3) {
         float opacity = clamp(alpha * sampleColor.r, 0.0, 1.0);
         gl_FragColor = vec4(color * opacity, opacity);
     } else if (kind == 2) {
@@ -166,12 +172,12 @@ void main() {
         program.Uniform1i(kind, mode);
         float angle = layer.turn + layer.spin * age;
         float c = std::cos(angle), s = std::sin(angle);
-        int rows = layer.grid == 8 ? 4 : layer.grid;
+        int rows = layer.sheet == 2915 ? 1 : layer.grid >= 6 ? 4 : layer.grid;
         int cell = std::clamp(int(k[6]), 0, layer.grid * rows - 1);
         int next = std::min(cell + 1, layer.grid * rows - 1);
         program.Uniform3f(frameBlend, float(next % layer.grid - cell % layer.grid) / layer.grid,
                           float(next / layer.grid - cell / layer.grid) / rows,
-                          layer.grid == 8 ? k[6] - cell : 0.f);
+                          layer.grid >= 6 ? k[6] - cell : 0.f);
         glBegin(GL_QUADS);
         auto corner = [&](float u, float v) {
             float a = (u - .5f) * k[0] * scale, b = (.5f - v) * k[1] * scale;
@@ -187,17 +193,21 @@ void main() {
     }
 
   public:
-    void explode(Vec pos, float now, unsigned seed) {
-        if (blasts[0].empty())
+    void explode(Vec pos, float now, unsigned seed, std::string surface = "Stone") {
+        if (surface == "StagWater")
+            surface = "StagnantWater";
+        if (!blasts.count(surface))
+            surface = "Stone";
+        if (!blasts.count(surface))
             return;
         if (active.size() >= 32)
             active.erase(active.begin());
-        active.push_back({pos, now, seed % 8});
+        active.push_back({pos, now, seed % 8, surface});
     }
     void drawExplosions(float now) {
         active.erase(
             std::remove_if(active.begin(), active.end(),
-                           [now](const Blast &b) { return now < b.start || now - b.start >= 7; }),
+                           [now](const Blast &b) { return now < b.start || now - b.start >= 8; }),
             active.end());
         if (active.empty())
             return;
@@ -213,7 +223,7 @@ void main() {
         glLoadIdentity();
         program.UseProgram(program.program);
         for (const auto &blast : active)
-            for (const auto &layer : blasts[blast.variant]) {
+            for (const auto &layer : blasts.at(blast.surface)[blast.variant]) {
                 float age = now - blast.start - layer.delay;
                 if (age < 0 || age >= layer.life || (prefs.effect >= 2 && layer.delay > .6f))
                     continue;
@@ -225,9 +235,27 @@ void main() {
                            m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13],
                            m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14]};
                 int sheet = layer.sheet;
-                int mode = sheet == 2888 || sheet == 2908                    ? 2
-                           : sheet == 2792 || sheet == 2789 || sheet == 2861 ? 1
-                                                                             : 0;
+                int mode = 0;
+                switch (sheet) {
+                case 2888:
+                case 2896:
+                case 2908:
+                case 2915:
+                    mode = 2;
+                    break;
+                case 2789:
+                case 2792:
+                case 2861:
+                case 2864:
+                case 2916:
+                case 2920:
+                case 2929:
+                    mode = 1;
+                    break;
+                case 2925: // Spray uses a white background mask.
+                    mode = 3;
+                    break;
+                }
                 billboard(layer, center, age, 1, mode);
             }
         program.UseProgram(0);

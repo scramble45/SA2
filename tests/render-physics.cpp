@@ -1,5 +1,6 @@
 // Exercise the same model skinning, lighting, mip selection and off-screen path as live games.
 #include "hud.hpp"
+#include "sound.hpp"
 #include "preview.hpp"
 #include <cassert>
 using namespace sa;
@@ -183,6 +184,23 @@ int main() {
         std::vector<unsigned char> beforeBlast(960 * 540 * 3), blastPixels(beforeBlast.size());
         view.scene(camera, referenceAspect, 0);
         glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, beforeBlast.data());
+        assert(Sound::grenadeSurface("Clay") == "dust");
+        assert(Sound::grenadeSurface("Water") == "stagntwater");
+        assert(Sound::grenadeSurface("StagWater") == "stagntwater");
+        assert(Sound::grenadeSurface("Metal") == "metal");
+        std::vector<std::vector<unsigned char>> materials;
+        for (std::string surface : {"Metal", "Wood", "Water", "StagnantWater", "Clay", "Stone"}) {
+            fx.explode({-1000, 200, 1177}, 0, 1, surface);
+            view.scene(camera, referenceAspect, 0);
+            fx.drawExplosions(.24f);
+            glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, blastPixels.data());
+            assert(beforeBlast != blastPixels);
+            for (const auto &prior : materials)
+                assert(prior != blastPixels);
+            materials.push_back(blastPixels);
+            saveScreen("g400-material-" + surface);
+            fx.drawExplosions(9);
+        }
         fx.explode({-1000, 200, 1177}, 0, 1);
         for (float age : {.075f, .19f, .45f, 1.2f, 3.f, 7.f}) {
             view.scene(camera, referenceAspect, 0);

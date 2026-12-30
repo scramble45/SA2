@@ -17,7 +17,18 @@ Mesh emitters and scene distortion remain absent. The camera-facing sprite shade
 
 The grenade projectile uses the impact table in `ImpactInfos.upk`. Its default explosion reference at import −68 points to `Weapon_FX_01` export 21517. Run `python3 tools/weapon_fx.py` to convert the nine enabled sprite emitters into eight deterministic variations. Each variation has 20 births, including delayed dust, lens flares and smoke. The fireball and rolling smoke use 8×4 atlases from `Env_FX_01` exports 2888 and 2908 with blending between successive frames. A client with the previous effects pack can still load its existing firearm tables.
 
-The renderer places each burst at the server's detonation point. It assumes a floor normal because the current G4 event has no surface normal. Material-specific alternatives, mesh debris, distortion, projected decals and explosion lighting are still missing. Sprite shading and initial placement approximate the original material graphs and primitive distributions.
+Export 6 of `ImpactInfos.upk` selects a separate Cascade system for each of the following materials. The runtime uses the nearest mapped floor within 24 units and falls back to stone for unmapped surfaces and older effect packs. The render test captures all six effects at 240 ms in the same scene.
+
+| Surface | Weapon_FX_01 export | Sprites per burst |
+| --- | ---: | ---: |
+| Stone | 21517 | 20 |
+| Clay | 21514 | 30 |
+| Metal | 21519 | 26 |
+| Wood | 21522 | 36 |
+| Water | 21521 | 42 |
+| Stagnant water | 21520 | 34 |
+
+The renderer places each burst at the server's detonation point. It assumes a floor normal because the current G4 event has no surface normal. Mesh debris, distortion, projected decals and explosion lighting are still missing. Sprite shading and initial placement approximate the original material graphs and primitive distributions.
 
 `SA2Proj_GrenadeBase.ShakeWorld` requests 0.28 seconds of local camera movement. The default object supplies radii of 700 and 800 units. `SA2PlayerController` lines 2169–2225 provide a random offset of up to 4.8 units on each axis with linear falloff over those last 100 units. The replacement samples at 60 Hz, independently of display refresh and without modifying the aim sent to the server.
 
