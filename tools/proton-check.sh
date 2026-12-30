@@ -7,16 +7,20 @@ game="$PWD/work/SuddenAttack2"
 case "${1:-}" in
     launcher) exe=SuddenAttack2.exe ;;
     win32) exe=Binaries/Win32/SA2.exe ;;
+    local-lobby32) exe=Binaries/Win32/SA2.exe ;;
     local-lobby) exe=Binaries/Win64/SA2.exe ;;
     win64) exe=Binaries/Win64/SA2.exe ;;
-    *) echo 'Usage: tools/proton-check.sh launcher|win32|win64|local-lobby [game arguments...]' >&2; exit 2 ;;
+    *) echo 'Usage: tools/proton-check.sh launcher|win32|win64|local-lobby|local-lobby32 [game arguments...]' >&2; exit 2 ;;
 esac
 test -x "$proton/proton" && test -f "$game/$exe" || { echo "Missing Proton or game files" >&2; exit 1; }
 run=$(mktemp -d "$PWD/work/probe-$1-XXXXXX")
 mode=$1
 shift
-if [[ $mode == local-lobby ]]; then
+if [[ $mode == local-lobby* ]]; then
     test -x build/server-static || { echo "Build the static server first"; exit 1; }
+    # Use the same Windows network stack to verify the listener in this prefix.
+    (cd dist/clients && sha256sum --check SHA256SUMS)
+    unzip -q dist/clients/SA2-Windows-x86_64.zip build/sa2-client.exe build/SDL2.dll -d "$run"
     cp build/server-static "$run/server"
     mkdir -p "$run/assets"
     cp build/assets/{warehouse,navigation}.txt "$run/assets/"
@@ -42,6 +46,7 @@ exec bwrap --die-with-parent --new-session --unshare-all --clearenv \
     --setenv STEAM_COMPAT_CLIENT_INSTALL_PATH /local/steam \
     --setenv SteamAppId 0 --setenv SteamGameId 0 --setenv PROTON_LOG 1 \
     --setenv PROTON_LOG_DIR /local --setenv LIBGL_ALWAYS_SOFTWARE 1 \
+    --setenv PROTON_USE_WINED3D 1 \
     xvfb-run -a -s '-screen 0 1280x800x24' /bin/bash -c '
     ip address show lo
     if test -x /local/server; then
@@ -50,6 +55,18 @@ exec bwrap --die-with-parent --new-session --unshare-all --clearenv \
         sleep 1
         kill -0 "$server" || { cat /local/server.log; exit 1; }
         cat /local/server.log
+        cd /local/build
+        if ! timeout 90 /local/proton/proton run "$PWD/sa2-client.exe" --check-server \
+                --host 127.0.0.1 --port 7450 > /local/control.log 2>&1 ||
+           ! grep -q "SA2R4 directory OK" sa2-client.log; then
+            echo "Lobby control failed. Stock client test inconclusive."
+            cat /local/control.log
+            exit 1
+        fi
+        before=$(grep -c "^Accepted a TCP connection" /local/server.log)
+        [[ $before == 1 ]] || { echo "Unexpected control connection count: $before"; exit 1; }
+        echo "Windows control reached the directory on 127.0.0.1:7450"
+        cd /local/game
     fi
     cd "$(dirname "$1")"
     exe="$PWD/$(basename "$1")"
@@ -59,13 +76,16 @@ exec bwrap --die-with-parent --new-session --unshare-all --clearenv \
     for i in $(seq 1 15); do
         sleep 2
         xwininfo -root -tree > /local/windows.$i
-        if ! kill -0 $p 2>/dev/null; then wait $p; echo "Proton exit $?"; break; fi
+        if ! kill -0 $p 2>/dev/null; then wait $p; echo "Proton exit $?" | tee /local/result; break; fi
         if (( i % 2 == 0 )); then import -window root /local/screen$i.jpg; fi
     done
     grep -hiE "error|warning|Sudden|SA2" /local/windows.* | sort -u
     tail -c 800 /local/stdout
     if test -f /local/server.log; then
-        cat /local/server.log
+        kill -0 "$server" || { echo "Server stopped. Test inconclusive."; exit 1; }
+        after=$(grep -c "^Accepted a TCP connection" /local/server.log)
+        echo "Stock client TCP connections to the lobby: $((after-before))" | tee -a /local/result
         kill "$server"
+        test "$after" -gt "$before" || exit 3
     fi
 ' -- "/local/game/$exe" "$@"

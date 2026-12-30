@@ -24,6 +24,22 @@ The files are PE x86-64 and i386 respectively. Neither exposed COFF symbols. A s
 
 ## Stock client against the private lobby
 
-`make build/server-static && tools/proton-check.sh local-lobby` runs an isolated loopback-only Warehouse server, logs connection acceptance without payloads, and passes the launcher's lobby address arguments to the original Win64 program. SA2Server #39428 declares separate lobby and messenger endpoints. RestoreLobbyServerConfig calls the native GetFirstLobbyServerIP and GetFirstLobbyServerPort functions. SA2RoomSystem.StartAsClient subsequently starts a separate game connection with map, mode, battle and room data.
+With Warehouse simulation tables in `build/assets`, use the following commands from the repository root. The last two commands are independent tests. Each creates a fresh prefix, starts a loopback-only server and verifies that the packaged Windows replacement client can read the room directory. The control can take up to 90 seconds on first launch.
 
-In the GE-Proton11-20 test the local server reported listening on 127.0.0.1 port 7450, the virtual desktop displayed CodeMon Error, and Proton exited with status 5. The server accepted zero TCP connections. This test did not establish whether the native argument parser used those settings. The original files remain unchanged. The SA2R4 server expects the replacement client.
+```sh
+make build/server-static
+bash tools/build_clients.sh
+tools/proton-check.sh local-lobby
+tools/proton-check.sh local-lobby32
+```
+
+The probe passes the launcher's lobby arguments to the original executable and counts additional TCP accepts on 127.0.0.1 port 7450 without recording payloads. Exit 3 means the control succeeded and no additional TCP connection arrived during the observation period. An accept alone would establish reachability only. The `result` file records the count and, if the game exited during observation, Proton's exit code.
+
+| Build 00052 under GE-Proton11-20 with WineD3D | Windows directory control | Stock TCP connections | Dialog | Proton exit |
+| --- | --- | ---: | --- | ---: |
+| Win64 | Passed | 0 | CodeMon Error 0x70020000 | 5 |
+| Win32 | Passed | 0 | CodeMon Error 0x70020000 | 1 |
+
+These tests leave open whether the native argument parser used those settings or how startup behaves with native Windows or external services. The original files remain unchanged.
+
+There is also a protocol gap. SA2Server #39428 declares separate lobby and messenger endpoints. RestoreLobbyServerConfig calls the native GetFirstLobbyServerIP and GetFirstLobbyServerPort functions. SA2RoomSystem.StartAsClient subsequently starts a separate game connection with map, mode, battle and room data. Our [SA2R4 server](protocol.md) expects a text greeting from the replacement client. The stock transport and handshake remain unverified.
