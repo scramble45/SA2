@@ -1,0 +1,38 @@
+CXX ?= g++
+WIN ?= x86_64-w64-mingw32
+FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
+SHARED = server/shared.hpp server/net.hpp
+CLIENT = client/main.cpp client/view.hpp client/hud.hpp client/sound.hpp
+SERVER = server/main.cpp server/match.hpp
+.PHONY: all native windows data check
+all: native windows
+native: build/sa2-server build/sa2-client
+windows: build/sa2-server.exe build/sa2-client.exe build/SDL2.dll build/libwinpthread-1.dll
+build:
+	mkdir -p build
+build/sa2-client: $(CLIENT) $(SHARED) | build
+	$(CXX) $(FLAGS) $< -o $@ $$(sdl2-config --cflags --libs) -lGL
+build/sa2-server: $(SERVER) $(SHARED) | build
+	$(CXX) $(FLAGS) $< -o $@
+build/sa2-client.exe: $(CLIENT) $(SHARED) | build
+	$(WIN)-g++ $(FLAGS) $< -o $@ $$( $(WIN)-sdl2-config --cflags --libs ) -lopengl32 -lws2_32 -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
+build/sa2-server.exe: $(SERVER) $(SHARED) | build
+	$(WIN)-g++ $(FLAGS) -static $< -o $@ -lws2_32
+build/SDL2.dll: | build
+	cp /usr/$(WIN)/bin/SDL2.dll $@
+data:
+	python3 tools/level.py --collision build/assets/warehouse.txt
+	python3 tools/navigation.py
+	python3 tools/warehouse.py
+	python3 tools/models.py
+	python3 tools/sfx.py
+	python3 tools/font.py
+check: native
+	$(CXX) $(FLAGS) tests/routes.cpp -o build/routes
+	build/routes
+	$(CXX) $(FLAGS) tests/simulation.cpp -o build/test-match
+	build/test-match
+	python3 tests/test_models.py
+	python3 tests/network.py
+build/libwinpthread-1.dll: | build
+	cp /usr/$(WIN)/bin/libwinpthread-1.dll $@

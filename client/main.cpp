@@ -1,0 +1,297 @@
+#include "hud.hpp"
+#include "net.hpp"
+#include "sound.hpp"
+#include <deque>
+using namespace sa;
+struct Game {
+    World world{"assets/warehouse.txt"};
+    View view;
+    Hud hud;
+    Sound sound;
+    net::Stream stream;
+    std::map<int, Pawn> pawns;
+    std::map<int, Vec> shown;
+    std::deque<Input> pending;
+    Pawn self;
+    int id = 0, tick = 0, a = 0, b = 0, goal = 0, end = 0, seq = 0;
+    float yaw = 0, pitch = 0, clock = 0, shot = -10, hurt = -10, hit = -10, step = -10, killTime = -10,
+          started = -1, updated = 0;
+    std::string kill;
+    Game(const std::string &host, const std::string &port, const std::string &room,
+         const std::string &name)
+        : stream(net::dial(host, port)) {
+        stream.output = "SA2R1 " + room + " " + name + "\n";
+    }
+    ~Game() { net::close(stream.fd); }
+    bool message(const std::string &line) {
+        std::istringstream in(line);
+        std::string kind;
+        in >> kind;
+        if (kind == "W")
+            return id == 0 && bool(in >> id) && id > 0;
+        if (kind == "K") {
+            std::string killer, victim;
+            int head;
+            if (!(in >> killer >> victim >> head) || !label(killer, 16) || !label(victim, 16))
+                return false;
+            kill = killer + (head ? "   HEADSHOT   " : "   M4A1   ") + victim;
+            killTime = clock;
+            return true;
+        }
+        int n;
+        if (kind != "S" || !(in >> tick >> a >> b >> goal >> end >> n) || n < 1 || n > maxPlayers)
+            return false;
+        std::map<int, Pawn> state;
+        for (int i = 0; i < n; i++) {
+            Pawn p;
+            if (!(in >> p) || !label(p.name, 16) || p.team < 0 || p.team > 1 ||
+                !std::isfinite(p.pos.len()) || p.pos.len() > 10000 || !std::isfinite(p.reload) ||
+                p.reload < 0 || p.reload > reloadTime || p.hp < 0 || p.hp > 100)
+                return false;
+            if (pawns.count(p.id)) {
+                auto &old = pawns.at(p.id);
+                if (p.shots != old.shots) {
+                    if (p.id == id) {
+                        sound.play(0, .6f);
+                        shot = clock;
+                    } else
+                        sound.play(0, 350.f / (900 + (self.pos - p.pos).len()));
+                }
+                if (p.id == id) {
+                    if (p.reload > 0 && old.reload <= 0)
+                        sound.play(1, .5f);
+                    if (p.hp < old.hp) {
+                        hurt = clock;
+                        sound.play(3, .32f);
+                    }
+                    if (p.hits > old.hits)
+                        hit = clock;
+                }
+            }
+            state[p.id] = p;
+        }
+        if (!state.count(id))
+            return false;
+        bool spawn = started < 0 || (!self.hp && state[id].hp) || (tick < 4 && self.seq > 60);
+        self = state[id];
+        if (spawn) {
+            yaw = self.yaw;
+            pitch = self.pitch;
+            pending.clear();
+        }
+        if (started < 0) {
+            started = clock;
+            std::cout << "Joined Warehouse as " << self.name << " on team " << self.team << std::endl;
+        }
+        updated = clock;
+        while (!pending.empty() && pending.front().seq <= self.seq)
+            pending.pop_front();
+        if (!end)
+            for (auto i : pending)
+                world.move(self, i);
+        pawns.swap(state);
+        return true;
+    }
+    void input(int keys) {
+        Input i{++seq, keys, yaw, pitch};
+        std::ostringstream out;
+        out << "I " << seq << ' ' << keys << ' ' << yaw << ' ' << pitch << "\n";
+        stream.output += out.str();
+        pending.push_back(i);
+        if (pending.size() > 120)
+            pending.pop_front();
+        if (!end)
+            world.move(self, i);
+        if (self.hp && self.ground && !(keys & (Walk | Duck)) && (keys & 15) && clock - step > .34f) {
+            sound.play(2, .22f);
+            step = clock;
+        }
+    }
+    void render(float ratio, float delta, bool tab, bool aim, bool paused) {
+        if (started < 0) {
+            glClearColor(.05, .06, .07, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            hud.begin(ratio);
+            hud.text(hud.width / 2, 328, 25, "JOINING WAREHOUSE", hud.white, .5);
+            return;
+        }
+        self.yaw = yaw;
+        self.pitch = pitch;
+        float age = clock - shot;
+        view.scene(self, ratio, std::max(0.f, .12f - age) * .12f, aim);
+        for (auto &[pid, p] : pawns)
+            if (pid != id && p.hp) {
+                auto &xyz = shown[pid];
+                auto diff = p.pos - xyz;
+                xyz = diff.len() > 90 ? p.pos : xyz + diff * std::min(1.f, delta * 21);
+                Pawn f = p;
+                f.pos = xyz;
+                view.actor(f, clock);
+            }
+        Pawn gunner = self;
+        gunner.reload = std::max(0.f, self.reload - (clock - updated));
+        view.weapon(gunner, ratio, clock, age, aim);
+        hud.begin(ratio);
+        hud.draw(world, self, pawns, tick, a, b, goal, end, tab, .65f - (clock - hurt) * 2,
+                 .2f - (clock - hit), clock - killTime < 4 ? kill : "", paused, clock - started < 6);
+    }
+};
+void capture(const std::string &path, int w, int h) {
+    std::vector<char> rgb(w * h * 3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << w << ' ' << h << "\n255\n";
+    for (int i = h - 1; i >= 0; i--)
+        out.write(rgb.data() + i * w * 3, w * 3);
+}
+int main(int argc, char **argv) try {
+    net::init();
+    std::string host = "127.0.0.1", port = "7450", room = "local", name = "Player", screen;
+    int width = 1280, height = 720;
+    float seconds = 0, sensitivity = .0023f;
+    bool demo = false;
+    for (int i = 1; i < argc; i++) {
+        std::string opt = argv[i];
+        if (opt == "--demo") {
+            demo = true;
+            continue;
+        }
+        if (i + 1 >= argc)
+            throw std::runtime_error("Missing value: " + opt);
+        std::string val = argv[++i];
+        if (opt == "--host")
+            host = val;
+        else if (opt == "--port")
+            port = val;
+        else if (opt == "--room")
+            room = val;
+        else if (opt == "--name")
+            name = val;
+        else if (opt == "--width")
+            width = std::stoi(val);
+        else if (opt == "--height")
+            height = std::stoi(val);
+        else if (opt == "--capture")
+            screen = val;
+        else if (opt == "--seconds")
+            seconds = std::stof(val);
+        else if (opt == "--sensitivity")
+            sensitivity = std::stof(val);
+        else
+            throw std::runtime_error("Unknown option " + opt);
+    }
+    if (!label(room, 40) || !label(name, 16))
+        throw std::runtime_error("Use letters, digits, _ or - for name (16) and room (40)");
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER))
+        throw std::runtime_error(SDL_GetError());
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    auto win = SDL_CreateWindow("SA2  /  Warehouse", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                width, height, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    if (!win || !SDL_GL_CreateContext(win))
+        throw std::runtime_error(SDL_GetError());
+    SDL_SetWindowMinimumSize(win, 800, 500);
+    SDL_GL_SetSwapInterval(0);
+    glClearColor(.05, .06, .07, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    SDL_GL_SwapWindow(win);
+    std::cout << "Renderer " << glGetString(GL_RENDERER) << std::endl;
+    {
+        Game g(host, port, room, name);
+        SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
+        bool playing = true, paused = false, full = false, press = false;
+        Uint64 start = SDL_GetPerformanceCounter();
+        float last = 0, accum = 0;
+        while (playing) {
+            Uint64 before = SDL_GetPerformanceCounter();
+            g.clock = float(before - start) / SDL_GetPerformanceFrequency();
+            float delta = std::min(.1f, g.clock - last);
+            last = g.clock;
+            SDL_Event ev;
+            while (SDL_PollEvent(&ev)) {
+                if (ev.type == SDL_QUIT)
+                    playing = false;
+                if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
+                    if (ev.key.keysym.sym == SDLK_ESCAPE || (ev.key.keysym.sym == SDLK_q && paused))
+                        playing = false;
+                    if (ev.key.keysym.sym == SDLK_F11) {
+                        full = !full;
+                        SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                    }
+                    if (ev.key.keysym.sym == SDLK_p) {
+                        paused = !paused;
+                        SDL_SetRelativeMouseMode(paused ? SDL_FALSE : SDL_TRUE);
+                    }
+                }
+                if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST &&
+                    !demo) {
+                    paused = true;
+                    press = false;
+                    SDL_SetRelativeMouseMode(SDL_FALSE);
+                }
+                if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+                    if (paused) {
+                        paused = false;
+                        SDL_SetRelativeMouseMode(SDL_TRUE);
+                    } else
+                        press = true;
+                }
+                if (ev.type == SDL_MOUSEMOTION && !paused && !demo) {
+                    float s = sensitivity *
+                              ((SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) ? .68f : 1);
+                    g.yaw = std::remainder(g.yaw + ev.motion.xrel * s, 2 * pi);
+                    g.pitch = std::clamp(g.pitch - ev.motion.yrel * s, -1.52f, 1.52f);
+                }
+            }
+            if (!g.stream.receive(8192, [&](auto line) { return g.message(line); }) ||
+                g.clock - g.updated > 15)
+                throw std::runtime_error("Server connection closed or timed out");
+            const auto *k = SDL_GetKeyboardState(nullptr);
+            auto mouse = SDL_GetMouseState(nullptr, nullptr);
+            bool aim = !paused && (mouse & SDL_BUTTON_RMASK);
+            float age = g.started < 0 ? 0 : g.clock - g.started;
+            if (g.started >= 0)
+                accum += delta;
+            while (accum >= dt) {
+                accum -= dt;
+                int keys = 0;
+                if (!paused) {
+                    keys = k[SDL_SCANCODE_W] * Forward + k[SDL_SCANCODE_S] * Back +
+                           k[SDL_SCANCODE_A] * Left + k[SDL_SCANCODE_D] * Right +
+                           k[SDL_SCANCODE_SPACE] * Jump + k[SDL_SCANCODE_LCTRL] * Duck +
+                           k[SDL_SCANCODE_LSHIFT] * Walk + k[SDL_SCANCODE_R] * Reload +
+                           int(press || bool(mouse & SDL_BUTTON_LMASK)) * Fire;
+                    press = false;
+                }
+                if (demo)
+                    keys = age < .7                 ? Forward
+                           : age > 1 && age < 1.6   ? Fire
+                           : age > 1.9 && age < 2.1 ? Reload
+                                                    : 0;
+                g.input(keys);
+            }
+            if (!g.stream.flush())
+                throw std::runtime_error("Lost connection");
+            SDL_GL_GetDrawableSize(win, &width, &height);
+            glViewport(0, 0, width, height);
+            g.render(float(width) / std::max(height, 1), delta, k[SDL_SCANCODE_TAB], aim, paused);
+            if (seconds > 0 && age >= seconds) {
+                if (!screen.empty())
+                    capture(screen, width, height);
+                std::cout << "Final snapshot " << g.tick << " players " << g.pawns.size() << " ammo "
+                          << g.self.ammo << " shots " << g.self.shots << " hp " << g.self.hp
+                          << std::endl;
+                playing = false;
+            }
+            SDL_GL_SwapWindow(win);
+            if ((SDL_GetPerformanceCounter() - before) * 1000 / SDL_GetPerformanceFrequency() < 5)
+                SDL_Delay(4);
+        }
+    }
+    SDL_Quit();
+    return 0;
+} catch (const std::exception &e) {
+    std::cerr << "SA2: " << e.what() << std::endl;
+    return 1;
+}
