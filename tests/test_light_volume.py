@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from light_volume import DEFAULT_MAP, Package, SAMPLE, extract, samples
+from light_volume import DEFAULT_MAP, LOCAL_LIGHT, Package, SAMPLE, actor_source, extract, samples
 
 
 @unittest.skipUnless(DEFAULT_MAP.is_dir(), 'Requires extracted SA2 client')
@@ -21,6 +21,30 @@ class LightVolumes(unittest.TestCase):
         self.assertTrue(props['bIsCharacterLightEnvironment'])
         self.assertFalse(props['bUseBooleanEnvironmentShadowing'])
         self.assertTrue(engine.properties(5499)[0]['bSynthesizeDirectionalLight'])
+        self.assertAlmostEqual(props['MinTimeBetweenFullUpdates'], .2)
+        self.assertEqual(engine.properties(5499)[0]['NumVolumeVisibilitySamples'], 1)
+        from blood import structs
+        defaults = engine.properties(8427)[0]
+        self.assertTrue(defaults['bAllowCompositingIntoDLE'])
+        self.assertTrue(structs(engine, 8427, defaults['LightingChannels'])['CompositeDynamic'])
+
+    def test_local_lights(self):
+        self.assertEqual(LOCAL_LIGHT.size, 56)
+        env = Package(DEFAULT_MAP/'Final_WareHouse_ArtEnv.umap')
+        self.assertIsNone(actor_source(env, 375))  # CompositeDynamic disabled
+        point = actor_source(env, 377)
+        self.assertEqual(point[7:], (10, 0, 0, 0, 1, -2, 1))
+        np.testing.assert_allclose(point[3:6], [.143297, .428446, .240818], atol=1e-6)
+        self.assertFalse(actor_source(env, 629)[-1])
+        spot = actor_source(env, 630)
+        np.testing.assert_allclose(spot[8:], [0, 0, -1, .642788, .5, 1], atol=1e-6)
+        for directory, expected in [('WareHouse', 28), ('MGarden', 16), ('Salvatore', 176)]:
+            sources = []
+            extract(DEFAULT_MAP.parent/directory, sources)
+            self.assertEqual(len(sources), expected)
+            for light in sources:
+                self.assertGreater(light[6], 0)
+                self.assertGreaterEqual(light[11], light[12])
 
     def test_map_character_factors(self):
         from scripts import DEFAULT_PACKAGE

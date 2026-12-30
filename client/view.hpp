@@ -1,4 +1,5 @@
 #pragma once
+#include "actor_lights.hpp"
 #include "blast_decals.hpp"
 #include "blood.hpp"
 #include "bullet_decals.hpp"
@@ -290,6 +291,7 @@ struct LevelView {
     Flight flight;
     Particles particles;
     LightVolume volume;
+    ActorLights actorLights;
     using Select = void(APIENTRY *)(GLenum);
     Select active = (Select)SDL_GL_GetProcAddress("glActiveTexture");
     Select client = (Select)SDL_GL_GetProcAddress("glClientActiveTexture");
@@ -303,7 +305,7 @@ struct LevelView {
         glDeleteTextures(1, &atlas);
         glDeleteTextures(textures.size(), textures.data());
     }
-    explicit LevelView(std::string path) : volume(path) {
+    explicit LevelView(std::string path) : volume(path), actorLights(path) {
         if (!active || !client)
             throw std::runtime_error("OpenGL multitexture is required");
         glEnableClientState(GL_VERTEX_ARRAY);
@@ -1160,10 +1162,10 @@ struct View {
     FaceProgram volumeProgram;
     struct ActorLighting {
         FaceProgram *previous = FaceProgram::environment;
-        ActorLighting(View &view, Vec pos, const Pawn *firstPerson = nullptr, bool pawn = true) {
+        ActorLighting(View &view, Vec pos, const Pawn *firstPerson = nullptr, bool pawn = true, int id = 0) {
             glPushAttrib(GL_LIGHTING_BIT);
             FaceProgram::environment = nullptr;
-            view.actorLight(pos, firstPerson, pawn);
+            view.actorLight(pos, firstPerson, pawn, firstPerson ? firstPerson->id : id);
         }
         ActorLighting(const ActorLighting &) = delete;
         ~ActorLighting() {
@@ -1171,7 +1173,7 @@ struct View {
             glPopAttrib();
         }
     };
-    void actorLight(Vec pos, const Pawn *firstPerson, bool pawn) {
+    void actorLight(Vec pos, const Pawn *firstPerson, bool pawn, int id) {
         Vec sun = env.sun.len() > .1f ? env.sun : Vec{-.446f, .568f, .692f};
         auto sample = level.volume.at(pos, sun, pawn);
         Vec key = sun;
@@ -1187,6 +1189,12 @@ struct View {
                 return Vec{axis.dot(f), axis.dot(r) * (prefs.hand ? -1.f : 1.f), axis.dot(cross(f, r))};
             };
             if (prefs.lighting < 2) {
+                if (pawn)
+                    level.actorLights.apply(sample.indirect, id, firstPerson != nullptr, pos,
+                        [&](Vec start, Vec dir, float range) {
+                            Vec hit, normal;
+                            return level.receiver.trace(start, dir, range, hit, normal);
+                        });
                 // Capture the camera basis before applying model, pose or socket transforms.
                 GLfloat m[16];
                 glGetFloatv(GL_MODELVIEW_MATRIX, m);
@@ -1229,6 +1237,7 @@ struct View {
     }
     void scene(const Pawn &p, float aspect, float kick, float time = 0, float clock = 0,
                float widening = 0, float roll = 0) {
+        level.actorLights.begin(clock);
         glClearColor(.69, .79, .87, 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glEnable(GL_TEXTURE_2D);
@@ -1317,7 +1326,7 @@ struct View {
         corpse.advance(rig, world, delta);
         for (int j : {0, 2, 11, 15})
             shadow(world, corpse.pos[j], j < 3 ? 30 : 18);
-        ActorLighting lighting(*this, corpse.pos[1]);
+        ActorLighting lighting(*this, corpse.pos[1], nullptr, true, p.id);
         ActorFlashes flashes(level.baked, corpse.pos[1]);
         CharacterDraw skin;
         size_t j = 0;
@@ -1434,7 +1443,7 @@ struct View {
         if (grenadeStage >= 0)
             shotAge = 100;
         Vec center = p.pos + Vec{0, 0, p.height() * .55f};
-        ActorLighting lighting(*this, center);
+        ActorLighting lighting(*this, center, nullptr, true, p.id);
         ActorFlashes flashes(level.baked, center);
         glPushMatrix();
         glTranslatef(p.pos.x, p.pos.y, p.pos.z);

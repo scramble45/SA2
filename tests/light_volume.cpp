@@ -1,7 +1,65 @@
-#include "light_volume.hpp"
+#include "actor_lights.hpp"
 #include <cassert>
+#include <sstream>
 using namespace sa;
+static void localLights() {
+    ActorLights lights("assets/missing/");
+    assert(lights.sources.empty());
+    for (std::string bad : {std::string("AL00"), std::string("AL01\1\0\0\0", 8), std::string("AL01xxxx")}) {
+        std::istringstream broken(bad);
+        try {
+            lights.load(broken);
+            assert(false);
+        } catch (const std::runtime_error &) {
+        }
+    }
+    lights.sources.clear();
+    ActorLights::Source lamp{{0, 0, 10}, {1, 0, 0}, 20, 2, {0, 0, -1}, 1, .8f, 1};
+    lights.sources.push_back(lamp);
+    int rays = 0;
+    bool blocked = false;
+    auto sample = [&](Vec point, int id = 0, bool local = false) {
+        LightVolume::Irradiance sh{};
+        lights.apply(sh, id, local, point, [&](Vec, Vec axis, float range) {
+            ++rays;
+            assert(axis.z > .8f && range < 20);
+            return blocked;
+        });
+        return sh.c[3].x;
+    };
+    lights.begin(0);
+    assert(sample({15, 0, 0}, 8) == 0 && rays == 0); // Outside the cone.
+    assert(sample({0, 0, -12}, 9) == 0 && rays == 0); // Outside the radius.
+    float expected = .5f * .75f * .75f;
+    assert(std::abs(sample({}) - expected) < .0001f && rays == 1);
+    blocked = true;
+    lights.begin(.1f);
+    assert(sample({0, 0, 3}) == expected && rays == 1);
+    lights.begin(.2f);
+    assert(sample({0, 0, 3}) == expected && rays == 2);
+    lights.begin(.3f);
+    assert(std::abs(sample({0, 0, 3}) - .5f * expected) < .0001f);
+    lights.begin(.4f);
+    assert(sample({0, 0, 3}) == 0 && rays == 2);
+    // Remote players cannot exhaust the foreground budget. A deferred
+    // sample is retried next frame and receives no light through a wall.
+    lights.sources.assign(7, lamp);
+    blocked = false;
+    rays = 0;
+    lights.begin(1);
+    for (int i = 0; i < maxPlayers; ++i)
+        sample({}, i);
+    assert(rays == 8);
+    assert(sample({}, 1, true) > 0 && rays == 12);
+    lights.begin(1.01f);
+    assert(sample({}, maxPlayers - 1) > 0 && rays == 16);
+    lights.sources = {lamp};
+    lights.sources.front().shadow = 0;
+    lights.begin(3);
+    assert(sample({}) == expected && rays == 16);
+}
 int main() {
+    localLights();
     auto compare = [](Vec a, Vec b) { assert((a - b).len() < .001f); };
     const unsigned char encoded[] = {0, 128, 255, 129};
     compare(LightVolume::radiance(encoded), {2.f, 256.f / 255, 0.f});
@@ -53,6 +111,9 @@ int main() {
     for (const auto &arena : arenas) {
         std::string path = "assets/" + arena.directory();
         LightVolume volume(path);
+        ActorLights lamps(path);
+        if (std::ifstream(path + "actor-lights.bin"))
+            assert(!lamps.sources.empty());
         World world(path + "warehouse.txt");
         int coverage = 0;
         for (const auto &team : world.starts)
