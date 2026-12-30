@@ -14,7 +14,8 @@ struct Peer : net::Stream {
         return room.sites.has_value() == bomb && (!bomb || mapSites || room.mapID == 4);
     }
     bool mp5 = false, sendMP5 = false;
-    bool magnum = false, sendMG = false;
+    bool magnum = false, sendMG = false, sendPT = false;
+    Pistol pistol = Pistol::Standard;
     bool trg = false, sendSR = false, sendShotScope = false;
     bool ak47 = false, m16 = false, sendM16 = false, sendSpread = false, sendGrenades = false;
     bool sendFlybys = false, sendImpacts = false, sendDecals = false, sendKnife = false, sendAwards = false;
@@ -185,7 +186,7 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1" +
+                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1 PT1" +
                                 (!objectives.empty() ? " B1 B2" : "") + (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
@@ -239,6 +240,12 @@ int main(int argc, char **argv) try {
                     c.sendMP5 = true;
                     return true;
                 }
+                if (tag == "CQ_PT1") {
+                    if (in >> extra)
+                        return false;
+                    c.sendPT = true;
+                    return true;
+                }
                 if (tag == "CQ_MG1") {
                     if (in >> extra)
                         return false;
@@ -275,10 +282,21 @@ int main(int argc, char **argv) try {
                     }
                     if (tag == "CQ_Secondary") {
                         std::string pistol;
-                        if (!c.sendMG || !(in >> pistol) || in >> extra ||
-                            (pistol != "Magnum" && pistol != "USP45"))
+                        if (!(in >> pistol) || in >> extra)
                             return false;
-                        c.magnum = pistol == "Magnum";
+                        if (c.sendMG && (pistol == "Magnum" || pistol == "USP45")) {
+                            c.magnum = pistol == "Magnum";
+                            c.pistol = Pistol::Standard;
+                            return true;
+                        }
+                        if (!c.sendPT)
+                            return false;
+                        auto it = std::find_if(std::begin(extraPistols), std::end(extraPistols),
+                                               [&](const Tuning &item) { return pistol == item.name; });
+                        if (it == std::end(extraPistols))
+                            return false;
+                        c.magnum = false;
+                        c.pistol = Pistol(1 + (it - std::begin(extraPistols)));
                         return true;
                     }
                     if (tag == "CQ_Primary") {
@@ -407,6 +425,7 @@ int main(int argc, char **argv) try {
                         return false;
                     auto &joined = m.players.at(c.id);
                     joined.magnum = c.magnum;
+                    joined.pistol = c.pistol;
                     if (c.mapSites) {
                         std::ostringstream out;
                         out << std::setprecision(9);
@@ -467,6 +486,7 @@ int main(int argc, char **argv) try {
                     room.depart(c.id);
                     if (room.players.empty())
                         rooms.erase(c.room);
+                    c.pistol = Pistol::Standard;
                     c.mp5 = c.magnum = c.trg = c.m16 = c.ak47 = false;
                     c.requested.clear();
                     c.room.clear();
@@ -475,7 +495,7 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 if (tag != "I")
-                    return room.command(c.id, tag, in, c.output, battleSerial, c.sendM16, c.sendSR, c.sendMG, c.sendMP5);
+                    return room.command(c.id, tag, in, c.output, battleSerial, c.sendM16, c.sendSR, c.sendMG, c.sendMP5, c.sendPT);
                 if (!room.loaded.count(c.id) || room.intermission || room.roundPause)
                     return true;
                 Input a;
@@ -530,6 +550,7 @@ int main(int argc, char **argv) try {
                 }
             auto signals = snap.empty() ? std::string{} : room.signalState();
             auto mp5 = snap.empty() ? std::string{} : room.mp5State();
+            auto pt = snap.empty() ? std::string{} : room.pistolState();
             auto mg = snap.empty() ? std::string{} : room.secondaryState();
             auto sr = snap.empty() ? std::string{} : room.sniperState(&scopedShots);
             auto shotScope = sr.empty() ? std::string{} : " SS1 " + std::to_string(scopedShots);
@@ -602,6 +623,10 @@ int main(int argc, char **argv) try {
                         if (c.sendMP5 && !mp5.empty()) {
                             c.output.pop_back();
                             c.output += mp5 + "\n";
+                        }
+                        if (c.sendPT && !pt.empty()) {
+                            c.output.pop_back();
+                            c.output += pt + "\n";
                         }
                         if (c.sendSight && mounted) {
                             c.output.pop_back();

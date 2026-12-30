@@ -45,7 +45,7 @@ with ExitStack() as stack:
         if primary == 'MP5':
             option = 'CQ_MP5\n' + option
         if secondary:
-            option += f'CQ_MG1\nCQ_Secondary {secondary}\n'
+            option += f'CQ_MG1\nCQ_PT1\nCQ_Secondary {secondary}\n'
         sock.sendall(f'SA2R4 {name}\n{option}CQ_CreateRoom {room} 1 -1\n'.encode())
         welcome = expect(stream, b'W')
         assert b'SP1' in welcome and b'BW1' in welcome and b'BI1' in welcome and b'BD1' in welcome and b'KI1' in welcome and b'KA1' in welcome
@@ -74,6 +74,16 @@ with ExitStack() as stack:
                 return line.split()
         raise AssertionError('snapshot timeout')
 
+    for code, (name, rounds, spare) in enumerate([('DesertEagle', 7, 35), ('Anaconda', 6, 30),
+                                                   ('B93R', 15, 45)], 1):
+        side, stream = join('Pistol' + name, 'User', secondary=name)
+        field = [b'PT1', str(code).encode()]
+        assert expect(stream, b'S')[-2:] == field
+        side.sendall(b'I 1 1024 0 0\n')
+        selected = until(stream, lambda line: line.split()[33] == b'1')
+        assert selected[-2:] == field and list(map(int, selected[21:23])) == [rounds, spare]
+        side.close()
+        stream.close()
     smg, smg_stream = join('compact', 'SmgUser', primary='MP5', secondary='Magnum')
     ready = expect(smg_stream, b'S')
     assert ready[21:23] == [b'30', b'120'] and ready[-4:] == [b'MG1', b'1', b'MP5', b'1']

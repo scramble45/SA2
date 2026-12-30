@@ -323,6 +323,49 @@ static void testSniper(const World &w, const Navigation &nav) {
     assert(!p.zoom && !p.desiredZoom && !p.sniper());
 }
 
+static void testPistols(const World &w, const Navigation &nav) {
+    Match m(w, nav, 100, 0);
+    assert(m.join(1, "Pistol"));
+    auto &p = m.players.at(1);
+    for (auto pistol : {Pistol::DesertEagle, Pistol::Anaconda, Pistol::B93R}) {
+        p.pistol = pistol;
+        m.spawn(p);
+        m.select(p, USP45);
+        const auto &spec = p.item();
+        assert(p.ammo == spec.capacity && p.reserve == spec.reserve);
+        p.action.keys = 0;
+        while (p.draw > 0)
+            m.attack(p);
+        int before = p.shots;
+        p.action.keys = Fire;
+        for (int i = 0; i < 60; ++i)
+            m.attack(p);
+        assert(p.shots - before == (pistol == Pistol::B93R ? 11 : 1));
+        assert(p.ammo == spec.capacity - (p.shots - before));
+        for (bool empty : {false, true}) {
+            p.ammo = empty ? 0 : 1;
+            p.reserve = spec.reserve;
+            p.cool = 0;
+            p.action.keys = Reload;
+            m.attack(p);
+            p.action.keys = 0;
+            assert(p.reload == (empty && pistol == Pistol::B93R ? 2.3f : spec.reload));
+            int mark = int(std::ceil((empty ? spec.emptyNotify : spec.partialNotify) / dt));
+            for (int i = 1; i < mark; ++i)
+                m.attack(p);
+            assert(!p.transferred && p.reserve == spec.reserve);
+            m.attack(p);
+            assert(p.transferred && p.ammo == spec.capacity);
+            assert(p.reserve == spec.reserve - spec.capacity + !empty);
+            while (p.reload > 0)
+                m.attack(p);
+        }
+    }
+    for (int i = 2; i <= maxPlayers; ++i)
+        m.players[i].pistol = Pistol::B93R;
+    assert(m.pistolState() == " PT1 4294967295");
+}
+
 int main() {
     World w("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
@@ -331,6 +374,7 @@ int main() {
     testM16(w, nav);
     testSniper(w, nav);
     testAK(w, nav);
+    testPistols(w, nav);
     testDamage(w, nav);
     testSpread(w, nav);
     testCadence(w, nav);

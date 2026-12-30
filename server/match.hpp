@@ -623,7 +623,7 @@ struct Match {
         if (!p.ammo && p.reserve) {
             p.draw = 0;
             p.emptyReload = true;
-            p.reload = p.item(slot).reload;
+            p.reload = p.reloadDuration();
         }
     }
     void attack(Fighter &p) {
@@ -715,7 +715,7 @@ struct Match {
         if (p.reload > 0) {
             p.reload = std::max(0.f, p.reload - dt);
             float mark = p.emptyReload ? item.emptyNotify : item.partialNotify;
-            if (!p.transferred && item.reload - p.reload >= mark) {
+            if (!p.transferred && p.reloadDuration() - p.reload >= mark) {
                 int n = std::min(item.capacity - p.ammo, p.reserve);
                 p.ammo += n;
                 p.reserve -= n;
@@ -728,7 +728,9 @@ struct Match {
         }
         if (!p.trigger && p.cool < 0)
             p.cool = 0;
-        bool pressed = (keys & Fire) && (!p.trigger || (p.weapon == M4A1 && !p.trg));
+        bool automatic = (p.weapon == M4A1 && !p.trg) ||
+                         (p.weapon == USP45 && p.pistol == Pistol::B93R);
+        bool pressed = (keys & Fire) && (!p.trigger || automatic);
         p.trigger = keys & Fire;
         if (((keys & Reload) || !p.ammo) && p.ammo < item.capacity && p.reserve)
             p.pendingReload = true;
@@ -738,8 +740,8 @@ struct Match {
             p.zoom = 0;
             p.pendingReload = false;
             p.lowerSight();
-            p.reload = item.reload;
             p.emptyReload = !p.ammo;
+            p.reload = p.reloadDuration();
             p.transferred = false;
         } else {
             if (p.sniper() && p.desiredZoom != p.zoom) {
@@ -934,12 +936,21 @@ struct Match {
         }
         return mask ? " HS1 " + std::to_string(mask) + values : "";
     }
+    std::string pistolState() const {
+        static_assert(maxPlayers <= 16);
+        unsigned mask = 0, shift = 0;
+        for (const auto &[id, player] : players) {
+            mask |= unsigned(player.pistol) << shift;
+            shift += 2;
+        }
+        return mask ? " PT1 " + std::to_string(mask) : "";
+    }
     std::string secondaryState() const { return loadoutMask(" MG1 ", &Pawn::magnum); }
     std::string mp5State() const {
         return loadoutMask(" MP5 ", &Pawn::mp5);
     }
     std::string snapshot(unsigned *m16Mask = nullptr, bool includeM16 = false, bool includeSR = false, bool includeMG = false,
-                         bool includeMP5 = false) const {
+                         bool includeMP5 = false, bool includePT = false) const {
         unsigned mask = 0;
         std::ostringstream out;
         out << std::fixed << std::setprecision(4) << "S " << ticks << ' ' << scores[0] << ' '
@@ -972,6 +983,8 @@ struct Match {
             out << secondaryState();
         if (includeMP5)
             out << mp5State();
+        if (includePT)
+            out << pistolState();
         return out.str() + "\n";
     }
 };

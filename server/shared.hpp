@@ -17,6 +17,7 @@ enum Weapon { M4A1, USP45, Gurkha };
 struct SpreadTuning {
     float standard, moving, increase, recovery;
     int minimum, verticalLimit;
+    float crouched = 0;
 };
 struct Tuning {
     const char *name;
@@ -46,6 +47,15 @@ inline constexpr Tuning trgTuning{
 // SA2Weapon_Magnum #16, shared reload transfer marker in Anim_PC_FP_Magnum #37.
 inline constexpr Tuning magnumTuning{
     "Magnum", 8, 40, 100, 5970, .204f, 2.064f, .825f, 1.81116f, 1.81116f, {.3f, .4f, .64f, 1.96f, 4, 30}};
+// PT1 uses two bits per player. Zero leaves the USP45 / MG1 slot unchanged.
+enum class Pistol : unsigned { Standard, DesertEagle, Anaconda, B93R };
+inline constexpr Tuning extraPistols[] = {
+    {"DesertEagle", 7, 35, 100, 5970, .216f, 2.064f, .825f, 1.624209f, 1.692480f,
+     {.3f, .4f, .64f, 1.96f, 4, 30}},
+    {"Anaconda", 6, 30, 90, 5970, .204f, 2.124f, .705f, 1.806626f, 1.806626f,
+     {.3f, .4f, .60f, 2.15f, 4, 30}},
+    {"B93R", 15, 45, 38, 5500, .096f, 2.3152f, .97f, 1.810995f, 1.448354f,
+     {.3f, .4f, .64f, 1.96f, 5, 20, .1f}}};
 constexpr int maxPlayers = 16, autoRespawnDelay = 10, quickRespawnDelay = 2;
 enum Key {
     Forward = 1,
@@ -124,12 +134,15 @@ struct Pawn {
         return grenade ? 3 : weapon != M4A1 ? weapon : mp5 ? 4 : trg ? 5 : 0;
     }
     bool ak47 = false, m16 = false, trg = false, magnum = false, mp5 = false;
+    Pistol pistol = Pistol::Standard;
     int sight = 0; // ADS1: stock, mounted, aiming. Cosmetic, no ballistics override.
     bool baseRifle() const { return !ak47 && !m16 && !mp5 && !trg; }
     int zoom = 0;
     int scopedShot = -1; // -1 when the peer lacks shot-time scope data
     bool sniper() const { return trg && weapon == M4A1; }
     const Tuning &item(int slot) const {
+        if (slot == USP45 && pistol != Pistol::Standard)
+            return extraPistols[unsigned(pistol) - 1];
         if (slot == USP45 && magnum)
             return magnumTuning;
         if (slot == M4A1 && mp5)
@@ -141,6 +154,9 @@ struct Pawn {
         return ak47 && slot == M4A1 ? ak47Tuning : loadout[slot];
     }
     const Tuning &item() const { return item(weapon); }
+    float reloadDuration() const {
+        return weapon == USP45 && pistol == Pistol::B93R && emptyReload ? 2.30f : item().reload;
+    }
     float draw = 0;
     bool heavy = false, emptyReload = false;
     int id = 0, team = 0, hp = 100, armor = 100, ammo = 30, reserve = 150, kills = 0, deaths = 0,
@@ -164,7 +180,7 @@ struct WeaponSpread {
     void update(const Pawn &p, int keys, bool jumpingOrClimbing) {
         const auto &s = p.item().spread;
         bool moving = p.vel.dot(p.vel) > 0 || (keys & (Forward | Back | Left | Right | Jump));
-        float target = p.duck ? 0.f : moving && !(keys & Walk) ? s.moving : s.standard;
+        float target = p.duck ? s.crouched : moving && !(keys & Walk) ? s.moving : s.standard;
         if (p.sniper())
             target = p.zoom && !moving && p.ground ? 0.f : 2.f;
         if (jumpingOrClimbing || p.reload > 0)

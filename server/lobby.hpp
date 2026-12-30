@@ -63,7 +63,7 @@ struct Room : Match {
     }
     bool command(int id, const std::string &tag, std::istringstream &in, std::string &reply,
                  int &serial, bool sendM16 = false, bool sendSR = false, bool sendMG = false,
-                 bool sendMP5 = false) {
+                 bool sendMP5 = false, bool sendPT = false) {
         int n;
         std::string extra;
         if (tag == "CQ_ChangePlayerState") {
@@ -106,7 +106,7 @@ struct Room : Match {
             }
             loaded.insert(id);
             players.at(id).active = true;
-            reply += "SA_ReadyBattleSuccess 0 " + std::to_string(quickRespawnDelay) + "\n" + snapshot(nullptr, sendM16, sendSR, sendMG, sendMP5);
+            reply += "SA_ReadyBattleSuccess 0 " + std::to_string(quickRespawnDelay) + "\n" + snapshot(nullptr, sendM16, sendSR, sendMG, sendMP5, sendPT);
             notice("SN_ChangePlayerOption", id);
         } else if (tag == "CQ_EndBattle") {
             reply += intermission ? "SA_EndBattle 0\n" : "SA_EndBattle -1\n";
