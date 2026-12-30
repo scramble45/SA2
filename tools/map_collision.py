@@ -28,16 +28,38 @@ def slabs(points):
                for p in points if all(min(p[i]-lo[i], hi[i]-p[i]) <= 1 for i in (0, 1))}
     axis = int(span[1] > span[0])
     count = ceil(span[axis]/32) if len(corners) < 4 else 1
-    # Measure variation in the *upper* face at opposite ends of each horizontal axis.
-    # A flat wall can have a large height with no change of elevation along its length.
-    rise = []
-    for i in (0, 1):
-        rise.append(abs(max(p[2] for p in points if p[i] < lo[i]+1)
-                        - max(p[2] for p in points if p[i] > hi[i]-1)))
-    slope = int(rise[1] > rise[0])
-    if 6 < rise[slope] <= span[slope]*1.2:
-        axis = slope
-        count = max(count, ceil(rise[slope]/14), 2)
+    # A tapering ramp can show the full rise on both axes. Prefer an axis
+    # with a broad tread at each end over one joining two isolated corners.
+    # A flat roof can also have a sloped underside over a stairwell.
+    for face in (max, min):
+        grades = []
+        for i in (0, 1):
+            edges = [[p for p in points if abs(p[i]-boundary) <= 1]
+                     for boundary in (lo[i], hi[i])]
+            heights = [face(p[2] for p in edge) for edge in edges]
+            rise = abs(heights[1]-heights[0])
+            if rise <= 6:
+                continue
+            if face is min:
+                # A short bevel above an otherwise flat base isn't a ceiling ramp.
+                gradient = (heights[1]-heights[0])/span[i]
+                if any(p[2] < heights[0]+gradient*(p[i]-lo[i])-1 for p in points):
+                    continue
+            widths = []
+            for edge, height in zip(edges, heights):
+                lip = [p[1-i] for p in edge if abs(p[2]-height) <= 1]
+                widths.append(max(lip)-min(lip))
+            grades.append((i, rise, min(widths) >= 48))
+        if not grades:
+            continue
+        slope, rise, broad = max(grades, key=lambda g: (g[2], g[1]))
+        # Ignore narrow trim and sub-step underside changes.
+        if face is min and (not broad or span[slope] < 48 or rise <= 28):
+            break
+        if rise <= span[slope]*1.2:
+            axis = slope
+            count = max(count, ceil(rise/14), 2)
+        break
     if count > 1:
         yield from level._slices(points, axis, count)
     else:
@@ -178,7 +200,9 @@ def collision(directory, data, hulls, report):
             continue
         # These skewed ramps rise across both world axes. A single-axis slice
         # overestimates the lower edge by several times the pawn step height.
-        if name in ('SV_Architec_FloorA_Blue01_SM07', 'SV_Architec_FloorA_Center02_SM01'):
+        if (name in ('SV_Architec_FloorA_Blue01_SM07', 'SV_Architec_FloorA_Center02_SM01')
+                or (name == 'SV_Architec_FloorA_CenterFloor01_SM03'
+                    and max(p[2] for p in points) - min(p[2] for p in points) > 28)):
             cells = {}
             for ij, z in sample_triangles(combinations(points, 3), 20):
                 cells[ij] = max(cells.get(ij, z), z)

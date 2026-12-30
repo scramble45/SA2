@@ -50,6 +50,32 @@ class CollisionTests(unittest.TestCase):
         self.assertEqual(list(grid.floors(0, 0)), [120, -160])
         self.assertFalse(list(grid.floors(105, 0)))
 
+    def test_skewed_ramp_follows_the_tread(self):
+        # Both pairs of axis extremes differ by 120 in Z. The wide edges,
+        # not the two isolated corners, tell us the ramp rises along Y.
+        points = [(x+y/4, y, y/2-z) for x in (0, 200) for y in (0, 240) for z in (0, 16)]
+        for swap in (False, True):
+            boxes = list(mc.slabs([(y, x, z) if swap else (x, y, z) for x, y, z in points]))
+            self.assertGreater(len(boxes), 1)
+            axis = 0 if swap else 1
+            for box in boxes:
+                self.assertAlmostEqual(box[5], (box[axis]+box[axis+3])/4)
+            self.assertLessEqual(max(b[5]-a[5] for a, b in zip(boxes, boxes[1:])), 14.001)
+
+    def test_sloped_headroom_below_flat_roof(self):
+        floor = [(x, y, z) for x in (0, 320) for y in (0, 144) for z in (-32, x/2)]
+        roof = [(x, y, z) for x in (0, 320) for y in (0, 144) for z in (208+x/2, 500)]
+        grid = mc.Grid([*mc.slabs(floor), *mc.slabs(roof)])
+        for x in range(0, 321, 8):
+            top, feet = grid.floors(x, 72)
+            self.assertEqual(top, 500)
+            self.assertAlmostEqual(feet, x/2, delta=20)
+
+    def test_short_bevel_does_not_lift_flat_base(self):
+        profile = [(0, 0), (300, 0), (320, 120), (0, 120)]
+        wedge = [(x, y, z) for x, z in profile for y in (0, 100)]
+        self.assertEqual(list(mc.slabs(wedge)), [[0, 0, 0, 320, 100, 120]])
+
     @unittest.skipUnless((mc.DESTINATION/'3Supply/collision.json').exists(),
                          'Build with python3 tools/map_collision.py first')
     def test_all_two_team_starts(self):

@@ -8,13 +8,15 @@ Run these commands from the project root with the [extracted client](archives.md
 
 ```sh
 python3 tools/map_collision.py
+python3 tools/penetration.py
 python3 tools/preview_cameras.py
 python3 tests/test_map_collision.py
+make check-movement
 g++ -std=c++17 -O3 -Wall -Wextra -Iserver tests/map_routes.cpp -o build/map-routes
 build/map-routes > build/map-coverage.json
 ```
 
-Both Python builders accept `--content` for the extracted `SA2Game/Content` directory and `--out` for the destination, normally `build/assets/maps`. To rebuild just two maps, run `python3 tools/map_collision.py Mansion Salvatore`. The route test accepts an optional path to a full set of maps. Each map keeps its original directory name.
+The collision and preview builders accept `--content` for the extracted `SA2Game/Content` directory and `--out` for the destination, normally `build/assets/maps`. To rebuild just two maps, run `python3 tools/map_collision.py Mansion Salvatore`. After changing collision, run `python3 tools/penetration.py` in the standard build tree to refresh cover indices. The route test accepts an optional path to a full set of maps. Each map keeps its original directory name.
 
 - `warehouse.txt` contains axis-aligned boxes as `box minX minY minZ maxX maxY maxZ` and player starts as `spawn team X Y floorZ yaw`. The shared world loader uses Unreal units, Z up and radians.
 - `navigation.txt` contains one `X Y Z` point per line followed by its neighbors' zero-based row numbers.
@@ -23,7 +25,7 @@ Both Python builders accept `--content` for the extracted `SA2Game/Content` dire
 
 ## What the tests cover
 
-The [per-map results](map-coverage.json) record **1,530 successful routes out of 1,530** in the supplied build. The C++ test loads every generated collision file and graph using the game server's own code. It checks for unobstructed standing room, support directly underfoot and a matching waypoint at every start. It then walks from every start to every opposing start, including the reverse trip. The pawn follows the shortest graph path using forward movement at 60 ticks per second, with acceleration, gravity and step-up collision enabled. It has 50 seconds to reach within 32 units of the destination. The longest recorded trip took 2,308 ticks, about 38.5 seconds.
+The [per-map results](map-coverage.json) record **1,530 successful routes out of 1,530** in the supplied build. The C++ test loads every generated collision file and graph using the game server's own code. It checks for unobstructed standing room, support directly underfoot and a matching waypoint at every start. It then walks from every start to every opposing start, including the reverse trip. The pawn follows the shortest graph path using forward movement at 60 ticks per second, with acceleration, gravity and step-up collision enabled. It has 50 seconds to reach within 32 units of the destination. The longest recorded trip took 2,181 ticks, about 36.4 seconds.
 
 | Map | Starts per team | Spawn floor Z | Successful routes |
 | --- | ---: | ---: | ---: |
@@ -42,13 +44,17 @@ The [per-map results](map-coverage.json) record **1,530 successful routes out of
 
 WareHouse has a separate 128-route test because its starts sit between grid points. Together the suites cover 1,658 routes between 202 spawns on 13 maps.
 
+### Direct crossings
+
+A route between spawns can succeed even when one staircase is blocked. `make check-movement` runs [direct walking tests](../tests/ladders.cpp) across 25 selected paths spanning all 13 maps. The test starts a standing pawn at rest every eight units across each approach, walks straight to the far landing, then tests the return trip. Each tick must preserve ground contact, headroom and the 28-unit step limit. The pawn must finish within one tick's walking distance of the target without jumping or taking a detour.
+
+All 646 direct crossings passed. With the previous tables, 42 of those runs failed across Cross Counter's blue ramp, Radar Site's office stairwell and Storm Vill's diagonal center ramp. The suite separately checks Mansion's marble stairs and blue spawn steps, eight Salvatore floor locations and all nine ladders. These checks cover the specified approaches. Other routes, player collisions and jumps require separate tests.
+
 ## Dedicated server navigation
 
 `make package-server` runs `tools/walk_links.cpp` against the source tables before packaging. It checks standing clearance and floor support at each waypoint, then walks each directed link from rest for up to half a second. A walking link fails if it enters ladder movement, misses the eight-unit horizontal arrival radius or arrives more than one step above or below the waypoint. The packager retains the component reachable in both directions from the first spawn and fails if any other spawn loses access. It writes the result to a temporary directory, leaving the source navigation and player collision unchanged.
 
-The current tables have 83,190 supported waypoints and 593,390 directed links. The filter kept every waypoint and removed 38 links across Mansion (15), NigerDelta (10), MGarden (5), Salvatore (3), RadarSite (2), Waterfall (2) and StormVill (1). `make check-hosting` walks all 1,658 spawn routes again using the extracted deployment archive. It also checks a synthetic wall detour and a one-way trap.
-
-These tests exercise ordinary walking in an empty world. Momentum when entering a turn, jumps, deliberate ladder use and surfaces away from the navigation graph need separate checks. The movement suite exercises all nine ladder volumes and four wooden floor locations in Salvatore.
+The current tables have 83,660 supported waypoints and 596,796 directed links. The filter kept every waypoint and removed 38 links across Mansion (15), NigerDelta (10), MGarden (5), Salvatore (3), RadarSite (2), Waterfall (2) and StormVill (1). `make check-hosting` walks all 1,658 spawn routes again using the extracted deployment archive. It also checks a synthetic wall detour and a one-way trap.
 
 ## Geometry and navigation
 
@@ -56,11 +62,14 @@ These tests exercise ordinary walking in an empty world. Momentum when entering 
 
 The server uses a square pawn with a 24-unit half-width, 128-unit standing height and 28-unit maximum step. A single box around a slanted wall can seal a corridor. The converter samples convex sections along diagonal walls at intervals up to 32 units and divides rising faces into steps. It rounds boxes to tenths, removes duplicates and discards degenerate geometry. Six CastleTown brushes and one RadarSite brush with vertices beyond 30,000 units reach toward the editor world boundary and are omitted. This approximation can change the shape or blocking behavior of individual edges.
 
-Three areas needed extra geometry handling.
+Several areas needed extra geometry handling.
 
 - **MGarden** uses the full 65 × 65 terrain grid from `Final_MGarden_ArtData.umap`, export 2426. Its 4,225 positions match the distinct positions in the rendered 9 × 9 terrain components. Each 76.8-unit cell uses its four corners' mean elevation rounded to four units.
-- **Salvatore** lacks simple ground hulls beneath 13 of its 16 starts. The converter samples the selected outdoor ground, church floor and stair triangles at 40-unit cell centers, retaining the highest walkable surface and rounding its height to four units. At `SA2TeamPlayerStart_2` one section of the diagonal `BlockingVolume_23` is shortened by 3 units on Y to clear the square pawn.
-- **StormVill and Salvatore** use two-axis ramp sampling for `SV_Architec_FloorA_Center02_SM01` and `SV_Architec_FloorA_Blue01_SM07`. Sampling the projected upper face of these convex hulls on a 20-unit grid preserves a usable grade across diagonal approaches.
+- **CrossCounter** has a tapering construction ramp. Its isolated corners show the same rise as its broad treads. The converter prefers the direction between broad treads to avoid turning a slope into a wall.
+- **RadarSite** has a sloping ceiling under a flat roof. The converter slices the underside to retain headroom along the office stairs.
+- **Mansion** uses the placed marble treads for the diagonal pool stairs and a missing rise near blue spawn.
+- **Salvatore** lacks simple ground hulls beneath 13 of its 16 starts. The converter samples selected outdoor ground, church floor and stair triangles on a 20-unit grid and retains distinct walking levels, including the side aisles and doorway supplied by the church's lower-detail mesh. At `SA2TeamPlayerStart_2` one section of the diagonal `BlockingVolume_23` is shortened by 3 units on Y to clear the square pawn.
+- **StormVill and Salvatore** use two-axis ramp sampling on large diagonal approaches, including the sloping sections of `SV_Architec_FloorA_CenterFloor01_SM03`. Sampling the projected upper face on a 20-unit grid preserves the elevation changes across the width of the ramp.
 
 The navigation builder starts at the original grounded player positions and expands in eight directions on a 32-unit grid. It checks intermediate heights, permits overlapping walkable levels and allows 10 units of extra clearance near walls. NigerDelta uses 4 units for the narrow route across the ship. The builder rejects disconnected team starts. The resulting graph is derived from the shared collision model. The original bot tracks, where present, do not determine the exported routes.
 
