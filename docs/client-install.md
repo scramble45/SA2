@@ -36,6 +36,10 @@ SA2/
     master.cfg
     assets/
       menu/lobby.rgba
+      CM901/weapon.bin
+      CM901/sight.bin
+      hair/
+      water.bin
       preview/ak47.bin
       movement/soldier.pose
       movement/soldier.motion
@@ -51,6 +55,12 @@ SA2/
 Double-click **build/sa2-client.exe** or **play.cmd** on Windows. Run **./play.sh** on Linux. Choose **Normal Battle** to see matches. Click a room to join, or choose **Create Room**, select a map, enter a room name and click **Start**. Press Esc for match options or to leave.
 
 If the client fails to start, check `build/sa2-client.log`. To test the configured server without loading a map, run `play.cmd --check-server` on Windows or `./play.sh --check-server` on Linux. A successful check writes `SA2R4 directory OK` to the log. For a trusted LAN, set `ip` to the server address, use port 7450 and leave `tls_name=` empty. Hosting requires a separate server executable.
+
+## Lobby and chat
+
+The home screen shows the roster of your configured room. Press **B** to browse other matches. Press **Enter** on Home or click the chat input in the lower left to write a public lobby message. Press **Enter** to send or **Esc** to cancel. Click **All**, **Lobby** or **System** to filter, use the wheel to scroll, or click **−** to collapse the panel. The count shows people connected to lobby chat. In a match, Enter opens that match’s separate chat.
+
+Only public servers with LC1 support offer lobby chat. Anyone in the lobby can read your messages, so keep room codes and personal details private. Names are chosen by players. The client accepts up to 96 printable ASCII characters.
 
 ## Map rotation
 
@@ -69,7 +79,9 @@ Everyone joining a rotating room needs v0.1.71 or later and the maps in the play
 
 ## Primary weapon
 
-Open **Inventory → Weapons**, select **AK47**, **M4A1**, **M16**, **MP5** or **TRG21** and click **Equip** before joining. The selection lasts for this session. The default remains M4A1. A command-line selection such as `--primary TRG21` works with the same files.
+Open **Inventory → Weapons**, select **AK47**, **CM901**, **M4A1**, **M16**, **MP5** or **TRG21** and click **Equip** before joining. The selection lasts for this session. The default remains M4A1. A command-line selection such as `--primary TRG21` works with the same files.
+
+To use the **CM901**, equip it in Inventory or launch with `--primary CM901`. Its open reflex sight is already attached. Use the right mouse button to aim. The M4A1 sight option is separate. The CM901 needs a server advertising CM1 and matching game data.
 
 With the updated game data, choose **Secondary** and equip **USP45**, **Magnum**, **DesertEagle**, **Anaconda** or **B93R** independently of the primary. Press **2** in a match to draw it. You can also launch with `--primary TRG21 --secondary Magnum`. The default sidearm is USP45. Magnum requires a server that advertises MG1. The other three additions require PT1 and the v0.1.67 pistol data or newer. The cumulative v0.1.69 pistol update adds third-person recoil tracks for all 18 characters. Extract the pistol update alongside your existing `build` folder. Launch with `--secondary DesertEagle`, `--secondary Anaconda` or `--secondary B93R`. Hold fire for the automatic B93R. The other pistols fire once per press.
 
@@ -90,6 +102,8 @@ With v0.1.40 game data and a server advertising MP5, choose **MP5** under **Prim
 For the TRG21, use v0.1.27 game data and a server advertising SR1. Merge the updated `build/assets` folder, keeping your settings and server configuration. Right-click cycles between 20° zoom, 7° zoom and the normal view. Stop moving for a steady scoped shot. Left-click once per shot. The bolt cycles automatically and returns you to the selected zoom.
 
 ## Graphics and upgrades
+
+For v0.1.73, install the updated client and matching private game files on each machine. If you already have the full v0.1.72 data, extract `SA2-Update-v0.1.73.zip` alongside the existing `build` folder, merging folders and replacing changed files. The data update contains the CM901, hair materials, animated water and corrected collision for Mansion and Salvatore. It leaves the executable, configuration and settings alone. Without matching collision files, your client can disagree with the server about where you can walk.
 
 In **Options → Graphics → Max FPS**, choose **Uncapped** and press **Apply** to remove the client frame limit. New installs use 62 FPS. **High** and **Medium** lighting keep more detail on bright surfaces when the graphics driver supports floating-point rendering. The v0.1.6 lighting changes work with the v0.1.5 data files.
 

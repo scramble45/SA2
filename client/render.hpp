@@ -362,7 +362,7 @@ struct Post : Program {
 #version 120
 uniform sampler2D scene, depth;
 uniform vec3 pixel, glow, lens, grade;
-uniform float gammaPower, ao, threshold;
+uniform float gammaPower, ao, threshold, backdrop;
 uniform vec3 projection, camera, up, sun;
 uniform vec3 fogLayer, fogLimits, litFog, oppositeFog;
 uniform bool fogOnly, hdr;
@@ -420,6 +420,25 @@ void main(){
     float z=viewDepth(d);
     if (fogOnly) {
         gl_FragColor=vec4(atmosphere(rgb,uv,d,z),1.0);
+        return;
+    }
+    // The lobby character and text are drawn later, in focus. Sample a
+    // disk in screen pixels so the bokeh stays circular on ultrawide.
+    if (backdrop > 0.0) {
+        vec3 disk = rgb;
+        float sampledDepth = d;
+        vec2 ray = vec2(1., 0.);
+        for (int i = 1; i <= 24; ++i) {
+            ray = mat2(-.737369, .67549, -.67549, -.737369) * ray;
+            vec2 offset = pixel.xy * ray * sqrt(float(i) / 24.) * backdrop;
+            disk += texture2D(scene, uv + offset).rgb;
+            if (i <= 8)
+                sampledDepth += texture2D(depth, uv + offset * 1.7).r;
+        }
+        sampledDepth /= 9.;
+        rgb = atmosphere(disk / 25.,uv,sampledDepth,viewDepth(sampledDepth));
+        rgb += glow * max(rgb - vec3(threshold),vec3(0.0)) * .35;
+        gl_FragColor = vec4(hdr ? toneMap(rgb) : rgb, 1.);
         return;
     }
     // Centered first-person radial blur before weapon and HUD compositing.
@@ -518,7 +537,7 @@ void main(){
         glViewport(0, 0, w, h);
         capturing = true;
     }
-    void apply(const Environment *env, int brightness = 50, bool firing = false, float ads = 0) {
+    void apply(const Environment *env, int brightness = 50, bool firing = false, float ads = 0, bool lobby = false) {
         const bool hdr = capturing;
         if (hdr) {
             BindFramebuffer(GL_FRAMEBUFFER, destination);
@@ -569,6 +588,8 @@ void main(){
             Uniform3f(loc("litFog"), env->litFog.x, env->litFog.y, env->litFog.z);
             Uniform3f(loc("oppositeFog"), env->oppositeFog.x, env->oppositeFog.y, env->oppositeFog.z);
             float effects = prefs.effect == 0 ? 1 : prefs.effect == 1 ? .55f : 0;
+            float radius = prefs.effect == 0 ? 13.f : prefs.effect == 1 ? 10.f : 0.f;
+            Uniform1f(loc("backdrop"), lobby ? radius * (h / 1080.f) : 0.f);
             Vec glow = env->tint * (effects * env->bloom);
             Uniform3f(loc("pixel"), 1.f / w, 1.f / h, w * .5f / cam.tanX);
             Uniform3f(loc("glow"), glow.x, glow.y, glow.z);

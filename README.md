@@ -2,7 +2,7 @@
 
 An independently developed, community-driven reimplementation of the Sudden Attack 2 client and multiplayer server for game preservation and interoperability. Original game assets are required and are not distributed through this repository.
 
-Play on **13 maps** with **18 characters** and up to **16 players per room**. The server balances teams and can fill open slots with bots. The current weapons are the M4A1, USP45 and Gurkha.
+Play on **13 maps** with **18 characters** and up to **16 players per room**. The server balances teams and can fill open slots with bots. Choose from six primaries and five sidearms, plus the Gurkha and G400.
 
 You need the replacement client and game data converted from build 00052. Only the [SA2R4 protocol](docs/protocol.md) is supported. Accounts, progression, purchases and objective modes are unavailable.
 
@@ -27,9 +27,9 @@ Double-click **`build/sa2-client.exe`** or **`play.cmd`** on Windows, or run **`
 
 | Where | Default controls |
 | --- | --- |
-| Lobby | B or Enter opens Normal Battle. C opens characters, I opens weapons, M opens maps and O opens options. |
+| Lobby | Press Enter for lobby chat or B for Normal Battle. C opens characters, I opens weapons, M opens maps and O opens options. |
 | Movement | WASD to move, Space to jump, Ctrl to crouch and Shift to walk. |
-| Weapons | 1–3 select weapons, Q switches back and R reloads. Left click attacks. Right click stabs with the Gurkha. |
+| Weapons | 1–3 select weapons, Q switches back and R reloads. Left click attacks. Right-click to aim the CM901 or an M4A1 with the red dot equipped. Right-click with the Gurkha to stab. |
 | Match | Enter opens chat, Tab shows scores and Esc opens the match menu. E requests quick respawn and N opens weapon replacement when available. |
 | Display | F11 toggles windowed and borderless. The first launch defaults to 1280×720, Medium and 62 FPS. |
 
@@ -42,7 +42,7 @@ For example, `./play.sh --name Alex --max-graphics` uses the configured server.
 | `--name Alex`, `--room Friday` | Set a player name and prefill a room. Use letters, digits, underscores or hyphens. |
 | `--fly YOUR_APP`, `--connect 192.168.1.20` | Choose a Fly app over TLS or a trusted LAN server over plain TCP. Use `--port` to override the port. |
 | `--map warehouse`, `--character f_red01`, `--quick` | Choose a [map and character](server/catalog.hpp) or skip the lobby to start playing. |
-| `--max-graphics` | Use High quality, native resolution and a 120 FPS cap for this launch. |
+| `--max-graphics` | Use the highest detail, native resolution, 4× supersampling and uncapped FPS for this launch. |
 | `--width`, `--height`, `--sensitivity` | Set window dimensions or mouse sensitivity. |
 | `--proton` | Run the Windows ZIP on Linux with `./play.sh --proton`. Set `PROTON_DIR` to choose a Proton installation. |
 | `--check-server` | Check the configured room directory and write the result to `build/sa2-client.log`. |
