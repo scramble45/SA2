@@ -197,6 +197,12 @@ int main() {
                             assert(state.sniperKey == 2 + crouch);
                             assert(body.movement.current.back() != fired);
                             remote.reload = 0;
+                            // A quick scope can begin and end between snapshots.
+                            remote.scopedShot = 1;
+                            ++remote.shots;
+                            body.movement.evaluate(state, remote, 1.6f, &level, -1, 0);
+                            assert(state.sniperKey == 10 + crouch);
+                            remote.scopedShot = -1;
                             continue;
                         }
                         auto &fire = body.fire[M4A1];

@@ -372,6 +372,8 @@ struct Game {
                     stream.output += "CQ_BulletImpact\n";
                 } else if (capability == "BW1" && sound.clips.count("call-Flyby-1"))
                     stream.output += "CQ_BulletWhip\n";
+                else if (capability == "SS1" && view.hasTRG)
+                    stream.output += "CQ_SS1\n";
                 else if (capability == "SR1" && view.hasTRG)
                     stream.output += "CQ_SR1\n";
                 else if (capability == "M16" && view.hasM16)
@@ -527,6 +529,14 @@ struct Game {
             extension.clear();
             in >> extension;
         }
+        unsigned scopedShots = 0;
+        bool hasShotScope = extension == "SS1";
+        if (hasShotScope) {
+            if (!trgMask || !(in >> scopedShots) || (scopedShots & ~trgMask))
+                return false;
+            extension.clear();
+            in >> extension;
+        }
         bool hasSpread = extension == "SP1";
         if (!extension.empty() && (!hasSpread || !authoritative.read(in)))
             return false;
@@ -544,7 +554,9 @@ struct Game {
             p.m16 = m16Mask & (1u << i);
             p.trg = trgMask & (1u << i);
             p.zoom = (low & (1u << i)) ? 1 : (high & (1u << i)) ? 2 : 0;
-            if (p.zoom && (!p.sniper() || !p.hp))
+            if (hasShotScope)
+                p.scopedShot = (scopedShots >> i) & 1u;
+            if ((p.zoom || p.scopedShot == 1) && (!p.sniper() || !p.hp))
                 return false;
             if ((p.ak47 || p.m16 || p.trg) && p.weapon == M4A1) {
                 p.reload *= p.item().reload / reloadTime;

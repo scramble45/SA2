@@ -266,11 +266,10 @@ struct Locomotion : PoseBank {
     }
 
     void sniperPose(State &s, const Pawn &p, float time) {
-        // The bolt drops zoom on the firing tick. Retain the preceding stance
-        // for the shot, even if the player changes scope during the cycle.
+        // Zoom drops on the firing tick. Only older servers require inference.
         if (s.sniperKey >= 0 && p.shots > s.lastShots) {
             s.shotStart = time;
-            s.shotScoped = s.scoped;
+            s.shotScoped = p.scopedShot < 0 ? s.scoped : p.scopedShot == 1;
         }
         s.lastShots = p.shots;
         s.scoped = p.zoom != 0;

@@ -91,6 +91,7 @@ struct Fighter : Pawn {
     std::vector<Vec> route, flybys;
     void resetWeapon() {
         zoom = desiredZoom = 0;
+        scopedShot = 0;
         zoomTick = -100;
         scopePressed = false;
         contacts = 0;
@@ -348,6 +349,7 @@ struct Match {
         }
     }
     void fire(Fighter &p) {
+        p.scopedShot = p.sniper() && p.zoom;
         p.ammo--;
         p.shots++;
         p.cool += p.item().interval;
@@ -781,11 +783,15 @@ struct Match {
         out << '\n';
         return out.str();
     }
-    std::string sniperState() const {
+    std::string sniperState(unsigned *scopedShots = nullptr) const {
+        if (scopedShots)
+            *scopedShots = 0;
         unsigned rifle = 0, low = 0, high = 0, bit = 1;
         for (auto &[id, p] : players) {
             if (p.trg) {
                 rifle |= bit;
+                if (scopedShots && p.sniper() && p.hp && p.scopedShot == 1)
+                    *scopedShots |= bit;
                 if (p.hp && p.zoom == 1)
                     low |= bit;
                 if (p.hp && p.zoom == 2)

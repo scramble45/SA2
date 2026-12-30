@@ -76,11 +76,13 @@ with ExitStack() as stack:
     other, c = join('other', 'Claire', primary='TRG21')
     other.sendall(b'CQ_SR1\nI 1 2048 0 0\n')
     zoom = until(c, lambda line: b'SR1 1 1 0' in line)
+    assert b'SS1' not in zoom
+    other.sendall(b'CQ_SS1\n')
     assert zoom[21:23] == [b'5', b'25']
     other.sendall(b'I 2 0 0 0\nI 3 2048 0 0\n')
-    until(c, lambda line: b'SR1 1 0 1' in line)
+    until(c, lambda line: b'SR1 1 0 1 SS1 0' in line)
     other.sendall(b'I 4 64 0 0\nI 5 0 0 0\n')
-    assert until(c, lambda line: b'SR1 1 0 0' in line)[21] == b'4'
+    assert until(c, lambda line: b'SR1 1 0 0 SS1 1' in line)[21] == b'4'
     until(c, lambda line: b'SR1 1 0 1' in line)
     print('TRG21 magazine, two zoom levels and bolt cycle passed')
     snap = until(a, lambda line: b'Bob' in line)

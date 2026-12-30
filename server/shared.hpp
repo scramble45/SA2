@@ -112,6 +112,7 @@ struct Pawn {
     int character = 0, weapon = M4A1;
     bool ak47 = false, m16 = false, trg = false;
     int zoom = 0;
+    int scopedShot = -1; // -1 when the peer lacks shot-time scope data
     bool sniper() const { return trg && weapon == M4A1; }
     const Tuning &item(int slot) const {
         if (slot == M4A1 && trg)

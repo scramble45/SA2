@@ -9,7 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
-    bool trg = false, sendSR = false;
+    bool trg = false, sendSR = false, sendShotScope = false;
     bool ak47 = false, m16 = false, sendM16 = false, sendSpread = false, sendGrenades = false;
     bool sendFlybys = false, sendImpacts = false, sendDecals = false, sendKnife = false, sendAwards = false;
     int chats = 0;
@@ -162,7 +162,7 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1" +
+                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1" +
                                 (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
@@ -196,10 +196,12 @@ int main(int argc, char **argv) try {
                     c.sendFlybys = true;
                     return true;
                 }
-                if (tag == "CQ_SR1") {
+                if (tag == "CQ_SR1" || tag == "CQ_SS1") {
                     if (in >> extra)
                         return false;
                     c.sendSR = true;
+                    if (tag == "CQ_SS1")
+                        c.sendShotScope = true;
                     return true;
                 }
                 if (tag == "CQ_M16") {
@@ -414,7 +416,9 @@ int main(int argc, char **argv) try {
             room.advance();
             unsigned m16Mask = 0;
             auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot(&m16Mask) : "";
-            auto sr = snap.empty() ? std::string{} : room.sniperState();
+            unsigned scopedShots = 0;
+            auto sr = snap.empty() ? std::string{} : room.sniperState(&scopedShots);
+            auto shotScope = sr.empty() ? std::string{} : " SS1 " + std::to_string(scopedShots);
             std::string grenades;
             if (!room.grenadeEvents.empty() || !snap.empty() ||
                 std::any_of(room.grenades.begin(), room.grenades.end(),
@@ -470,7 +474,10 @@ int main(int argc, char **argv) try {
                         }
                         if (c.sendSR && !sr.empty()) {
                             c.output.pop_back();
-                            c.output += sr + "\n";
+                            c.output += sr;
+                            if (c.sendShotScope)
+                                c.output += shotScope;
+                            c.output += "\n";
                         }
                         if (c.sendSpread) {
                             // Only the owner needs the full precision reticle state.

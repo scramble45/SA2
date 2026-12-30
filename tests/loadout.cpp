@@ -234,6 +234,8 @@ static void testSniper(const World &w, const Navigation &nav) {
     assert(p.zoom == 2);
     step(Fire);
     assert(!t.hp && !p.zoom && p.ammo == 4);
+    unsigned mask = 0;
+    assert(m.sniperState(&mask) == " SR1 1 0 0" && mask == 1);
     assert(p.killFlags & KillAwards::bit(KillAwards::FlashZoom));
     for (int i = 0; i < 80; ++i)
         step(Fire);
@@ -246,6 +248,15 @@ static void testSniper(const World &w, const Navigation &nav) {
     assert(p.ammo == 4);
     step(0);
     assert(p.ammo == 5 && p.reserve == 24);
+    while (p.reload > 0)
+        step(0);
+    step(Fire);
+    assert(p.scopedShot == 0);
+    step(0);
+    for (int i = 0; i < 80; ++i)
+        step(0);
+    step(Alternate | Fire);
+    assert(!p.zoom && p.scopedShot == 1 && p.ammo == 3);
     m.select(p, Gurkha);
     assert(!p.zoom && !p.desiredZoom && !p.sniper());
 }

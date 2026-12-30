@@ -38,7 +38,7 @@ def connect(stack, nick):
     send(stream, 'SA2R4 '+nick)
     welcome = expect(stream, 'W')
     if nick == 'CheckA':
-        assert {'G4', 'SP1', 'M16', 'HN1', 'BW1', 'BI1', 'BD1', 'KI1', 'WP1', 'KA1', 'SR1'} <= set(welcome)
+        assert {'G4', 'SP1', 'M16', 'HN1', 'BW1', 'BI1', 'BD1', 'KI1', 'WP1', 'KA1', 'SR1', 'SS1'} <= set(welcome)
         send(stream, 'CQ_Spread')
         send(stream, 'CQ_G400')
         send(stream, 'CQ_BulletWhip')
@@ -58,7 +58,7 @@ def ready(peer):
 
 with contextlib.ExitStack() as sessions:
     alice = connect(sessions, 'CheckA')
-    send(alice, 'CQ_SR1')
+    send(alice, 'CQ_SS1')
     send(alice, 'CQ_CreateRoom '+name+' 1 0')
     number = expect(alice, 'SA_CreateRoom')[1]
     send(alice, 'CQ_JoinRoom '+number)
@@ -66,6 +66,8 @@ with contextlib.ExitStack() as sessions:
     send(alice, 'CQ_StartBattle')
     ready(alice)
     bob = connect(sessions, 'CheckB')
+    send(bob, 'CQ_Primary TRG21')
+    send(bob, 'CQ_SR1')
     send(bob, 'CQ_ListRooms')
     listing = expect(bob, 'SA_ListRooms')
     assert any(listing[i:i+3] == [number,name,'1'] for i in range(2,len(listing),9))
@@ -79,6 +81,11 @@ with contextlib.ExitStack() as sessions:
     owner = expect(alice, 'S', lambda row: 'CheckB' in row and row[10] == '1')
     assert owner[-5] == 'SP1' and (float(owner[-3]) > 0 or owner[-2] == '1')
     print('Owner spread correction and legacy snapshot compatibility passed.')
+    assert 'SS1' not in state and 'SR1' in state
+    send(bob, 'I 1 2112 0 1.54')
+    quick = expect(alice, 'S', lambda row: 'SS1' in row and row[row.index('SS1')+1] == '2')
+    assert quick[quick.index('SR1')+1:quick.index('SS1')] == ['2', '0', '0']
+    print('Same-tick zoom and fire reached the observer while the bolt was cycling.')
     send(alice, 'I 2 8256 0 -1.54')
     held = expect(alice, 'G4', lambda row: row[5] == '3')
     assert 0 <= int(held[6]) < 3
