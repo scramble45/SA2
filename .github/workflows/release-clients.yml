@@ -38,11 +38,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            g++ g++-mingw-w64-x86-64-posix libsdl2-dev libgl-dev libcurl4-openssl-dev \
+            g++ xz-utils libsdl2-dev libgl-dev libcurl4-openssl-dev \
             libgl1-mesa-dri libglx-mesa0 xvfb xauth zip unzip
       - name: Compile and package both clients
-        env:
-          WIN_CXX: x86_64-w64-mingw32-g++-posix
         run: bash tools/build_clients.sh
       - name: Install the verified GE-Proton build
         run: |

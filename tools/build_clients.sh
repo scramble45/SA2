@@ -25,21 +25,28 @@ done
 cp play.cmd "$win/"
 cp "$sdl/bin/SDL2.dll" "$win/build/"
 cp "$stage/SDL2-2.32.10/LICENSE.txt" "$win/SDL2-LICENSE.txt"
-if [[ -f /usr/share/doc/mingw-w64-common/copyright ]]; then
-    cp /usr/share/doc/mingw-w64-common/copyright "$win/MinGW-NOTICES.txt"
-else
-    cp /usr/share/licenses/mingw-w64-winpthreads/COPYING.MinGW-w64-runtime.txt "$win/MinGW-NOTICES.txt"
+# The curl SDK and its LibreSSL objects require the UCRT MinGW ABI. Use the
+# same verified toolchain on developer machines and the Ubuntu release runner.
+toolchain=llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64
+if [[ ! -f work/$toolchain.tar.xz ]]; then
+    curl --fail --location --retry 3 --output "$stage/$toolchain.tar.xz" \
+        "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$toolchain.tar.xz"
+    mv "$stage/$toolchain.tar.xz" "work/$toolchain.tar.xz"
 fi
+echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  work/$toolchain.tar.xz" | sha256sum -c -
+tar -xJf "work/$toolchain.tar.xz" -C "$stage"
+export WIN_CXX="$stage/$toolchain/bin/x86_64-w64-mingw32-clang++"
+cp "$stage/$toolchain/LICENSE.TXT" "$win/MinGW-NOTICES.txt"
 
 # Link the MinGW C++ and threading runtimes into the exe. Use the official SDL2 DLL.
-flags=(-std=c++17 -O2 -Wall -Wextra -Iserver -s -static-libgcc -static-libstdc++)
+flags=(-std=c++17 -O2 -Wall -Wextra -Iserver -s)
 read -ra sdl_flags <<< "$(sdl2-config --cflags --libs | tr '\n' ' ')"
-"${CXX:-g++}" "${flags[@]}" client/main.cpp -o "$linux/build/sa2-client" "${sdl_flags[@]}" -lGL -lcurl
+"${CXX:-g++}" "${flags[@]}" -static-libgcc -static-libstdc++ client/main.cpp -o "$linux/build/sa2-client" "${sdl_flags[@]}" -lGL -lcurl
 TLS_NOTICES="$win/TLS-NOTICES.txt" bash tools/windows_tls.sh "${flags[@]}" -static -mwindows -Dmain=SDL_main \
     -I"$sdl/include/SDL2" client/main.cpp -o "$win/build/sa2-client.exe" \
     -lmingw32 "$sdl/lib/libSDL2main.a" "$sdl/lib/libSDL2.dll.a" -lopengl32 -lws2_32 -lwinpthread
-x86_64-w64-mingw32-objdump -p "$win/build/sa2-client.exe" > "$stage/imports"
-if grep -Ei 'DLL Name: (lib(gcc|stdc|winpthread|curl|ssl|crypto)|python)' "$stage/imports"; then
+"$stage/$toolchain/bin/x86_64-w64-mingw32-objdump" -p "$win/build/sa2-client.exe" > "$stage/imports"
+if grep -Ei 'DLL Name: (lib(gcc|stdc|winpthread|curl|ssl|crypto|c\+\+|unwind)|python)' "$stage/imports"; then
     echo 'Unexpected client runtime dependency' >&2
     exit 1
 fi
