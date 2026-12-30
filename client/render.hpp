@@ -402,6 +402,17 @@ void main(){
         gl_FragColor=vec4(atmosphere(rgb,uv,d,z),1.0);
         return;
     }
+    // Centered first-person radial blur before weapon and HUD compositing.
+    if (lens.z > 0.0) {
+        vec2 ray = uv - vec2(.5);
+        vec2 screen = ray * vec2(pixel.y / pixel.x, 1.0);
+        float falloff = min(1.0, length(screen) * 2.0);
+        vec2 stepUV = ray * (.01 * lens.z * falloff);
+        vec3 streak = rgb;
+        for (int tap = 1; tap < 6; ++tap)
+            streak += texture2D(scene, uv - float(tap) * stepUV).rgb;
+        rgb = mix(rgb, streak / 6.0, .6);
+    }
     float occ=0.0;
     vec3 neighbors=vec3(0.0);
     float radius=clamp(12.0*pixel.z/z,1.0,15.0);
@@ -483,7 +494,7 @@ void main(){
         glViewport(0, 0, w, h);
         capturing = true;
     }
-    void apply(const Environment *env, int brightness = 50) {
+    void apply(const Environment *env, int brightness = 50, bool firing = false) {
         const bool hdr = capturing;
         if (hdr) {
             BindFramebuffer(GL_FRAMEBUFFER, destination);
@@ -537,7 +548,8 @@ void main(){
             Vec glow = env->tint * (effects * env->bloom);
             Uniform3f(loc("pixel"), 1.f / w, 1.f / h, w * .5f / cam.tanX);
             Uniform3f(loc("glow"), glow.x, glow.y, glow.z);
-            Uniform3f(loc("lens"), env->focus + env->radius, effects * env->blur, 0);
+            Uniform3f(loc("lens"), env->focus + env->radius, effects * env->blur,
+                      firing && prefs.effect < 2 ? .7f : 0.f);
             Uniform3f(loc("grade"), prefs.lighting < 2 ? env->tone : 1, effects * env->sharpen, 0);
             Uniform1f(loc("threshold"), env->threshold * .75f);
             Uniform1f(loc("ao"), prefs.ao ? 0 : 1);

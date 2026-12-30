@@ -21,6 +21,7 @@ struct Game {
     bool walking = false, grenadeSelected = false, grenadeEnabled = false, grenadePressed = false;
     GrenadeState grenades;
     BlastShake blastShake;
+    FireCamera fireCamera;
     void choose(int slot) {
         grenadeSelected = grenadePressed = false;
         if (selected == slot)
@@ -479,6 +480,8 @@ struct Game {
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
                 bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47 && p.m16 == old.m16;
                 if (!continuous || p.shots < old.shots) {
+                    if (p.id == id)
+                        fireCamera = {};
                     firedAt.erase(p.id);
                     view.weaponFX.forget(p.id);
                 }
@@ -505,6 +508,8 @@ struct Game {
                         firedAt[p.id] = clock;
                     if (p.id == id) {
                         shot = clock;
+                        if (prefs.fireEffect && p.hp && p.weapon != Gurkha)
+                            fireCamera.fire(clock);
                         reticle.spread.fired = p.weapon != Gurkha;
                     }
                 }
@@ -682,8 +687,9 @@ struct Game {
         }
         view.blood.update(clock);
         post.beginScene();
+        float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
         view.scene(camera, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f,
-                   tick * dt + clock - updated, clock);
+                   tick * dt + clock - updated, clock, widening);
         float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
         for (auto &[pid, p] : pawns)
             if (!p.hp && p.dead >= 5) {
@@ -700,7 +706,7 @@ struct Game {
         view.blastDecals.draw(view.level.receiver, clock);
         view.blood.scene(view.level.receiver, camera, clock);
         view.weaponFX.drawExplosions(clock);
-        post.apply(&view.env);
+        post.apply(&view.env, 50, prefs.fireEffect && self.hp && fireCamera.blur(clock));
         Pawn gunner = self;
         gunner.pos = camera.pos;
         gunner.reload = std::max(0.f, self.reload - (clock - updated));
@@ -710,7 +716,7 @@ struct Game {
         hud.begin(ratio);
         bool enemy = false;
         Vec forward = look(yaw, pitch), right = look(yaw + pi * .5f), up = cross(forward, right);
-        float f = hud.width * .5f / horizontalTangent(prefs.fov ? 90 : 85, ratio);
+        float f = hud.width * .5f / horizontalTangent((prefs.fov ? 90 : 85) + widening, ratio);
         for (auto &[n, p] : pawns) {
             if (n == id || !p.hp || !self.hp)
                 continue;

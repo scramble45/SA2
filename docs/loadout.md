@@ -175,4 +175,8 @@ Inspect the script with `python3 tools/scripts.py --class SA2Proj_GrenadeBase` a
 
 Select M16 in Inventory → Weapons or launch with `--primary M16`. Refresh the local game data with `python3 tools/ak47.py`, `python3 tools/inventory.py` and `python3 tools/loadout_audio.py`. The inventory card uses WeaponImage_1. The client uses the original four base components, 29,721 triangle vertices and five weapon joints with the shared sleeve bindings.
 
-SA2Weapon_M16 export 21 gives 64 base damage, 7,430 range, a 0.108 s fire interval, a 1.221 s draw and 30 rounds plus 150 reserve. The three-second reload transfers at 2.541177 s for a partial magazine and 2.596238 s for an empty one. The animation exporter also preserves FP_PostFire_M16. Its original activation conditions remain unverified, so the client currently returns to idle after firing. Third-person movement uses the shared rifle poses.
+SA2Weapon_M16 export 21 gives 64 base damage, 7,430 range, a 0.108 s fire interval, a 1.221 s draw and 30 rounds plus 150 reserve. The three-second reload transfers at 2.541177 s for a partial magazine and 2.596238 s for an empty one. After the fire interval, the M16 plays FP_PostFire_M16 for 1.02 seconds. SA2WeaponLogics.FireAutomaticPostFire allows another shot to interrupt this sequence. Third-person movement uses the shared rifle poses.
+
+## Firing camera
+
+SA2WeaponLogics.ProcessFireFOV adds 0.35 degrees per shot up to three degrees. SA2FirstPersonCameraWork.StartZoom returns linearly to the selected field of view over 0.18 seconds. The firing effect option controls this and an 80 ms radial blur on the world image. The renderer uses six samples to approximate the original material with the packaged scale of 0.7, opacity of 0.6 and linear falloff. Low effect settings skip the blur. Server aim and spread remain independent of the camera effect.

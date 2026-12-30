@@ -2,6 +2,23 @@
 #include "shared.hpp"
 
 namespace sa {
+// SA2WeaponLogics.ProcessFireFOV and SA2FirstPersonCameraWork.StartZoom.
+// Each shot adds to the remaining displacement and restarts a linear blend.
+struct FireCamera {
+    float peak = 0, began = 0;
+    float offset(float now) const {
+        return peak * std::clamp(1.f - (now - began) / .18f, 0.f, 1.f);
+    }
+    bool blur(float now) const {
+        return peak > 0 && now >= began && now - began < .08f;
+    }
+    void fire(float now) {
+        peak = std::min(3.f, offset(now) + .35f);
+        began = now;
+    }
+};
+
+
 // A render frame may fall between simulation ticks. Keep the input angles
 // immediate and interpolate the camera only, including its crouch offset.
 struct PredictedCamera {

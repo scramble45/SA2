@@ -7,13 +7,31 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import scripts, weapon_fx as wf
+from tools import loadout_audio, scripts, weapon_fx as wf
 
 fx = wf.fx
 
 
 @unittest.skipUnless((fx.SOURCE/'FX').is_dir(), 'Extract SA2 content first')
 class WeaponFXTest(unittest.TestCase):
+    def test_fire_camera(self):
+        for name, index in [('M4A1', 127), ('M16', 21), ('AK47', 134), ('USP45', 25)]:
+            pkg = fx.Package(fx.SOURCE/f'Archetypes/AT_Original/Weapons/SA2Weapon_{name}.upk')
+            props = pkg.properties(index)[0]
+            self.assertTrue(props['bUsedFireFOV'] and props['bUsedRadialBlur'])
+            self.assertAlmostEqual(props['FireFOVMax'], 3)
+            self.assertAlmostEqual(props['FireFOVIncrease'], .35)
+            self.assertAlmostEqual(props['FireFOVBlendTime'], .18)
+            self.assertAlmostEqual(props['Duration'], .08)
+            component = pkg.properties(props['RadialBlur'])[0]
+            self.assertAlmostEqual(component['BlurScale'], .7)
+            self.assertAlmostEqual(component['BlurOpacity'], .6)
+            self.assertEqual(component['BlurFalloffExponent'], 1)
+            if name == 'M16':
+                recovery = loadout_audio.tagged(pkg, index, 'PostFireAnimData')
+                self.assertEqual(recovery['ArmAnimName'], 'FP_PostFire_M16')
+                self.assertAlmostEqual(recovery['Duration'], 1.02)
+
     def test_sources(self):
         wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
         env = fx.Package(fx.SOURCE/'FX/Env_FX/Env_FX_01.upk')

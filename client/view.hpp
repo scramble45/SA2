@@ -778,7 +778,8 @@ struct View {
             level.baked.flash(origin + n * offset, now);
         }
     }
-    void scene(const Pawn &p, float aspect, float kick, float time = 0, float clock = 0) {
+    void scene(const Pawn &p, float aspect, float kick, float time = 0, float clock = 0,
+               float widening = 0) {
         glClearColor(.69, .79, .87, 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glEnable(GL_TEXTURE_2D);
@@ -797,7 +798,7 @@ struct View {
             float distance = (p.eye() - Vec{-2463.153f, -548.694f, 1253.05f}).len();
             nearPlane = std::max(2.f, 105 - distance);
         }
-        lens(prefs.fov ? 90 : 85, aspect, nearPlane);
+        lens((prefs.fov ? 90 : 85) + widening, aspect, nearPlane);
         glRotatef((p.pitch + kick) * 180 / pi, 0, 1, 0);
         glRotatef(-p.yaw * 180 / pi, 0, 0, 1);
         Vec eye = p.eye();
@@ -1104,6 +1105,12 @@ struct View {
                           : p.reload > 0            ? 1 - p.reload / spec.reload
                           : shotAge < spec.interval ? shotAge / spec.interval
                                                     : std::fmod(time, 8.f) / 8.f;
+            // FireAutomaticPostFire is interruptible by firing, drawing and reloading.
+            float recovery = shotAge - spec.interval;
+            if (p.m16 && !p.draw && !p.reload && recovery >= 0 && recovery < 1.02f) {
+                action = "postfire";
+                phase = recovery / 1.02f;
+            }
             float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
             glTranslatef(0, sway * .35f * std::cos(time * 8), sway * .36f * std::sin(time * 16));
             rifleRig(p.m16).draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge);

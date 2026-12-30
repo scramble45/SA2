@@ -1045,6 +1045,7 @@ struct Lobby {
             flag("RELOAD PROGRESS", d.reloadBar);
             flag("DEATH EFFECT", d.death);
             flag("2D PORTRAIT", d.portrait);
+            flag("FIRING EFFECT", d.fireEffect);
             if (button(789, 693, 490, 47, "EDIT CROSSHAIR"))
                 category = 6;
         } else if (category == 5) {

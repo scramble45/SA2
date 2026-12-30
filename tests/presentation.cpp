@@ -4,6 +4,19 @@
 using namespace sa;
 int main() {
     {
+        FireCamera camera;
+        assert(camera.offset(0) == 0 && !camera.blur(0));
+        camera.fire(0);
+        assert(camera.offset(0) == .35f && camera.blur(.079f) && !camera.blur(.08f));
+        assert(std::abs(camera.offset(.09f) - .175f) < .00001f);
+        camera.fire(.108f);
+        assert(std::abs(camera.offset(.108f) - .49f) < .00001f);
+        assert(camera.offset(.29f) == 0);
+        for (int i = 0; i < 12; ++i)
+            camera.fire(1);
+        assert(camera.offset(1) == 3 && camera.offset(1.2f) == 0);
+    }
+    {
         Reticle reticle;
         std::istringstream batch("0.1 0.51 1 0");
         assert(reticle.read(batch) && reticle.frame() == 5);

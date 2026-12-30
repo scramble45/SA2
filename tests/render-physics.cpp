@@ -89,6 +89,18 @@ int main() {
         Pawn camera;
         camera.pos = {-1450, 200, 1176.9f};
         camera.pitch = -.3f;
+        {
+            std::vector<unsigned char> normal(960 * 540 * 3), blurred(normal.size());
+            for (bool firing : {false, true}) {
+                post.beginScene();
+                view.scene(camera, referenceAspect, 0, 0, 0, .35f);
+                post.apply(&view.env, 50, firing);
+                glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE,
+                             firing ? blurred.data() : normal.data());
+                saveScreen(firing ? "fire-blur" : "fire-clear");
+            }
+            assert(normal != blurred);
+        }
         for (int family = 0; family < int(families.size()); ++family) {
             Pawn shooter = camera;
             shooter.weapon = M4A1;
@@ -130,6 +142,12 @@ int main() {
                                    std::to_string(stage));
                 }
             }
+            shooter.draw = shooter.reload = 0;
+            view.scene(camera, referenceAspect, 0);
+            view.weapon(shooter, referenceAspect, 1, .618f);
+            assert(glGetError() == GL_NO_ERROR);
+            if (!family)
+                saveScreen("m16-recovery");
             shooter.m16 = false;
             shooter.ak47 = true;
             assert(view.hasG400);

@@ -43,13 +43,15 @@ int main() {
         assert(std::equal(actual, actual + 7, table[i]));
     }
     Options saved;
+    assert(saved.fireEffect);
+    saved.fireEffect = 0;
     for (int i : {0, 1, 2, Options::uncapped}) {
         saved.fps = i;
         assert(saved.write());
         Options check;
         check.read();
         constexpr int caps[] = {120, 84, 62, 0};
-        assert(check.fps == i && check.cap() == caps[i]);
+        assert(!check.fireEffect && check.fps == i && check.cap() == caps[i]);
     }
     prefs.fps = Options::uncapped;
     pace(SDL_GetPerformanceCounter());
