@@ -153,6 +153,8 @@ struct Game {
         stream.output = "SA2R4 " + name + "\n";
         if (secondary == Lobby::magnumCard)
             stream.output += "CQ_MG1\nCQ_Secondary Magnum\n";
+        if (primary == Lobby::mp5Card)
+            stream.output += "CQ_MP5\n";
         if (primary != M4A1)
             stream.output += std::string("CQ_Primary ") + Lobby::card(primary).name + "\n";
         if (listedID)
@@ -374,6 +376,8 @@ struct Game {
                     stream.output += "CQ_SR1\n";
                 else if (capability == "MG1" && std::ifstream("assets/Magnum/weapon.bin").good())
                     stream.output += "CQ_MG1\n";
+                else if (capability == "MP5" && view.hasMP5)
+                    stream.output += "CQ_MP5\n";
                 else if (capability == "M16" && view.hasM16)
                     stream.output += "CQ_M16\n";
                 else if (capability == "G4" && view.hasG400) {
@@ -545,6 +549,14 @@ struct Game {
             extension.clear();
             in >> extension;
         }
+        unsigned mp5Mask = 0;
+        if (extension == "MP5") {
+            if (!view.hasMP5 || !(in >> mp5Mask) || mp5Mask >= (1u << n) ||
+                (mp5Mask & (rifles | m16Mask | trgMask)))
+                return false;
+            extension.clear();
+            in >> extension;
+        }
         bool hasSpread = extension == "SP1";
         if (!extension.empty() && (!hasSpread || !authoritative.read(in)))
             return false;
@@ -559,6 +571,7 @@ struct Game {
                 p.reload < 0 || p.reload > reloadTime || p.hp < 0 || p.hp > 100 || p.shots < 0)
                 return false;
             p.ak47 = rifles & (1u << i);
+            p.mp5 = mp5Mask & (1u << i);
             p.m16 = m16Mask & (1u << i);
             p.magnum = magnumMask & (1u << i);
             p.trg = trgMask & (1u << i);
@@ -567,7 +580,7 @@ struct Game {
                 p.scopedShot = (scopedShots >> i) & 1u;
             if ((p.zoom || p.scopedShot == 1) && (!p.sniper() || !p.hp))
                 return false;
-            if ((p.ak47 || p.m16 || p.trg) && p.weapon == M4A1) {
+            if ((p.ak47 || p.mp5 || p.m16 || p.trg) && p.weapon == M4A1) {
                 p.reload *= p.item().reload / reloadTime;
                 p.draw *= p.item().swap / loadout[M4A1].swap;
             }
@@ -577,7 +590,7 @@ struct Game {
                 auto &old = pawns.at(p.id);
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
-                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47 && p.m16 == old.m16 && p.trg == old.trg;
+                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47 && p.mp5 == old.mp5 && p.m16 == old.m16 && p.trg == old.trg;
                 if (p.id == id && p.hp && p.zoom != old.zoom) {
                     zoomChange = clock;
                     previousZoom = old.zoom;
@@ -598,6 +611,7 @@ struct Game {
                     if (p.draw > 0)
                         sound.play(p.weapon == Gurkha ? "knife-equip"
                                    : p.sniper() ? "trg-equip"
+                                   : p.weapon == M4A1 && p.mp5 ? "mp5-equip"
                                    : p.weapon == M4A1 && p.m16 ? "m16-equip"
                                    : p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-equip")
                                        ? "ak-equip"
@@ -625,6 +639,8 @@ struct Game {
                                           : (p.emptyReload ? "reload" : "tactical");
                     if (p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-reload"))
                         cue = p.emptyReload ? "ak-empty-reload" : "ak-reload";
+                    if (p.weapon == M4A1 && p.mp5)
+                        cue = p.emptyReload ? "mp5-empty-reload" : "mp5-reload";
                     if (p.weapon == M4A1 && p.m16)
                         cue = p.emptyReload ? "m16-empty-reload" : "m16-reload";
                     if (p.sniper())
@@ -1003,7 +1019,7 @@ int main(int argc, char **argv) try {
     bool maximum = false, manual = false;
     float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
-    bool demo = false, quick = false, ak47 = false, m16 = false, trg = false, magnum = false;
+    bool demo = false, quick = false, mp5 = false, ak47 = false, m16 = false, trg = false, magnum = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
         if (opt == "--check-server")
@@ -1041,9 +1057,10 @@ int main(int argc, char **argv) try {
                 throw std::runtime_error("Expected --secondary USP45 or Magnum");
             magnum = val == "Magnum";
         } else if (opt == "--primary") {
-            if (val != "M4A1" && val != "AK47" && val != "M16" && val != "TRG21")
-                throw std::runtime_error("Expected --primary M4A1, AK47, M16 or TRG21");
+            if (val != "M4A1" && val != "AK47" && val != "M16" && val != "TRG21" && val != "MP5")
+                throw std::runtime_error("Expected --primary M4A1, AK47, M16, TRG21 or MP5");
             trg = val == "TRG21";
+            mp5 = val == "MP5";
             m16 = val == "M16";
             ak47 = val == "AK47";
             if (ak47 && !std::ifstream("assets/AK47/weapon.bin"))
@@ -1165,6 +1182,11 @@ int main(int argc, char **argv) try {
             if (!lobby.trgAvailable)
                 throw std::runtime_error("Missing TRG21 game data");
             lobby.primary = Lobby::trgCard;
+        }
+        if (mp5) {
+            if (!lobby.mp5Available)
+                throw std::runtime_error("Missing MP5 game data");
+            lobby.primary = Lobby::mp5Card;
         }
         if (m16) {
             if (!lobby.m16Available)
@@ -1305,6 +1327,8 @@ int main(int argc, char **argv) try {
                             !g.self.reserve && !g.grenadeSelected && !attacks.waitFire) {
                             if (g.self.sniper())
                                 audio.play("trg-dry");
+                            else if (g.self.weapon == M4A1 && g.self.mp5)
+                                audio.play("mp5-dry");
                             else if (g.self.weapon == USP45)
                                 audio.play(g.self.magnum ? "magnum-dry" : "usp-dry");
                         }

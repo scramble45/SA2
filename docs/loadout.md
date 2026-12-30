@@ -212,3 +212,9 @@ Run `python3 tools/weapon_fx.py` to refresh the TRG21 effects in `weapon-fx/burs
 Run `python3 tools/sidearms.py --weapon Magnum` for the weapon and character motion. The original reload prop is visible in first person and excluded from the rigid third-person grip. Run `python3 tools/loadout_audio.py` for the six sound effects. The third-person shot cue in export 7 of the Magnum sound package references a distant shot from the Anaconda bank. That bank also supplies dry fire.
 
 A peer opts into the MG1 snapshot field with `CQ_MG1` and may then send `CQ_Secondary Magnum` or `CQ_Secondary USP45` before joining. The mask follows any sniper fields and precedes the owner spread correction. Each bit identifies a Magnum loadout in snapshot order, including when the primary is in hand. Peers without MG1 see the standard pistol slot.
+
+### MP5
+
+The multiplayer archetype in `SA2Weapon_MP5.upk` export 119 specifies 30 rounds in the magazine and 120 in reserve, 52 base damage, a 6,950-unit trace and a 0.096-second firing interval. Draw takes 0.935 seconds. Both reloads take 2.52 seconds. Clips 74 and 73 transfer ammunition at 2.059703 and 2.249101 seconds respectively.
+
+The first-person rig uses 522 paired samples from `Anim_PC_FP_MP5.upk`. The lobby and remote model omit the spare magazine. Third-person movement and grip still use the shared rifle poses. The muzzle uses systems 21562 and 21563, with pistol shells 21568 and 21569. The client requests MP5 replication before selecting the weapon. Older clients continue to see a standard rifle.

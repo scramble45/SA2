@@ -155,6 +155,23 @@ int main() {
         assert(sound.voices[1].sample == &sound.clips.at("magnum-near"));
         assert(sound.voices[2].sample == &sound.clips.at("magnum-far"));
         other.magnum = false;
+        other.weapon = M4A1;
+        other.mp5 = true;
+        for (bool legacy : {false, true}) {
+            prefs.gunStyle = legacy;
+            reset();
+            sound.queueShot(other, other, 60, 1);
+            sound.flushShots(world);
+            assert(sound.voices[1].sample == &sound.clips.at(legacy ? "sa1-mp5-shot" : "mp5-shot"));
+            reset();
+            sound.queueShot(p, other, 60, 1);
+            sound.flushShots(world);
+            assert(sound.voices[1].sample == &sound.clips.at(legacy ? "sa1-mp5-near" : "mp5-near"));
+            if (!legacy)
+                assert(sound.voices[2].sample == &sound.clips.at("mp5-far"));
+        }
+        prefs.gunStyle = false;
+        other.mp5 = false;
         reset();
         // A wall at 7700 is within AK range, beyond the M4 and pistol.
         world.boxes.push_back({{7700, -10, -100}, {7710, 10, 200}});

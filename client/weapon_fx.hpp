@@ -27,11 +27,11 @@ class WeaponFX {
     struct Shot {
         int slot, serial, tick;
         float start;
-        bool ak47, m16, trg, drawn = false;
+        bool ak47, m16, trg, mp5, drawn = false;
     };
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
-    std::array<std::array<std::vector<Layer>, 8>, 12> systems;
+    std::array<std::array<std::vector<Layer>, 8>, 14> systems;
     Fractures fractures;
     MetalTrails trails;
     BlastMesh blastMeshes;
@@ -58,6 +58,7 @@ class WeaponFX {
     std::map<std::string, std::array<std::vector<Layer>, 8>> blasts;
     std::vector<Blast> active;
     static constexpr float boltDelay = .5354f;
+    Vec mp5Sockets[3]{};
     Vec trgSockets[3] = {{88.578323f, 0, 7}, {9.238319f, 1.055205f, 7.25f},
                          {17.75094f, -8.300469f, 13.75f}};
     Vec sockets[6];
@@ -102,7 +103,7 @@ class WeaponFX {
             if (!(in >> v) || !(v.len() < 100))
                 throw std::runtime_error("Invalid effect socket");
         constexpr int ids[] = {21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569,
-                               21564, 21565, 21572, 21573};
+                               21564, 21565, 21572, 21573, 21562, 21563};
         auto readSystem = [&](int type) {
             for (int k = 0; k < 8; ++k) {
                 int id, variant, n;
@@ -130,6 +131,15 @@ class WeaponFX {
                     throw std::runtime_error("Invalid TRG21 socket");
             for (int type = 8; type < 12; ++type)
                 readSystem(type);
+        }
+        if (in >> magic) {
+            if (magic != "MP5")
+                throw std::runtime_error("Unknown SMG effects table");
+            for (auto &v : mp5Sockets)
+                if (!(in >> v) || !(v.len() < 100))
+                    throw std::runtime_error("Invalid MP5 socket");
+            readSystem(12);
+            readSystem(13);
         }
         for (std::string surface : {"Stone", "Clay", "Metal", "Wood", "Water", "StagnantWater"}) {
             auto suffix = surface == "Stone" ? "" : "-" + surface;
@@ -258,7 +268,7 @@ void main() {
         history.erase(std::remove_if(history.begin(), history.end(),
                                      [&](const Shot &s) {
                                          return now - s.start >= lifetime(p) || s.slot != p.weapon ||
-                                                s.ak47 != p.ak47 || s.m16 != p.m16 || s.trg != p.trg || now < s.start;
+                                                s.ak47 != p.ak47 || s.mp5 != p.mp5 || s.m16 != p.m16 || s.trg != p.trg || now < s.start;
                                      }),
                       history.end());
         return history;
@@ -512,7 +522,7 @@ void main() {
                 continue;
             if (history.size() >= 12)
                 history.erase(history.begin());
-            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47, p.m16, p.trg});
+            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47, p.m16, p.trg, p.mp5});
         }
     }
     ~WeaponFX() { glDeleteTextures(1, &sceneCopy); }
@@ -525,12 +535,14 @@ void main() {
     bool sniperEffects() const { return !systems[8][0].empty(); }
     bool installed() const { return !sheets.empty(); }
     Vec socket(int slot, bool shell, bool ak47 = false, bool m16 = false, bool trg = false,
-               bool magnum = false) const {
+               bool magnum = false, bool mp5 = false) const {
         // Pistol_Magnum L0, exports 4 and 5. No shell ejection during firing.
         if (slot == USP45 && magnum)
             return {33.008484f, 0, 7.75f};
         if (trg && slot == M4A1)
             return trgSockets[shell];
+        if (mp5 && slot == M4A1)
+            return mp5Sockets[shell];
         if (m16 && slot == M4A1)
             return m16Sockets[shell];
         return ak47 && slot == M4A1 ? akSockets[shell] : sockets[slot * 2 + shell];
@@ -540,7 +552,7 @@ void main() {
         if (!installed() || p.weapon == Gurkha || !prefs.flash || prefs.lighting > 1 ||
             prefs.effect > 1 || age < 0 || age >= .1f || p.draw > 0)
             return false;
-        auto v = p.weapon == USP45 && p.magnum ? Vec{2.44299f, -6.042855f, 13.5f} : p.sniper() ? trgSockets[2] : p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
+        auto v = p.weapon == USP45 && p.magnum ? Vec{2.44299f, -6.042855f, 13.5f} : p.sniper() ? trgSockets[2] : p.mp5 && p.weapon == M4A1 ? mp5Sockets[2] : p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
         float k = age / .1f, radius = 200 - 20 * k;
         float brightness = .5f + .5f * k;
         GLfloat color[] = {brightness, brightness, brightness * (1 - k * 33 / 255), 1};
@@ -587,14 +599,15 @@ void main() {
                 float age = now - shot.start - (shell && sniper ? boltDelay : 0);
                 if (age < 0)
                     continue;
-                int type = sniper && sniperEffects() ? 8 + 2 * shell + !first
+                int type = shot.mp5 && shot.slot == M4A1 ? (shell ? 6 : 12) + !first
+                           : sniper && sniperEffects() ? 8 + 2 * shell + !first
                                                      : (shell ? 4 : 0) + 2 * shot.slot + !first;
                 for (auto &layer : systems[type][unsigned(shot.serial) % 8]) {
                     bool smoke = layer.sheet == 2860;
                     if (age >= layer.life || (smoke && prefs.effect >= 2) ||
                         (prefs.effect == 3 && !shell && layer.sheet != 2823 && layer.sheet != 2890))
                         continue;
-                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg, p.magnum) + layer.offset +
+                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg, p.magnum, shot.mp5) + layer.offset +
                                 layer.velocity * age + layer.acceleration * (.5f * age * age);
                     Vec center = origin + x * local.x + y * local.y + z * local.z;
                     billboard(layer, center, age, scale, shell ? 2 : smoke ? 1 : 0);

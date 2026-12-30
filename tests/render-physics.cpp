@@ -734,6 +734,22 @@ int main() {
                 saveScreen("burst-" + std::to_string(slot) + "-" + std::to_string(frame));
             }
         }
+        if (std::ifstream("assets/MP5/weapon.bin")) {
+            Pawn shooter = camera, target = p;
+            shooter.weapon = target.weapon = M4A1;
+            shooter.mp5 = target.mp5 = true;
+            shooter.shots = target.shots = 1;
+            for (int stage = 0; stage < 5; ++stage) {
+                float age = stage == 1 ? .012f : stage == 2 ? .20f : 100.f;
+                shooter.reload = target.reload = stage >= 3 ? .9f : 0;
+                shooter.emptyReload = stage == 4;
+                view.scene(camera, referenceAspect, 0);
+                view.actor(target, 4.f + stage, age, &level);
+                view.weapon(shooter, referenceAspect, 4.f + stage, age);
+                assert(view.mp5 && !view.mp5Held.empty() && glGetError() == GL_NO_ERROR);
+                saveScreen("mp5-" + std::to_string(stage));
+            }
+        }
         if (std::ifstream("assets/Magnum/weapon.bin")) {
             Pawn shooter = camera, target = p;
             shooter.weapon = target.weapon = USP45;
