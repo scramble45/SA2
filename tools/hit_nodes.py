@@ -70,7 +70,7 @@ def build(archive, assets, client=False):
             src.seek(vertices * 32, 1)
             dst.write(struct.pack('<4sIII', b'HIT1', 0, count, clips))
             shutil.copyfileobj(src, dst)
-        for suffix in ('.motion', '.actions', '.grenade', '.sniper', '.smg'):
+        for suffix in ('.motion', '.actions', '.grenade', '.sniper', '.smg', '.radio'):
             shutil.copyfile(source.with_suffix(suffix), out / (gender + suffix))
         print(gender, 23, 'hit nodes and', clips, 'movement clips')
 

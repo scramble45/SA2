@@ -147,7 +147,7 @@ def write_motion(output, rig, settings):
         stream.write(aim.tobytes())
 
 
-def action_names(content, grenade=False, sniper=False, smg=False):
+def action_names(content, grenade=False, sniper=False, smg=False, radio=False):
     """Resolve each weapon's original attachment archetype and stance overrides."""
     source = content / secondary.ARCH
     props = models.Package(source / 'WeaponAttachmentProperties/WeaponAttachmentProperties.upk')
@@ -158,6 +158,9 @@ def action_names(content, grenade=False, sniper=False, smg=False):
               'EACTION_PINOUT_TAKEN', 'EACTION_FIRING')
     if sniper or smg:
         stages = ('EACTION_SELECT', 'EACTION_RELOADING', 'EACTION_IDLE', 'EACTION_FIRING')
+    if radio:
+        weapons = ('M4A1', 'USP45', 'Gurkha', 'G400', 'MP5', 'TRG21')
+        stages = tuple('EACTION_RADIOCHAT_' + signal for signal in ('GO', 'BACKUP', 'NO', 'OK', 'HOLD'))
     for slot, weapon in enumerate(weapons):
         pkg = models.Package(source / 'Weapons' / f'SA2Weapon_{weapon}.upk')
         attachment, = [e.name for e in pkg.imports.values() if e.name.startswith('WAProp_')]
@@ -166,7 +169,7 @@ def action_names(content, grenade=False, sniper=False, smg=False):
             parent = props.exports[entry].archetype
             values = props.properties(entry)[0]
             mode = values.get('Mode') or props.properties(parent)[0]['Mode']
-            if mode not in (stages if grenade or sniper or smg else ('EACTION_SELECT', 'EACTION_RELOADING')):
+            if mode not in (stages if grenade or sniper or smg or radio else ('EACTION_SELECT', 'EACTION_RELOADING')):
                 continue
             if weapon in ('AK47', 'Magnum') and mode != 'EACTION_RELOADING':
                 continue
@@ -178,6 +181,8 @@ def action_names(content, grenade=False, sniper=False, smg=False):
                 if weapon in ('AK47', 'Magnum'):
                     # Preserve the original ten entries for older movement banks.
                     key = (10 if weapon == 'AK47' else 12) + crouch
+                if radio:
+                    key = 10*slot + 2*stages.index(mode) + crouch
                 if grenade or smg:
                     key = stages.index(mode)*2 + crouch
                 if sniper:
@@ -186,7 +191,7 @@ def action_names(content, grenade=False, sniper=False, smg=False):
                 if key in actions or info['bLooping'] != looping or info['Rate'] <= 0:
                     raise ValueError(f'Unexpected {attachment} action {mode}')
                 actions[key] = info['AnimName'], info['BlendTime'], info['Rate']
-    if set(actions) != set(range(8 if smg else 12 if sniper else 10 if grenade else 14)):
+    if set(actions) != set(range(60 if radio else 8 if smg else 12 if sniper else 10 if grenade else 14)):
         raise ValueError('Missing attachment action')
     return actions
 
@@ -199,21 +204,38 @@ def action_deltas(pkg, index, bones, inverse, reference=None):
     dr, dt = secondary.local_tracks(pkg, index, bones)
     br, bt = secondary.local_tracks(pkg, base, bones)
     tr, tt = secondary.local_tracks(pkg, target, bones)
+    # Female ADD_RC_Go_AR has a 0.002716 mesh-unit discrepancy on the two
+    # foot IK helpers. Preserve the additive keys used by the game.
+    tolerance = np.full((len(bones), 1), 1e-5)
+    if values['SequenceName'] == 'ADD_RC_Go_AR' and len(bones) == 117:
+        tolerance[np.isin(bones['f0'], [b'Bip_IK_Foot_R', b'Bip_IK_Foot_L'])] = .00272
     if (not values['bIsAdditive'] or not np.allclose(dr @ br[0], tr, rtol=0, atol=2e-6)
-            or not np.allclose(dt + bt[0], tt, rtol=0, atol=1e-5)):
+            or not np.allclose(dt + bt[0], tt, rtol=0, atol=tolerance)):
         raise ValueError(f'Invalid additive target for {values["SequenceName"]}')
     if reference is not None:
         # The locomotion bank starts from the category ready pose. Include its
         # correction so the additive target is exact when stationary.
         rr, rt = secondary.local_tracks(pkg, reference, bones)
         dr, dt = tr @ rr[0].transpose(0, 2, 1), tt - rt[0]
-    # These source clips have no exact half-turns. Recover the shortest
-    # quaternion from the skew part of the validated rotation matrix.
+    # Use the largest diagonal for near-half-turns, where the skew part
+    # alone loses precision. Keep the quaternion on the shortest arc.
     w = .5 * np.sqrt(np.maximum(0, 1 + np.trace(dr, axis1=2, axis2=3)))
-    if w.min() < .001:
-        raise ValueError('Unsupported half-turn in action clip')
     skew = dr - dr.transpose(0, 1, 3, 2)
-    axis = skew[..., [2, 0, 1], [1, 2, 0]] / (4 * w[..., None])
+    axis = skew[..., [2, 0, 1], [1, 2, 0]] / (4 * np.maximum(w[..., None], .01))
+    for frame, joint in zip(*np.where(w < .01)):
+        r = dr[frame, joint]
+        i = np.argmax(r.diagonal())
+        j, k = (i+1) % 3, (i+2) % 3
+        v = axis[frame, joint]
+        v[i] = .5 * np.sqrt(1 + r[i, i] - r[j, j] - r[k, k])
+        v[j] = (r[i, j] + r[j, i]) / (4 * v[i])
+        v[k] = (r[i, k] + r[k, i]) / (4 * v[i])
+        scalar = (r[k, j] - r[j, k]) / (4 * v[i])
+        w[frame, joint] = abs(scalar)
+        if scalar < 0:
+            v *= -1
+    if not np.allclose(np.sum(axis**2, axis=-1) + w*w, 1, atol=.001):
+        raise ValueError('Invalid action rotation')
     # Each skin matrix is animated_rotation @ inverse. Pre-multiplying
     # vectors by inverse.T cancels that bind correction during playback.
     basis = inverse[bones['f3']].transpose(0, 2, 1)
@@ -239,6 +261,8 @@ def write_actions(output, pkg, rig, actions):
         if entry.kind != 'AnimSequence' or '.AnimSets.' not in pkg.path(entry.outer):
             continue
         name = pkg.properties(i)[0]['SequenceName']
+        if output.suffix == ".radio" and pkg.path(entry.outer).split(".")[-1] != "Anim_PC_TP_" + name.split("_")[-1]:
+            continue
         if name in wanted:
             if name in clips:
                 raise ValueError(f'Ambiguous clip {name}')
@@ -261,6 +285,7 @@ def build(archive_path, content, target, families=None):
     sniper = action_names(content, sniper=True)
     smg = action_names(content, smg=True)
     grenade = action_names(content, grenade=True)
+    radio = action_names(content, radio=True)
     with models.source(archive_path) as archive, TemporaryDirectory(dir=target) as temp:
         for gender in ('Male', 'Female'):
             selected = [k for k in dict.fromkeys(families or sidearms.FAMILIES)
@@ -284,7 +309,8 @@ def build(archive_path, content, target, families=None):
                 write_actions(output.with_suffix(".grenade"), pkg, rig, grenade)
                 write_actions(output.with_suffix(".sniper"), pkg, rig, sniper)
                 write_actions(output.with_suffix(".smg"), pkg, rig, smg)
-                print(key, len(clips), 'movement and stance clips,', len(actions)+len(grenade)+len(sniper)+len(smg), 'actions', flush=True)
+                write_actions(output.with_suffix(".radio"), pkg, rig, radio)
+                print(key, len(clips), 'movement and stance clips,', len(actions)+len(grenade)+len(sniper)+len(smg)+len(radio), 'actions', flush=True)
         for file in Path(temp).rglob('*'):
             if file.is_file():
                 destination = target / file.relative_to(temp)
