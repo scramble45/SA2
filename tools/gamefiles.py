@@ -90,6 +90,17 @@ def inventory(root=ROOT):
         add(prefix + "warehouse.bin")
         add(prefix + "light.rgb")
         add(prefix + "light-volume.bin")
+        with add(prefix + "particles.txt").open(encoding="ascii") as table:
+            magic, layers, _ = table.readline().split()
+            if magic != "PS01" or not 0 <= int(layers) <= 64:
+                raise ValueError("Invalid particle table for " + name)
+            for _ in range(int(layers)):
+                material, *textures = map(int, table.readline().split())
+                if material <= 0 or len(textures) != 4:
+                    raise ValueError("Invalid particle material for " + name)
+                for texture in textures:
+                    if texture:
+                        sprite(f"particles/{texture}")
         if name == "Salvatore":
             add(prefix + "flight.txt")
         if name in SCENES:

@@ -3,6 +3,7 @@
 #include "light_volume.hpp"
 #include "locomotion.hpp"
 #include "materials.hpp"
+#include "particles.hpp"
 #include "ragdoll.hpp"
 #include "render.hpp"
 #include "shared.hpp"
@@ -221,6 +222,7 @@ struct Flight {
 };
 struct LevelView {
     Flight flight;
+    Particles particles;
     LightVolume volume;
     using Select = void(APIENTRY *)(GLenum);
     Select active = (Select)SDL_GL_GetProcAddress("glActiveTexture");
@@ -250,6 +252,7 @@ struct LevelView {
         if (std::string(magic, 4) != "WH02")
             throw std::runtime_error("Rebuild Warehouse map");
         flight.read(path);
+        particles.load(path);
         layers = glGenLists(parts.size());
         int layer = -1;
         while (in.peek() != EOF) {
@@ -344,6 +347,7 @@ struct LevelView {
         glDisable(GL_TEXTURE_2D);
         active(GL_TEXTURE0);
         flight.draw(layers + 4, time);
+        particles.draw(time);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         glColor4f(.70f, .80f, 1, .045f * (1 - .27f * prefs.effect));

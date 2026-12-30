@@ -355,7 +355,7 @@ struct Lobby {
         glRotatef(-camera.yaw * 180 / pi, 0, 0, 1);
         auto eye = camera.eye();
         glTranslatef(-eye.x, -eye.y, -eye.z);
-        location.level.draw(location.env, eye.z);
+        location.level.draw(location.env, eye.z, SDL_GetTicks() * .001f);
         previewPost.apply(&location.env);
         stage();
         ui.rect(-margin, 0, 1920 + 2 * margin, 1080, 0x061324, inventory ? .57f : .31f);
@@ -778,7 +778,7 @@ struct Lobby {
                       look(cam.yaw + pi * .5f) * (speed * (k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A]));
             cam.pos.z += speed * (k[SDL_SCANCODE_SPACE] - k[SDL_SCANCODE_LCTRL]);
             viewport();
-            view.scene(cam, stageAspect(), 0);
+            view.scene(cam, stageAspect(), 0, now * .001f);
             previewPost.apply(&view.env);
             stage();
             labelAt(960, 33, 40, scene.title, paper, .5);
