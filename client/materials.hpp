@@ -8,13 +8,13 @@ namespace sa {
 struct FaceProgram : Program {
     // Scoped to a sampled mesh draw on the render thread.
     inline static thread_local FaceProgram *environment = nullptr;
-    GLint metalLoc, eyeLoc, detailLoc, muzzleLoc, sunLoc, coeffLoc, axesLoc;
+    GLint metalLoc, eyeLoc, hairLoc, detailLoc, muzzleLoc, sunLoc, coeffLoc, axesLoc;
     PFNGLUNIFORM3FVPROC Uniform3fv = glProc<PFNGLUNIFORM3FVPROC>("glUniform3fv");
     FaceProgram() {
         link(R"glsl(
 #version 120
 uniform sampler2D baseMap, detailMap;
-uniform bool eye, detailed, muzzle, volume, metal;
+uniform bool eye, hair, detailed, muzzle, volume, metal;
 uniform vec3 sh[9], axes[3], sun;
 vec3 indirect(vec3 n) {
     vec3 w = vec3(dot(n,axes[0]), dot(n,axes[1]), dot(n,axes[2]));
@@ -41,6 +41,14 @@ void main() {
         n = normalize(n + (t * xy.x + b * xy.y) * inversesqrt(len2) * (eye ? 0.28 : 0.65));
     }
     vec3 v = normalize(-point);
+    vec3 strand = vec3(0.);
+    if (hair) {
+        // Preserve coverage on back-facing cards. The blue channel encodes
+        // the tilt of each lock from the V axis of the original diffuse map.
+        if (dot(n, v) < 0.) n = -n;
+        vec3 direction = cross(n, t - b * (material.b * 2. - 1.));
+        strand = direction * inversesqrt(max(dot(direction, direction), 1e-22));
+    }
     vec3 light = gl_LightModel.ambient.rgb * 0.92;
     vec3 highlight = vec3(0.);
     float glint = 0.;
@@ -50,7 +58,17 @@ void main() {
         vec3 l = normalize(gl_LightSource[slot].position.xyz);
         float facing = max(0.0, dot(n, normalize(l + v)));
         light += direct * (0.12 + 0.39 * max(0.0, dot(l, n)));
-        highlight += direct * pow(facing, metal ? mix(18., 110., material.b) : 22.0);
+        if (hair) {
+            // A narrow, near-white reflection and a wider, tinted secondary
+            // lobe run across the fibres as the head turns under the light.
+            float tangent = dot(strand, normalize(l + v));
+            float across = clamp(1. - tangent * tangent, 0., 1.);
+            float primary = pow(across, 42.);
+            float secondary = pow(across, 9.);
+            highlight += direct * facing * (.34 * primary + .48 * secondary * base);
+        } else {
+            highlight += direct * pow(facing, metal ? mix(18., 110., material.b) : 22.0);
+        }
         glint = max(glint, min(1., length(direct) * 2.) * pow(facing, 140.0));
     }
     vec3 flash = vec3(0.);
@@ -88,6 +106,10 @@ void main() {
         vec3 fill = clamp(light, vec3(.18), vec3(1.25));
         vec3 sheen = vec3(.82, .9, 1.) * (.08 + .26 * sky + .45 * rim);
         result += material.a * (sheen * fill + .62 * highlight);
+    } else if (hair) {
+        float rim = pow(1. - clamp(dot(n, v), 0., 1.), 3.);
+        vec3 edge = vec3(.78, .88, 1.) * min(light, vec3(1.)) * (.18 * rim);
+        result += material.a * (highlight + edge);
     } else if (eye) {
         result += vec3((0.45 + 0.55 * material.a) * glint);
     } else {
@@ -112,6 +134,7 @@ void main() {
         Uniform1i(GetUniformLocation(program, "detailMap"), 1);
         metalLoc = GetUniformLocation(program, "metal");
         eyeLoc = GetUniformLocation(program, "eye");
+        hairLoc = GetUniformLocation(program, "hair");
         detailLoc = GetUniformLocation(program, "detailed");
         muzzleLoc = GetUniformLocation(program, "muzzle");
         sunLoc = GetUniformLocation(program, "sun");
@@ -128,10 +151,11 @@ void main() {
         Uniform3fv(sunLoc, 1, &sample.sunlight.x);
         UseProgram(0);
     }
-    void begin(GLuint texture, bool eyes, bool metal = false) {
+    void begin(GLuint texture, bool eyes, bool metal = false, bool hair = false) {
         UseProgram(program);
         Uniform1i(metalLoc, metal && texture);
         Uniform1i(eyeLoc, eyes);
+        Uniform1i(hairLoc, hair && texture);
         Uniform1i(detailLoc, texture != 0);
         Uniform1i(muzzleLoc, glIsEnabled(GL_LIGHT1));
         if (!texture)
