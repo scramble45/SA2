@@ -18,6 +18,7 @@ on:
       - '.dockerignore'
       - 'tools/package_server.py'
       - 'tests/hosting.py'
+      - 'tests/bomb_network.py'
       - 'tests/live_master.py'
       - 'tests/check_release.sh'
       - '.github/workflows/deploy-fly.yml'
@@ -66,10 +67,11 @@ jobs:
           test -n "$FLY_API_TOKEN" || { echo '::error::Set the FLY_API_TOKEN secret in production'; exit 1; }
           flyctl auth docker
           trap 'docker logout registry.fly.io' EXIT
-          image="registry.fly.io/$FLY_APP:sa2-tables-v9"
+          image="registry.fly.io/$FLY_APP:sa2-tables-v10"
           docker pull --platform linux/amd64 "$image"
           docker create --name sa2-data "$image"
           docker cp sa2-data:/game/assets build/assets
+          docker cp sa2-data:/game/objectives build/objectives
           docker rm sa2-data
       - name: Exercise the packaged master directory and match server
         run: make check-hosting

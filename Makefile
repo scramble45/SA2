@@ -125,6 +125,7 @@ build/libwinpthread-1.dll: | build
 
 .PHONY: image-data
 image-data: build/server-static
+	python3 tools/bomb_sites.py
 	python3 tools/level.py --collision build/assets/warehouse.txt
 	python3 tools/navigation.py
 	python3 tools/map_collision.py

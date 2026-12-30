@@ -3,6 +3,8 @@
 !build/
 build/**
 !build/server-static
+!build/objectives/
+!build/objectives/3Supply.txt
 !build/assets/
 build/assets/**
 !build/assets/warehouse.txt

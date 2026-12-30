@@ -1,5 +1,6 @@
 """Opt-in 3Supply directory and round traffic on the local server."""
 from contextlib import ExitStack
+import os
 import socket
 import subprocess
 import time
@@ -18,7 +19,7 @@ with ExitStack() as stack:
     with socket.socket() as reservation:
         reservation.bind(('127.0.0.1', 0))
         address = reservation.getsockname()
-    proc = subprocess.Popen(['build/sa2-server', '--port', str(address[1]), '--assets', 'build/assets',
+    proc = subprocess.Popen([os.environ.get('SA2_BOMB_SERVER', 'build/sa2-server'), '--port', str(address[1]), '--assets', 'build/assets',
                              '--bomb-sites', 'build/objectives'])
     stack.callback(proc.wait, 5)
     stack.callback(proc.terminate)
