@@ -35,6 +35,20 @@ class AK47(unittest.TestCase):
             eye = np.loadtxt(out / 'sight.txt')
             self.assertEqual(list(crosses_axis(out / 'weapon.bin', eye)), [False] * 4)
             self.assertEqual(list(crosses_axis(out / 'sight.bin', eye)), [False, True, False])
+            # The emitter is attached to the side module, not the reflex lens.
+            with (out / 'metal.bin').open('rb') as stream:
+                for size in (512, 256):
+                    self.assertEqual(tuple(np.fromfile(stream, '<u4', 2)), (size, size))
+                    stream.seek(size * size * 4, 1)
+                self.assertEqual(stream.read(4), b'LS01')
+                np.testing.assert_allclose(np.fromfile(stream, '<f4', 9),
+                                           [26.733845, -1.983265, 8.509132, 80, 1.1,
+                                            2.48368, .238797, .204627, .284794], atol=1e-5)
+                mask = np.fromfile(stream, 'u1', 512 * 128).reshape(128, 512)
+                self.assertGreater(mask[64, 0], 220)
+                self.assertLess(mask[:, -32:].max(), 10)
+                self.assertGreater(np.fromfile(stream, 'u1', 256 * 256).reshape(256, 256).std(), 20)
+                self.assertEqual(stream.read(1), b'')
 
     def test_full_rifles(self):
         with TemporaryDirectory() as folder, source() as archive:

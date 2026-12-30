@@ -6,9 +6,9 @@ from PIL import Image
 import numpy as np
 
 if __package__:
-    from . import loadout_audio, models, secondary, sfx, warehouse
+    from . import level, loadout_audio, models, particles, secondary, sfx, warehouse
 else:
-    import loadout_audio, models, secondary, sfx, warehouse
+    import level, loadout_audio, models, particles, secondary, sfx, warehouse
 
 
 def mesh_data(lib, mesh):
@@ -50,6 +50,43 @@ def sockets(pkg, data):
     return sockets
 
 
+def laser_material(lib, mesh, mount, points):
+    """Place the foreground beam on the attachment's particle socket."""
+    pkg, index = lib.lookup(mesh)
+    socket, = [pkg.properties(i)[0] for i, obj in pkg.exports.items()
+               if obj.outer == index and obj.kind == 'SkeletalMeshSocket'
+               and pkg.properties(i)[0]['SocketName'] == 'LaserParticle_socket']
+    origin = mount + points[socket['BoneName']] + socket['RelativeLocation']
+    fx, system = lib.lookup('Weapon_FX_01.Flare.P_WP_LaserSight_01')
+
+    def refs(obj, key):
+        return [i for i, in level._array(fx.properties(obj)[0][key], 'i')]
+
+    emitter, = refs(system, 'Emitters')
+    lod, = refs(emitter, 'LODLevels')
+    props = fx.properties(lod)[0]
+    material = fx.properties(props['RequiredModule'])[0]['Material']
+    beam = fx.properties(props['TypeDataModule'])[0]
+    if (fx.path(material) != 'Env_FX_01.ramp.M_LaserBeam_01' or beam['Sheets'] != 3
+            or any(socket.get('RelativeRotation', ()))):
+        raise ValueError('Unexpected laser sight effect')
+    fields = {k: particles.distribution(fx, i, v)
+              for i in refs(lod, 'Modules') for k, v in fx.properties(i)[0].items()
+              if k in ('Target', 'StartSize', 'ColorOverLife', 'AlphaOverLife')}
+    length, y, z = fields['Target']['Constant']
+    color = fields['ColorOverLife']['samples']
+    if y or z or not np.allclose(color, color[0]):
+        raise ValueError('Unexpected laser direction or color curve')
+    width = fields['StartSize']['Constant'][0]
+    alpha = fields['AlphaOverLife']['Constant']
+    mask = lib.pixels('Env_FX_01.ramp.T_Mask_08_01', 512)
+    noise = lib.pixels('Env_FX_01.Env.T_Env_09', 256)
+    if mask.size != (512, 128) or noise.size != (256, 256):
+        raise ValueError('Unexpected laser mask dimensions')
+    return (pack('<4s9f', b'LS01', *origin, length, width, *color[0], alpha)
+            + mask.getchannel('R').tobytes() + noise.getchannel('R').tobytes())
+
+
 def write_sight(lib, out, rifle, part, info, mounts, batches, images, metals, laser=None):
     sight, = loadout_audio.tagged(rifle, part, 'Meshes', array=True)
     mesh = rifle.path(sight['Mesh1P'])
@@ -82,10 +119,12 @@ def write_sight(lib, out, rifle, part, info, mounts, batches, images, metals, la
     if laser:
         side, = loadout_audio.tagged(rifle, laser, 'Meshes', array=True)
         name = rifle.path(side['Mesh1P'])
-        lamp, faces, _, _ = lod(lib, name, 146, 94471, 4659, 1306)
+        lamp, faces, _, points = lod(lib, name, 146, 94471, 4659, 1306)
         lamp[:, :3] += mounts[side['Socket']]
         batches.append(('laser', lamp[faces.ravel()]))
-        images['laser'] = lib.pixels(name.removesuffix('_L0') + '_D', 1024)
+        metals.append(name.removesuffix('_L0'))
+        images['laser'] = lib.pixels(metals[-1] + '_D', 1024)
+        effect = laser_material(lib, name, mounts[side['Socket']], points)
     out.mkdir(parents=True, exist_ok=True)
     models.write(None, out / 'sight.bin', [batches], images)
     (out / 'sight.txt').write_text(' '.join(map(str, -eye)) + '\n')
@@ -101,6 +140,8 @@ def write_sight(lib, out, rifle, part, info, mounts, batches, images, metals, la
                                           spec.getchannel('A'), spec.convert('L')))
             dest.write(pack('<II', *packed.size))
             dest.write(packed.tobytes())
+        if laser:
+            dest.write(effect)
     print('Sight offset', -eye)
 
 
