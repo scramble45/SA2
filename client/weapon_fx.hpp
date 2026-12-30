@@ -31,7 +31,7 @@ class WeaponFX {
     };
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
-    std::array<std::array<std::vector<Layer>, 8>, 14> systems;
+    std::array<std::array<std::vector<Layer>, 8>, 15> systems;
     Fractures fractures;
     MetalTrails trails;
     BlastMesh blastMeshes;
@@ -103,7 +103,7 @@ class WeaponFX {
             if (!(in >> v) || !(v.len() < 100))
                 throw std::runtime_error("Invalid effect socket");
         constexpr int ids[] = {21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569,
-                               21564, 21565, 21572, 21573, 21562, 21563};
+                               21564, 21565, 21572, 21573, 21562, 21563, 21560};
         auto readSystem = [&](int type) {
             for (int k = 0; k < 8; ++k) {
                 int id, variant, n;
@@ -140,6 +140,11 @@ class WeaponFX {
                     throw std::runtime_error("Invalid MP5 socket");
             readSystem(12);
             readSystem(13);
+        }
+        if (in >> magic) {
+            if (magic != "PistolBig")
+                throw std::runtime_error("Unknown pistol effects table");
+            readSystem(14);
         }
         for (std::string surface : {"Stone", "Clay", "Metal", "Wood", "Water", "StagnantWater"}) {
             auto suffix = surface == "Stone" ? "" : "-" + surface;
@@ -532,6 +537,12 @@ void main() {
             load(input);
     }
     static float lifetime(const Pawn &p) { return p.sniper() ? 1 + boltDelay : 1; }
+    int pistolFlash(const Pawn &p, bool first) const {
+        // Attachment templates differ from the local B93R archetype.
+        bool big = p.magnum || p.pistol == Pistol::DesertEagle || p.pistol == Pistol::Anaconda ||
+                   (!first && p.pistol == Pistol::B93R);
+        return big && !systems[14][0].empty() ? 14 : 2 + !first;
+    }
     bool sniperEffects() const { return !systems[8][0].empty(); }
     bool installed() const { return !sheets.empty(); }
     // L0 muzzle, shell and light sockets from Pistol_Deagle, Anaconda and M93R.
@@ -607,7 +618,8 @@ void main() {
                 float age = now - shot.start - (shell && sniper ? boltDelay : 0);
                 if (age < 0)
                     continue;
-                int type = shot.mp5 && shot.slot == M4A1 ? (shell ? 6 : 12) + !first
+                int type = shot.slot == USP45 && !shell ? pistolFlash(p, first)
+                           : shot.mp5 && shot.slot == M4A1 ? (shell ? 6 : 12) + !first
                            : sniper && sniperEffects() ? 8 + 2 * shell + !first
                                                      : (shell ? 4 : 0) + 2 * shot.slot + !first;
                 for (auto &layer : systems[type][unsigned(shot.serial) % 8]) {

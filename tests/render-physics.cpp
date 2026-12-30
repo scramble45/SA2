@@ -180,6 +180,9 @@ int main() {
             auto folder = "pistols/" + name;
             if (!std::ifstream("assets/" + folder + "/motion.txt"))
                 return;
+            auto &fx = view.weaponFX;
+            assert(fx.pistolFlash(pistol, false) == 14);
+            assert(fx.pistolFlash(pistol, true) == (choice == Pistol::B93R ? 2 : 14));
             auto &rig = view.pistolRig(pistol);
             pistol.pos = level.starts[0].front().pos;
             pistol.yaw = level.starts[0].front().yaw;

@@ -16,6 +16,7 @@ else:
 # First-person and remote flashes followed by first-person and remote casings.
 SYSTEMS = (21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569)
 SMG = (21562, 21563)
+BIG_PISTOL = 21560
 SNIPER = (21564, 21565, 21572, 21573)
 TEXTURES = {-258: 2786, -272: 2840, -273: 2841, -262: 2823, -277: 2860, -301: 2890,
             -304: 2899, -305: 2900, -306: 2901, 13886: 22547, 13887: 22548}
@@ -464,6 +465,8 @@ def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
             print(*socket, file=table)
         for system in SMG:
             write_system(system)
+        print('PistolBig', file=table)
+        write_system(BIG_PISTOL)
 
 
 if __name__ == '__main__':

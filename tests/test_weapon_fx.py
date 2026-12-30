@@ -51,6 +51,17 @@ class WeaponFXTest(unittest.TestCase):
         self.assertEqual([s for s in wf.SYSTEMS + wf.SNIPER + wf.SMG
                           if any(l[1] == 2786 for l in wf.bursts(wp, s))], [21551, 21558, 21565, 21563])
 
+    def test_pistol_flash_assignments(self):
+        wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
+        for name, gun, attachment, first, third in [
+                ('USP45', 25, 27, 21557, 21558), ('B93R', 26, 28, 21557, 21560),
+                ('DesertEagle', 63, 67, 21560, 21560), ('Magnum', 16, 17, 21560, 21560),
+                ('Anaconda', 25, 27, 21560, 21560)]:
+            pkg = fx.Package(fx.SOURCE/f'Archetypes/AT_Original/Weapons/SA2Weapon_{name}.upk')
+            for export, expected in [(gun, first), (attachment, third)]:
+                link = pkg.properties(export)[0]['MuzzleFlashPSCTemplate']
+                self.assertEqual(pkg.path(link), wp.path(expected))
+
     def test_sources(self):
         wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
         env = fx.Package(fx.SOURCE/'FX/Env_FX/Env_FX_01.upk')
@@ -305,7 +316,9 @@ class WeaponFXTest(unittest.TestCase):
                 self.assertEqual(stream.readline().strip(), 'TRG21')
                 for point in wf.trg_sockets(fx.SOURCE):
                     self.assertEqual(tuple(map(float, stream.readline().split())), point)
-                for system in wf.SNIPER + wf.SMG:
+                for system in wf.SNIPER + wf.SMG + (wf.BIG_PISTOL,):
+                    if system == wf.BIG_PISTOL:
+                        self.assertEqual(stream.readline().strip(), 'PistolBig')
                     if system == wf.SMG[0]:
                         self.assertEqual(stream.readline().strip(), 'MP5')
                         for point in wf.mp5_sockets(fx.SOURCE):
@@ -317,6 +330,9 @@ class WeaponFXTest(unittest.TestCase):
                         data = np.asarray([stream.readline().split() for _ in range(size)], float)
                         self.assertEqual(data.shape, (size, 106))
                         self.assertTrue(np.isfinite(data).all())
+                        if system == wf.BIG_PISTOL:
+                            np.testing.assert_array_equal(data[:, 1], [2860, 2823])
+                            np.testing.assert_allclose(data[:, 3], [.5, .08])
                         if system == 21565:
                             self.assertEqual(sum(data[:, 0] == 21445), 3)
                         if system >= 21572:
