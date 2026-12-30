@@ -1032,8 +1032,15 @@ struct Lobby {
             cycle("SCREEN MODE", d.mode, {"BORDERLESS", "WINDOWED", "FULLSCREEN"});
             slider("BRIGHTNESS", d.brightness, 0, 100);
             auto levels = {"HIGH", "MEDIUM", "LOW", "LOWEST"};
-            if (cycle("QUALITY", d.quality, levels))
-                d.preset(d.quality);
+            int quality = d.maxGraphics() ? 0 : d.quality + 1;
+            if (cycle("QUALITY", quality, {"MAX GRAPHICS", "HIGH", "MEDIUM", "LOW", "LOWEST"})) {
+                if (quality == 0)
+                    d.setMaxGraphics();
+                else {
+                    d.preset(quality - 1);
+                    d.ssaa = 0;
+                }
+            }
             cycle("MAX FPS", d.fps, {"120", "84", "62", "Uncapped"});
             cycle("DYNAMIC SHADOWS", d.shadow, {"ON", "OFF"});
             cycle("AMBIENT OCCLUSION", d.ao, {"ON", "OFF"});

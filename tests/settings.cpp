@@ -46,6 +46,21 @@ int main() {
         int actual[] = {o.shadow, o.ao, o.lighting, o.level, o.texture, o.effect, o.character};
         assert(std::equal(actual, actual + 7, table[i]));
     }
+    Options maximum;
+    assert(!maximum.maxGraphics() && maximum.cap() == 62);
+    maximum.width = 3440;
+    maximum.height = 1440;
+    maximum.mode = 2;
+    maximum.brightness = 70;
+    maximum.preset(3);
+    maximum.setMaxGraphics();
+    assert(maximum.maxGraphics() && maximum.cap() == 0 && maximum.ssaa);
+    assert(maximum.write());
+    Options loaded;
+    loaded.read();
+    assert(loaded.maxGraphics() && !loaded.differentDisplay(maximum) && loaded.brightness == 70);
+    loaded.texture = 1;
+    assert(!loaded.maxGraphics());
     Options saved;
     assert(saved.fireEffect);
     saved.fireEffect = 0;

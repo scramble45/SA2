@@ -182,6 +182,16 @@ struct Options {
         lighting = level = texture = effect = value;
         character = value == 0 ? 0 : value == 3 ? 2 : 1;
     }
+    // Keep saved quality indices and individual overrides compatible with older clients.
+    bool maxGraphics() const {
+        return ssaa && fps == uncapped && !shadow && !ao && !lighting && !level &&
+               !texture && !effect && !character;
+    }
+    void setMaxGraphics() {
+        preset(0);
+        ssaa = 1;
+        fps = uncapped;
+    }
     void style(int sa2) {
         fov = sa2;
         width = 1280;

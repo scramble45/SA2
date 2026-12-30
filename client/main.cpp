@@ -1467,9 +1467,7 @@ int main(int argc, char **argv) try {
         prefs.mode = 1;
     }
     if (maximum) {
-        prefs.preset(0);
-        prefs.ssaa = 1;
-        prefs.fps = Options::uncapped;
+        prefs.setMaxGraphics();
         SDL_DisplayMode desktop{};
         if (!manual && !SDL_GetDesktopDisplayMode(0, &desktop)) {
             width = prefs.width = desktop.w;

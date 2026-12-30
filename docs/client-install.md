@@ -82,6 +82,8 @@ In **Options → Graphics → Max FPS**, choose **Uncapped** and press **Apply**
 
 The previous game data still loads. To see the new player animations, light samples, fire, smoke and weapon effects, merge the updated `build/assets` folder into your installation on either platform. The new files also include a lighting volume and particle table in each `maps/<level>/` folder. Replace the executable at the same time. Keep your own `build/master.cfg` and `build/sa2-settings.ini`.
 
+Choose **Options → Graphics → Quality → Max Graphics** and apply to enable the highest detail, shadows, ambient occlusion, 4× supersampling and uncapped FPS. This keeps your resolution, screen mode and brightness. Choosing a lower quality disables supersampling and leaves the FPS setting independent.
+
 Under **Options → Graphics → Max FPS**, select **Uncapped** to remove the game's frame limit. A new profile starts at 62 FPS. The 84 and 120 FPS choices are still available. Use `--uncapped` for a single launch or `--max-graphics` for the highest preset with no cap. The maximum flag also enables **Graphics → Supersampling → 4X**. This renders twice the width and height for smoother edges. Leave it off for higher frame rates or lower GPU memory use. It defaults to off and skips doubling above a 4K pixel budget or the hardware size limit. Graphics drivers and desktop compositors can still limit the display rate.
 
 ### Bomb Mission preview (v0.1.61)
