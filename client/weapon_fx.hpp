@@ -2,6 +2,7 @@
 #include "sprite.hpp"
 #include "fractures.hpp"
 #include "blast_mesh.hpp"
+#include "metal_trails.hpp"
 #include <map>
 
 namespace sa {
@@ -10,7 +11,7 @@ namespace sa {
 class WeaponFX {
     using Key = std::array<float, 7>;
     struct Layer {
-        int sheet, grid;
+        int emitter, sheet, grid;
         float life, turn, spin, delay = 0;
         Vec offset, velocity, acceleration;
         std::array<Key, 13> keys;
@@ -32,6 +33,7 @@ class WeaponFX {
     std::map<int, Sprite> sheets;
     std::array<std::array<std::vector<Layer>, 8>, 12> systems;
     Fractures fractures;
+    MetalTrails trails;
     BlastMesh blastMeshes;
     struct Blast {
         Vec pos;
@@ -40,6 +42,7 @@ class WeaponFX {
         std::string surface;
         Vec normal, right, up;
         std::vector<Fractures::Particle> debris;
+        std::vector<MetalTrails::Spark> sparks;
     };
     std::map<std::string, std::array<std::vector<Layer>, 8>> blasts;
     std::vector<Blast> active;
@@ -63,8 +66,7 @@ class WeaponFX {
         for (Layer &p : layers) {
             if (blast && (!(in >> p.delay) || !(p.delay >= 0 && p.delay < 3)))
                 throw std::runtime_error("Invalid explosion delay");
-            int emitter;
-            if (!(in >> emitter >> p.sheet >> p.grid >> p.life >> p.turn >> p.spin >> p.offset >>
+            if (!(in >> p.emitter >> p.sheet >> p.grid >> p.life >> p.turn >> p.spin >> p.offset >>
                   p.velocity >> p.acceleration) ||
                 !(p.life > 0 && p.life <= (blast ? 7 : 1)) ||
                 (p.grid != 1 && p.grid != 4 &&
@@ -326,7 +328,27 @@ void main() {
             std::hypot(normal.x, normal.y) > .0001f ? Vec{-normal.y, normal.x, 0}.unit() : Vec{0, 1, 0};
         Vec up = cross(normal, right);
         active.push_back({pos, now, seed % 8, surface, normal, right, up,
-                          fractures.spawn(surface, seed % 8, pos, normal, right, up)});
+                          fractures.spawn(surface, seed % 8, pos, normal, right, up), {}});
+        if (surface == "Metal" && prefs.effect < 2) {
+            const auto &sources = trails.variants[seed % 8];
+            auto &sparks = active.back().sparks;
+            auto rotate = [&](Vec v) { return normal * v.x + right * v.y + up * v.z; };
+            for (const auto &layer : blasts.at(surface)[seed % 8]) {
+                if (layer.emitter != 21189 || sparks.size() >= sources.size())
+                    continue;
+                const auto &source = sources[sparks.size()];
+                auto &spark = sparks.emplace_back();
+                spark.body.life = layer.life;
+                spark.body.pos = pos + rotate(source.offset);
+                spark.body.velocity = rotate(layer.velocity);
+                spark.body.acceleration = layer.acceleration;
+                spark.body.hits = source.hits;
+                spark.body.damping = source.damping;
+                spark.size = source.size;
+                spark.duration = source.duration;
+                spark.path.push_back({spark.body.pos, 0});
+            }
+        }
     }
     void drawExplosions(float now, const Receiver *level = nullptr) {
         active.erase(
@@ -352,15 +374,31 @@ void main() {
         for (const auto &blast : active)
             blastMeshes.draw(blast.surface, blast.variant, now - blast.start, blast.pos, blast.normal,
                        blast.right, blast.up, program, kind, tint, alpha);
+        for (auto &blast : active) {
+            for (auto &spark : blast.sparks)
+                spark.advance(now - blast.start, trails.spacing, level);
+            trails.draw(blast.sparks, now - blast.start, now, m);
+        }
+        program.UseProgram(program.program);
         glPushMatrix();
         glLoadIdentity();
-        for (const auto &blast : active)
+        for (const auto &blast : active) {
+            size_t sparkIndex = 0;
             for (const auto &layer : blasts.at(blast.surface)[blast.variant]) {
+                size_t source = layer.emitter == 21189 ? sparkIndex++ : 0;
                 float age = now - blast.start - layer.delay;
                 if (age < 0 || age >= layer.life || (prefs.effect >= 2 && layer.delay > .6f))
                     continue;
                 Vec q = layer.offset + layer.velocity * age + layer.acceleration * (.5f * age * age);
                 Vec v = blast.pos + blast.normal * q.x + blast.right * q.y + blast.up * q.z;
+                if (layer.emitter == 21189 && !blast.sparks.empty()) {
+                    if (source >= blast.sparks.size())
+                        continue;
+                    const auto &spark = blast.sparks[source];
+                    if (!spark.alive)
+                        continue;
+                    v = spark.head(age);
+                }
                 Vec center{m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12],
                            m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13],
                            m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14]};
@@ -388,6 +426,7 @@ void main() {
                 }
                 billboard(layer, center, age, 1, mode);
             }
+        }
         program.UseProgram(0);
         glPopMatrix();
         glPopAttrib();

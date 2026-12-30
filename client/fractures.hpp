@@ -11,26 +11,31 @@ struct Fractures {
         std::array<Vec, 13> colors;
         static Vec product(Vec a, Vec b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
         Vec travel(float t) const { return velocity * t + acceleration * (.5f * t * t); }
+        bool stepOnce(const Receiver *level) {
+            if ((ticks + 1) / 60.f >= life)
+                return false;
+            Vec step = travel(dt), point, normal;
+            angle = angle + spin * dt;
+            velocity = velocity + acceleration * dt;
+            time = ++ticks / 60.f;
+            if (level && hits && level->trace(pos, step.unit(), step.len() + .051f, point, normal)) {
+                if (--hits == 0) {
+                    life = 0;
+                    return false;
+                }
+                pos = point + normal * .1f;
+                velocity = product(velocity - normal * (2 * velocity.dot(normal)), damping);
+                spin = product(spin, spinDamping);
+            } else
+                pos = pos + step;
+            return true;
+        }
         bool advance(float age, const Receiver *level) {
             if (age < time || age >= life)
                 return false;
-            while (ticks < int(age * 60)) {
-                Vec step = travel(dt), point, normal;
-                angle = angle + spin * dt;
-                velocity = velocity + acceleration * dt;
-                time = ++ticks / 60.f;
-                if (level && hits &&
-                    level->trace(pos, step.unit(), step.len() + .051f, point, normal)) {
-                    if (--hits == 0) {
-                        life = 0;
-                        return false;
-                    }
-                    pos = point + normal * .1f;
-                    velocity = product(velocity - normal * (2 * velocity.dot(normal)), damping);
-                    spin = product(spin, spinDamping);
-                } else
-                    pos = pos + step;
-            }
+            while (ticks < int(age * 60))
+                if (!stepOnce(level))
+                    return false;
             return true;
         }
     };

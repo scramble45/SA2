@@ -77,6 +77,24 @@ int main() {
             assert(slow.hits == 1 && slow.velocity.z > 0);
             assert((slow.pos - fast.pos).len() < .001f && (slow.angle - fast.angle).len() < .001f);
             assert(!slow.advance(.5f, &floor));
+            MetalTrails trails;
+            assert(trails.spacing == 30 && trails.variants[0].size() >= 4);
+            MetalTrails::Spark ribbon;
+            ribbon.duration = .6f;
+            ribbon.body.life = 1;
+            ribbon.body.velocity = {600, 0, 0};
+            ribbon.path.push_back({{}, 0});
+            auto smooth = ribbon;
+            ribbon.advance(.25f, trails.spacing, nullptr);
+            for (int i = 1; i <= 60; ++i)
+                smooth.advance(i / 240.f, trails.spacing, nullptr);
+            assert(ribbon.path.size() == 6 && smooth.path.size() == ribbon.path.size());
+            for (size_t i = 0; i < ribbon.path.size(); ++i) {
+                assert(std::abs(ribbon.path[i].pos.x - i * 30.f) < .001f);
+                assert((smooth.path[i].pos - ribbon.path[i].pos).len() < .001f);
+            }
+            ribbon.advance(1.7f, trails.spacing, nullptr);
+            assert(ribbon.path.empty() && !ribbon.alive);
             auto clay = fragments.sets.at("Clay").variants[0][0];
             clay.pos = wood.pos;
             clay.velocity = wood.velocity;

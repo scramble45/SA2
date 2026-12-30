@@ -136,7 +136,24 @@ class WeaponFXTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             out = Path(d)
             wf.build(out=out)
-            self.assertEqual(len(list(out.glob('*.rgba'))), 35)
+            self.assertEqual(len(list(out.glob('*.rgba'))), 38)
+            with (out/'metal-trails.txt').open() as stream:
+                self.assertEqual(stream.readline().split(), ['MT01', '8', '30.0'])
+                curve = np.array([stream.readline().split() for _ in range(13)], float)
+                self.assertEqual(curve.shape, (13, 5))
+                self.assertTrue((np.diff(curve[:, 0]) > 0).all())
+                self.assertEqual(curve[-1, 4], 0)
+                counts = set()
+                for _ in range(8):
+                    count = int(stream.readline())
+                    counts.add(count)
+                    rows = np.array([stream.readline().split() for _ in range(count)], float)
+                    self.assertEqual(rows.shape, (count, 9))
+                    self.assertTrue((np.linalg.norm(rows[:, :3] - [50, 0, 0], axis=1) <= 30).all())
+                    self.assertTrue(np.isin(rows[:, 3], [1, 2]).all())
+                    self.assertTrue(((rows[:, 7] >= .5) & (rows[:, 7] <= .8)).all())
+                self.assertEqual(counts, {4, 5, 6})
+                self.assertFalse(stream.read())
             with (out/'chips.txt').open() as stream:
                 self.assertEqual(stream.readline().strip(), 'CH01 8 102')
                 vertices = np.asarray([stream.readline().split() for _ in range(102)], float)

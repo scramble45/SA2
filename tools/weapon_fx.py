@@ -295,7 +295,47 @@ def water_meshes(wp, env, out):
                     print(mesh_particle(fields, rng), file=table)
 
 
+def metal_trails(wp, out):
+    props = lambda i: wp.properties(i)[0]
+    def dist(i, key):
+        return fx.distribution(wp, i, props(i)[key])
+    def lod(i):
+        return props(fx._array(props(i)['LODLevels'], 'i')[0][0])
+    emitters = fx._array(props(BLAST_SYSTEMS['Metal'])['Emitters'], 'i')
+    source = props(20396)
+    if ((21185,) not in emitters or (21189,) not in emitters or
+            source['SourceMethod'] != 'PET2SRCM_Particle' or
+            props(21189)['EmitterName'] != source['SourceName'] or
+            props(lod(21185)['RequiredModule'])['Material'] != 13890):
+        raise ValueError('Unexpected metal ribbon system')
+    for sheet in (22558, 22559, 22560):
+        fx.save(out, str(sheet), fx.texture(wp, wp.exports[sheet].name))
+    spacing = props(20217)['UnitScalar'] / dist(20217, 'SpawnPerUnit')['Constant']
+    burst, = loadout_audio.tagged(wp, lod(21189)['SpawnModule'], 'BurstList', array=True)
+    rng = np.random.default_rng(21185)
+    def sample_field(i, key):
+        return fx.draw(dist(i, key), rng, {})
+    with (out/'metal-trails.txt').open('w', encoding='ascii', newline='\n') as table:
+        print('MT01', VARIANTS, spacing, file=table)
+        keys = np.column_stack([sample_field(19115, 'LifeMultiplier')[:, 0],
+                                sample_field(16021, 'ColorOverLife'), sample_field(16021, 'AlphaOverLife')])
+        np.savetxt(table, keys, fmt='%.8g')
+        for _ in range(VARIANTS):
+            count = rng.integers(burst['CountLow'], burst['Count'] + 1)
+            print(count, file=table)
+            for _ in range(count):
+                # The source has both an initial location and a sphere module.
+                axis = rng.normal(size=3)
+                offset = sample_field(16970, 'StartLocation') + axis / np.linalg.norm(axis) * (
+                    rng.random() ** (1/3) * sample_field(17288, 'StartRadius'))
+                row = [*offset, round(float(sample_field(15792, 'MaxCollisions'))),
+                       *sample_field(15792, 'DampingFactor'), float(sample_field(16547, 'Lifetime')),
+                       sample_field(18617, 'StartSize')[0]]
+                print(*(f'{v:.8g}' for v in row), file=table)
+
+
 def explosion(wp, env, out):
+    metal_trails(wp, out)
     chips(wp, env, out)
     water_meshes(wp, env, out)
     fractures(wp, out)
