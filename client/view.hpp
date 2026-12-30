@@ -1079,9 +1079,10 @@ struct View {
         size_t b = animated ? 0 : std::min(a + stride, poses->size() - stride);
         float k = prefs.character == 2 ? 0 : frame - int(frame);
         auto *fire = p.weapon == Gurkha ? nullptr : &model.fire[p.weapon];
-        if (fire)
+        bool rifleKick = fire && !(animated && p.sniper() && model.movement.hasSniper());
+        if (rifleKick)
             fire->sample(p, shotAge, stride, model.base);
-        bool firing = fire && fire->weight > 0;
+        bool firing = rifleKick && fire->weight > 0;
         bool standing = !swap && p.hp && !moving && !p.duck;
         bool flash = p.hp && fire && !p.draw && prefs.flash && shotAge >= 0 && shotAge < .055f;
         Vec muzzle{-10000, 0, 0};

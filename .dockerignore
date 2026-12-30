@@ -18,5 +18,6 @@ build/assets/maps/**
 !build/assets/hit-nodes/*.motion
 !build/assets/hit-nodes/*.actions
 !build/assets/hit-nodes/*.grenade
+!build/assets/hit-nodes/*.sniper
 !build/assets/cover.txt
 !build/assets/maps/*/cover.txt

@@ -101,6 +101,26 @@ class Locomotion(unittest.TestCase):
                 self.assertGreater(np.max(np.abs(aim[:, 0] - aim[:, 1])), .1)
                 self.assertEqual(f.read(), b'')
 
+    def test_sniper_actions(self):
+        counts = [34, 34, 96, 96, 61, 81, 61, 81, 46, 46, 46, 46]
+        for prefix in FAMILIES:
+            with self.subTest(model=prefix), (ROOT / (prefix + 'soldier.sniper')).open('rb') as f:
+                magic, bones, total = unpack('<4sII', f.read(12))
+                self.assertEqual((magic, bones, total), (b'ACT1', 117 if '/f_' in prefix else 81, 12))
+                clips = []
+                for index, expected in enumerate(counts):
+                    key, frames, seconds, blend = unpack('<IIff', f.read(16))
+                    self.assertEqual((key, frames), (index, expected))
+                    self.assertAlmostEqual(seconds, (35 if index < 2 else frames-1) / 30, delta=1.e-6)
+                    self.assertAlmostEqual(blend, .15)
+                    data = np.fromfile(f, '<f4', frames*bones*7).reshape(frames, bones, 7)
+                    self.assertTrue(np.isfinite(data).all())
+                    np.testing.assert_allclose(np.linalg.norm(data[..., :4], axis=-1), 1, atol=.003)
+                    if index in (6, 7, 10, 11):
+                        self.assertFalse(np.allclose(data, clips[index-2]))
+                    clips.append(data)
+                self.assertEqual(f.read(), b'')
+
     def test_equipment(self):
         for prefix in FAMILIES:
             name = prefix + 'soldier'

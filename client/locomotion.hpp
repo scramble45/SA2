@@ -39,6 +39,10 @@ struct Locomotion : PoseBank {
         float changed = 0, duration = 0;
         Matrices previous, from, lastGrenade, grenadeFrom;
         int grenadeKey = -1;
+        int sniperKey = -1, lastShots = 0;
+        bool scoped = false, shotScoped = false;
+        float shotStart = -100, sniperStart = 0;
+        Matrices lastSniper, sniperFrom;
         Dynamics hair;
     };
   private:
@@ -46,6 +50,7 @@ struct Locomotion : PoseBank {
     std::vector<Joint> joints;
     std::vector<Offset> aim, interpolated;
     std::array<Action, 10> actions, grenadeActions;
+    std::array<Action, 12> sniperActions;
     Dynamics initialHair;
     Matrices extra, correction;
     unsigned spine = 0, helper = 0;
@@ -71,7 +76,7 @@ struct Locomotion : PoseBank {
                 throw std::runtime_error("Invalid movement offset");
     }
 
-    void loadActions(const std::string &path, std::array<Action, 10> &bank) {
+    template <size_t N> void loadActions(const std::string &path, std::array<Action, N> &bank) {
         std::ifstream file(path, std::ios::binary);
         if (!file)
             return;
@@ -141,6 +146,7 @@ struct Locomotion : PoseBank {
         if (data.peek() != EOF)
             throw std::runtime_error("Unexpected movement data");
         loadActions(path + ".actions", actions);
+        loadActions(path + ".sniper", sniperActions);
         if (groups == 4)
             loadActions(path + ".grenade", grenadeActions);
         // The preview uses the same PSK in the same bone order. Reuse any
@@ -259,6 +265,39 @@ struct Locomotion : PoseBank {
         adjust(interpolated.data(), weight, true);
     }
 
+    void sniperPose(State &s, const Pawn &p, float time) {
+        // The bolt drops zoom on the firing tick. Retain the preceding stance
+        // for the shot, even if the player changes scope during the cycle.
+        if (s.sniperKey >= 0 && p.shots > s.lastShots) {
+            s.shotStart = time;
+            s.shotScoped = s.scoped;
+        }
+        s.lastShots = p.shots;
+        s.scoped = p.zoom != 0;
+        int key = 4 + 2 * s.scoped + p.duck;
+        float age = time - s.shotStart;
+        if (p.draw > 0 || p.reload > 0) {
+            key = (p.reload > 0 ? 2 : 0) + p.duck;
+            age = p.reload > 0 ? p.item().reload - p.reload : p.item().swap - p.draw;
+            s.shotStart = -100;
+        } else if (age >= 0 && age < p.item().interval)
+            key = 8 + 2 * s.shotScoped + p.duck;
+        bool idle = key >= 4 && key < 8;
+        if (key != s.sniperKey) {
+            s.sniperFrom = std::move(s.lastSniper);
+            s.sniperStart = time;
+            s.sniperKey = key;
+        }
+        const auto &clip = sniperActions[key];
+        float elapsed = time - s.sniperStart;
+        applyAction(clip, idle ? std::fmod(elapsed, clip.seconds) : age, 1);
+        if (!s.sniperFrom.empty() && elapsed < clip.blend) {
+            blend(s.sniperFrom, 1 - elapsed / clip.blend);
+            normalize();
+        }
+        s.lastSniper = current;
+    }
+
     static bool onLadder(const Pawn &p, const World *world, float horizontal) {
         if (!world || p.ground || horizontal > .1f || std::abs(p.vel.z) > 211)
             return false;
@@ -349,6 +388,8 @@ struct Locomotion : PoseBank {
     }
 
   public:
+    bool hasSniper() const { return !sniperActions.front().keys.empty(); }
+
     static Matrix recoil(Matrix base, const Matrix &delta) {
         // Restore a rigid rotation after linear blending between firing keys.
         Vec x = column(delta, 0).unit(), z = cross(x, column(delta, 1)).unit();
@@ -441,6 +482,12 @@ struct Locomotion : PoseBank {
         }
         normalize();
         s.previous = current;
+        bool sniper = !grenade && p.sniper() && hasSniper();
+        if (!sniper) {
+            s.sniperKey = -1;
+            s.shotStart = -100;
+            s.lastSniper.clear();
+        }
         if (grenade) {
             s.action = -1;
             int key = 2 * stage + int(p.duck);
@@ -462,7 +509,11 @@ struct Locomotion : PoseBank {
         } else {
             s.grenadeKey = -1;
             s.lastGrenade.clear();
-            equipment(s, p, time);
+            if (sniper) {
+                s.action = -1;
+                sniperPose(s, p, time);
+            } else
+                equipment(s, p, time);
         }
         const auto *profile = aim.data() + (2 * weapon + (p.pitch < 0)) * joints.size();
         adjust(profile, std::min(1.f, std::abs(p.pitch) * 2 / pi), false);

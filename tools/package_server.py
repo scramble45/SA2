@@ -16,7 +16,7 @@ def package():
         for table in ("warehouse.txt", "navigation.txt", "cover.txt"):
             names.append((ROOT / level / table).relative_to(ROOT).as_posix())
     for family in ('Male', 'Female'):
-        for suffix in ('nodes', 'pose', 'motion', 'actions', 'grenade'):
+        for suffix in ('nodes', 'pose', 'motion', 'actions', 'grenade', 'sniper'):
             names.append(f"build/assets/hit-nodes/{family}.{suffix}")
     out = ROOT / "dist" / "SA2-server-fly.tar.gz"
     out.parent.mkdir(exist_ok=True)

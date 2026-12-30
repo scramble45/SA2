@@ -179,6 +179,26 @@ int main() {
                         remote.duck = crouch;
                         view.actor(remote, 1, 2.f / 30, &level);
                         auto &body = view.body(family);
+                        if (remote.trg) {
+                            assert(body.movement.hasSniper());
+                            Locomotion::State state;
+                            remote.zoom = 2;
+                            body.movement.evaluate(state, remote, 1, &level, -1, 0);
+                            assert(state.sniperKey == 6 + crouch);
+                            remote.zoom = 0;
+                            ++remote.shots;
+                            body.movement.evaluate(state, remote, 1.03f, &level, -1, 0);
+                            assert(state.sniperKey == 10 + crouch);
+                            body.movement.evaluate(state, remote, 1.23f, &level, -1, 0);
+                            auto fired = body.movement.current.back();
+                            remote.reload = 1.7f;
+                            body.movement.evaluate(state, remote, 1.3f, &level, -1, 0);
+                            body.movement.evaluate(state, remote, 1.5f, &level, -1, 0);
+                            assert(state.sniperKey == 2 + crouch);
+                            assert(body.movement.current.back() != fired);
+                            remote.reload = 0;
+                            continue;
+                        }
                         auto &fire = body.fire[M4A1];
                         assert(fire.hasSocket && fire.weight == 1);
                         auto base = body.movement.current.back();
