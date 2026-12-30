@@ -1,0 +1,211 @@
+#pragma once
+#include "sprite.hpp"
+#include <map>
+
+namespace sa {
+// The eight systems in WF01 have one burst at t=0. Keep recent births
+// separately for each shooter so sustained fire can eject multiple casings.
+class WeaponFX {
+    using Key = std::array<float, 7>;
+    struct Layer {
+        int sheet, grid;
+        float life, turn, spin;
+        Vec offset, velocity, acceleration;
+        std::array<Key, 13> keys;
+        Key at(float age) const {
+            float f = std::clamp(age / life, 0.f, 1.f) * 12;
+            int a = std::min(11, int(f));
+            Key k = keys[a];
+            for (size_t i = 0; i < k.size(); ++i)
+                k[i] += (f - a) * (keys[a + 1][i] - k[i]);
+            return k;
+        }
+    };
+    struct Shot {
+        int slot, serial;
+        float start;
+    };
+    std::map<int, std::vector<Shot>> recent;
+    std::map<int, Sprite> sheets;
+    std::array<std::array<std::vector<Layer>, 8>, 8> systems;
+    Vec sockets[6];
+    Program program;
+    GLint tint, alpha, kind;
+    void load(std::istream &in) {
+        std::string magic;
+        int count;
+        if (!(in >> magic >> count) || magic != "WF01" || count != 8)
+            throw std::runtime_error("Invalid weapon effects header");
+        for (Vec &v : sockets)
+            if (!(in >> v) || !(v.len() < 100))
+                throw std::runtime_error("Invalid effect socket");
+        constexpr int ids[] = {21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569};
+        for (int type = 0; type < 8; ++type)
+            for (int k = 0; k < 8; ++k) {
+                int id, variant, n;
+                if (!(in >> id >> variant >> n) || ids[type] != id || variant != k || n < 1 || n > 12)
+                    throw std::runtime_error("Invalid firing burst");
+                auto &layers = systems[type][k];
+                layers.resize(n);
+                for (Layer &p : layers) {
+                    int emitter;
+                    if (!(in >> emitter >> p.sheet >> p.grid >> p.life >> p.turn >> p.spin >>
+                          p.offset >> p.velocity >> p.acceleration) ||
+                        !(p.life > 0 && p.life <= 1) || (p.grid != 1 && p.grid != 4) || p.sheet < 1 ||
+                        p.sheet > 22548)
+                        throw std::runtime_error("Invalid weapon particle");
+                    for (auto &key : p.keys)
+                        for (float &x : key)
+                            if (!(in >> x) || !(std::abs(x) <= 1.e4f))
+                                throw std::runtime_error("Invalid weapon effect curve");
+                    auto [it, added] =
+                        sheets.try_emplace(p.sheet, "weapon-fx/" + std::to_string(p.sheet));
+                    if (added)
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                }
+            }
+        program.link(R"glsl(
+#version 120
+uniform sampler2D image;
+uniform vec3 tint;
+uniform float alpha;
+uniform int kind;
+void main() {
+    vec4 sampleColor = texture2D(image, gl_TexCoord[0].xy);
+    vec3 color = pow(max(tint, vec3(0)), vec3(1.0 / 2.2));
+    if (kind == 1) {
+        float opacity = clamp(alpha * sampleColor.r, 0.0, 1.0);
+        gl_FragColor = vec4(color * opacity, opacity);
+    } else if (kind == 2) {
+        float opacity = clamp(alpha * sampleColor.a, 0.0, 1.0);
+        gl_FragColor = vec4(color * sampleColor.rgb * opacity, opacity);
+    } else {
+        vec3 fire = pow(sampleColor.rgb, vec3(2.2)) * tint * alpha;
+        gl_FragColor = vec4(pow(max(fire, vec3(0)), vec3(1.0 / 2.2)), 0);
+    }
+}
+)glsl",
+                     R"glsl(
+#version 120
+void main() {
+    gl_Position = ftransform();
+    gl_TexCoord[0] = gl_MultiTexCoord0;
+}
+)glsl");
+        auto loc = [&](const char *key) { return program.GetUniformLocation(program.program, key); };
+        program.UseProgram(program.program);
+        program.Uniform1i(loc("image"), 0);
+        tint = loc("tint");
+        alpha = loc("alpha");
+        kind = loc("kind");
+        program.UseProgram(0);
+    }
+
+  public:
+    WeaponFX() {
+        std::ifstream input("assets/weapon-fx/bursts.txt");
+        if (input)
+            load(input);
+    }
+    bool installed() const { return !sheets.empty(); }
+    Vec socket(int slot, bool shell) const { return sockets[slot * 2 + shell]; }
+    // The two supplied MuzzleFlashLightArchetypes share the same TimeShift.
+    bool illuminate(const Pawn &p, float age) const {
+        if (!installed() || p.weapon == Gurkha || !prefs.flash || prefs.lighting > 1 ||
+            prefs.effect > 1 || age < 0 || age >= .1f || p.draw > 0)
+            return false;
+        auto v = sockets[4 + p.weapon];
+        float k = age / .1f, radius = 200 - 20 * k;
+        float brightness = .5f + .5f * k;
+        GLfloat color[] = {brightness, brightness, brightness * (1 - k * 33 / 255), 1};
+        GLfloat center[] = {v.x, v.y, v.z, 1};
+        glEnable(GL_LIGHT1);
+        glLightfv(GL_LIGHT1, GL_POSITION, center);
+        glLightfv(GL_LIGHT1, GL_DIFFUSE, color);
+        glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, 4 / (radius * radius));
+        return true;
+    }
+    // Called in weapon coordinates. Billboards use the current camera's
+    // projection, including the independent first-person view and left hand.
+    void draw(const Pawn &p, float now, float shotAge, bool first) {
+        if (!installed() || !p.hp || p.weapon == Gurkha || shotAge < 0 || shotAge >= 1 ||
+            (!prefs.flash && !prefs.shell))
+            return;
+        if (recent.size() >= 2 * maxPlayers && !recent.count(p.id))
+            recent.clear();
+        auto &history = recent[p.id];
+        history.erase(std::remove_if(history.begin(), history.end(),
+                                     [&](const Shot &s) {
+                                         return now - s.start >= 1 || s.slot != p.weapon ||
+                                                now < s.start;
+                                     }),
+                      history.end());
+        if (!p.draw && (history.empty() || history.back().serial != p.shots)) {
+            if (history.size() >= 12)
+                history.erase(history.begin());
+            history.push_back({p.weapon, p.shots, now - shotAge});
+        }
+        if (history.empty())
+            return;
+        GLfloat m[16];
+        glGetFloatv(GL_MODELVIEW_MATRIX, m);
+        const Vec x{m[0], m[1], m[2]}, y{m[4], m[5], m[6]}, z{m[8], m[9], m[10]},
+            origin{m[12], m[13], m[14]};
+        const float scale = x.len();
+        glPushAttrib(GL_ENABLE_BIT | GL_TEXTURE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT |
+                     GL_COLOR_BUFFER_BIT);
+        glDisable(GL_LIGHTING);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        glPushMatrix();
+        glLoadIdentity();
+        program.UseProgram(program.program);
+        for (auto &shot : history) {
+            float age = now - shot.start;
+            for (bool shell : {false, true}) {
+                if (shell ? !prefs.shell : !prefs.flash)
+                    continue;
+                int type = (shell ? 4 : 0) + 2 * shot.slot + !first;
+                for (auto &layer : systems[type][unsigned(shot.serial) % 8]) {
+                    bool smoke = layer.sheet == 2860;
+                    if (age >= layer.life || (smoke && prefs.effect >= 2) ||
+                        (prefs.effect == 3 && !shell && layer.sheet != 2823 && layer.sheet != 2890))
+                        continue;
+                    Vec local = socket(shot.slot, shell) + layer.offset + layer.velocity * age +
+                                layer.acceleration * (.5f * age * age);
+                    Vec center = origin + x * local.x + y * local.y + z * local.z;
+                    if (center.z >= 0)
+                        continue;
+                    auto k = layer.at(age);
+                    if (k[5] <= 0)
+                        continue;
+                    const auto &image = sheets.at(layer.sheet);
+                    glBindTexture(GL_TEXTURE_2D, image.tex);
+                    program.Uniform3f(tint, k[2], k[3], k[4]);
+                    program.Uniform1f(alpha, k[5]);
+                    program.Uniform1i(kind, shell ? 2 : smoke ? 1 : 0);
+                    float angle = layer.turn + layer.spin * age;
+                    float c = std::cos(angle), s = std::sin(angle);
+                    int cell = std::clamp(int(k[6]), 0, layer.grid * layer.grid - 1);
+                    glBegin(GL_QUADS);
+                    auto corner = [&](float u, float v) {
+                        float a = (u - .5f) * k[0] * scale, b = (.5f - v) * k[1] * scale;
+                        glTexCoord2f((cell % layer.grid + .005f + .99f * u) / layer.grid,
+                                     (cell / layer.grid + .005f + .99f * v) / layer.grid);
+                        glVertex3f(center.x + c * a - s * b, center.y + s * a + c * b, center.z);
+                    };
+                    corner(0, 0);
+                    corner(0, 1);
+                    corner(1, 1);
+                    corner(1, 0);
+                    glEnd();
+                }
+            }
+        }
+        program.UseProgram(0);
+        glPopMatrix();
+        glPopAttrib();
+    }
+};
+} // namespace sa

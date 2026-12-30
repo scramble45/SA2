@@ -65,6 +65,9 @@ def inventory(root=ROOT):
         sprite("menu-details/" + name)
     for index in (1, 4, 7, 9, 15, 19, 26, 29, 32, 36, 40, 44, 48, 52, 56, 60, 68, 72, 75):
         sprite(f"menu-details/kill-event-{index}")
+    add("weapon-fx/bursts.txt")
+    for sheet in (2823, 2840, 2841, 2860, 2890, 2899, 2900, 22547, 22548):
+        sprite(f"weapon-fx/{sheet}")
     add("preview/ak47.bin")
     for player in players:
         prefix = {"m_blue01": "", "m_red01": "red-"}.get(player, f"characters/{player}/")

@@ -7,6 +7,7 @@
 #include "ragdoll.hpp"
 #include "render.hpp"
 #include "shared.hpp"
+#include "weapon_fx.hpp"
 #include <SDL.h>
 #include <SDL_opengl.h>
 #include <cstdint>
@@ -461,6 +462,7 @@ struct Hands {
 };
 struct View {
     LevelView level;
+    WeaponFX weaponFX;
     Blood blood;
     void wound(const HitEvent &hit, const Pawn &victim, float time, bool local) {
         if (!prefs.blood || !hit.located())
@@ -733,6 +735,9 @@ struct View {
         bool standing = !swap && p.hp && !moving && !p.duck;
         bool flash = p.hp && fire && !p.draw && prefs.flash && shotAge >= 0 && shotAge < .055f;
         Vec muzzle{-10000, 0, 0};
+        bool burst = animated && fire && weaponFX.installed() && shotAge >= 0 && shotAge < 1;
+        Vec barrelKick{};
+        float nearest = 1.e9f;
         std::vector<Vertex> temp;
         size_t offset = 0;
         for (size_t i = 0; i < batches + (swap ? attachment.size() : 0); i++) {
@@ -750,8 +755,18 @@ struct View {
                                 PoseBank::transform(model.movement.current.back(), vertex.norm, 0);
                     } else if (!standing)
                         vertex.pos = (*poses)[a++] * (1 - k) + (*poses)[b++] * k;
-                    if (firing)
-                        vertex.pos = vertex.pos + fire->next();
+                    if (firing) {
+                        Vec kick = fire->next();
+                        vertex.pos = vertex.pos + kick;
+                        if (burst && i >= batches) {
+                            auto local = part.vertices[index - offset - 1].pos;
+                            auto d = local - weaponFX.socket(p.weapon, false);
+                            if (d.dot(d) < nearest) {
+                                nearest = d.dot(d);
+                                barrelKick = kick;
+                            }
+                        }
+                    }
                 }
                 if (part.shader || (animated && i < batches))
                     part.smooth.apply(temp);
@@ -766,7 +781,14 @@ struct View {
                         muzzle = vertex.pos;
             offset += part.vertices.size();
         }
-        if (flash) {
+        if (burst) {
+            const auto &m = model.movement.current.back();
+            GLfloat matrix[] = {m[0], m[4], m[8],  0, m[1], m[5], m[9], 0,
+                                m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};
+            glTranslatef(barrelKick.x, barrelKick.y, barrelKick.z);
+            glMultMatrixf(matrix);
+            weaponFX.draw(p, time, shotAge, false);
+        } else if (flash) {
             glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
             glTranslatef(muzzle.x, muzzle.y, muzzle.z);
             glDepthMask(GL_FALSE);
@@ -808,6 +830,7 @@ struct View {
         float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
         glTranslatef(0, sway * .35f * std::cos(time * 8), sway * .36f * std::sin(time * 16));
         track.at(a, b, k).apply();
+        bool lit = weaponFX.illuminate(p, shotAge);
         auto &team = arms(p.character);
         modelDetail(team.arms, team.detail);
         auto &hands = team.hands[p.weapon];
@@ -842,6 +865,12 @@ struct View {
             magazine.at(a, b, k).apply();
             drawBatch(gun.back());
             glPopMatrix();
+        }
+        if (lit)
+            glDisable(GL_LIGHT1);
+        if (weaponFX.installed()) {
+            weaponFX.draw(p, time, shotAge, true);
+            return;
         }
         if (prefs.shell && shotAge >= 0 && shotAge < .34f && !p.draw) {
             glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT);

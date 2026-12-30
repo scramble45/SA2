@@ -2,7 +2,7 @@ CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/catalog.hpp server/shared.hpp server/net.hpp
-CLIENT = client/main.cpp client/presentation.hpp client/connection.hpp client/master.hpp client/menu.hpp client/match_menu.hpp client/preview.hpp client/pose.hpp client/locomotion.hpp client/particles.hpp client/light_volume.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
+CLIENT = client/main.cpp client/presentation.hpp client/connection.hpp client/master.hpp client/menu.hpp client/match_menu.hpp client/preview.hpp client/pose.hpp client/locomotion.hpp client/particles.hpp client/weapon_fx.hpp client/light_volume.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
@@ -34,7 +34,7 @@ data:
 	python3 tools/callouts.py
 	python3 tools/settings_evidence.py --environment build/assets/environment.txt
 	python3 tools/light_volume.py
-	python3 tools/particles.py
+	python3 tools/weapon_fx.py
 	python3 tools/ui.py
 	python3 tools/menu.py
 	python3 tools/menu_details.py
@@ -53,6 +53,7 @@ data:
 	python3 tools/radar.py
 	python3 tools/preview_cameras.py
 	python3 tools/map_art.py
+	python3 tools/particles.py
 	python3 tools/map_collision.py
 	python3 tools/surfaces.py
 check: native fly.toml
@@ -60,6 +61,7 @@ check: native fly.toml
 	python3 tests/test_lighting.py
 	python3 tests/test_fog_source.py
 	python3 tests/test_particles.py
+	python3 tests/test_weapon_fx.py
 	python3 tests/test_light_volume.py
 	$(CXX) $(FLAGS) -Iclient tests/light_volume.cpp -o build/test-light-volume
 	cd build && ./test-light-volume

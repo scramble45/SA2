@@ -102,6 +102,24 @@ int main() {
                 }
             }
         }
+        assert(view.weaponFX.installed());
+        for (int slot : {M4A1, USP45}) {
+            Pawn shooter = camera;
+            shooter.weapon = slot;
+            shooter.id = 10;
+            shooter.shots = 3;
+            prefs.flash = prefs.shell = 1;
+            for (int frame : {0, 1, 2}) {
+                float age = frame == 0 ? .012f : frame == 1 ? .09f : .18f;
+                view.scene(camera, referenceAspect, 0);
+                Pawn spectator = p;
+                spectator.weapon = slot;
+                spectator.shots = 3;
+                view.actor(spectator, slot + age, age, &level);
+                view.weapon(shooter, referenceAspect, slot + age, age);
+                saveScreen("burst-" + std::to_string(slot) + "-" + std::to_string(frame));
+            }
+        }
         for (int slot : {M4A1, USP45, Gurkha}) {
             Pawn strafe = q;
             strafe.weapon = slot;
