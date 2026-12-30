@@ -76,6 +76,7 @@ check: native fly.toml
 	python3 tests/test_blood.py
 	python3 tests/placements.py
 	python3 tests/test_map_collision.py
+	$(MAKE) check-bomb-sites
 	python3 tools/map_art.py --check
 	$(CXX) $(FLAGS) tests/map_routes.cpp -o build/map-routes
 	build/map-routes > build/map-coverage.json
@@ -164,3 +165,9 @@ check-render: build/test-visuals build/test-lighting
 	mkdir -p build/captures
 	cd build && SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./test-lighting
 	cd build && SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./test-visuals
+
+.PHONY: check-bomb-sites
+check-bomb-sites: | build
+	python3 tools/bomb_sites.py
+	$(CXX) $(FLAGS) tests/bomb_sites.cpp -o build/test-bomb-sites
+	build/test-bomb-sites

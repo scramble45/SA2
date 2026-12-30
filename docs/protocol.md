@@ -78,3 +78,12 @@ Servers advertising `KA1` accept `CQ_KillAwards`. Only the killer receives `SN_K
 ### HS1 radio gestures
 
 A client with gesture files sends `CQ_HS1` when the welcome lists `HS1`. Active gestures add `HS1 mask` after the loadout extensions and before SP1 in periodic snapshots. Each set bit, in player row order, adds a clip index from 0 to 59 and an elapsed tick count from 0 to 97. An omitted bit clears that player's signal. Both teams see these poses. Only teammates receive the radio command in `SN_Radio`.
+
+### Bomb-mode placement checks
+
+Run `make check-bomb-sites` with the extracted game and generated map collision. This builds private site tables in `build/objectives`. They are currently used by the offline simulation test only. Live matches still use team deathmatch.
+
+* SA2ServerDev lines 194–201 set map 4 to a target of five rounds and 140 seconds. The 3Supply LD exports 715 and 716 define B and A. A has two convex boxes, including a narrow extension shared by ASupply. The exporter rejects hulls without all eight axis-aligned corners. Site presence does not establish which game modes a map supported.
+* Engine.u Volume line 44 checks the actor center. The simulation adds half the current pawn height to the foot position. [UE3 AVolume::Encompasses](https://github.com/CodeRedModding/UnrealEngine3/blob/601d6a1f50a0a4a67e3ee0c352333783408d1ba7/Development/Src/Engine/Src/UnPhysic.cpp#L2674-L2695) uses a brush point check. The simulation uses the transformed convex bounds, so exact boundary behavior remains unverified.
+* SA2WeapC4 lines 98–208 and 232–250 check the planter's site and average the three nearest hits from a 25 × 19 grid. The range is 100 units in SA2Game.u export 36203. The simulation uses the existing static collision boxes and eye origin. Pawn occlusion, attachment orientation, bot aiming and planting animations remain outstanding.
+* The supplied tables yield 953 navigation points inside nine sites with a downward crouched placement. Duo A has no such node. A central blocker extends above the brush. A floor check at (340, −2050, 784.9) succeeds on its narrow eastern edge. Bot access there is unverified.
