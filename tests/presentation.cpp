@@ -4,6 +4,26 @@
 using namespace sa;
 int main() {
     {
+        ScopeCamera scope{0, 0, false};
+        auto check = [&](int to, float time, float expected) {
+            assert(std::abs(scope.fov(to, time, 85) - expected) < .001f);
+        };
+        check(1, .011f, 85);
+        check(1, .011904f + .059524f * .2f, 43);
+        check(1, .011904f + .059524f * .5f, 32.5f);
+        check(2, .059524f * .2f, 41);
+        scope.from = 1;
+        check(2, .011904f + .065476f * .6f, 11);
+        check(0, .005952f, 52.5f);
+        scope.from = 2;
+        check(0, .005952f, 72);
+        assert(!scope.keep(0));
+        scope.fired = true;
+        check(0, .0125f, 72);
+        assert(scope.keep(.023f) && !scope.keep(.024f));
+        assert(scope.fov(0, .026f, 90) == 90);
+    }
+    {
         KillFeed rapid;
         for (int i = 0; i < 6; ++i)
             rapid.add(1, "A", "B", M4A1, true, nullptr, nullptr, i % 2);

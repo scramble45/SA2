@@ -3,6 +3,38 @@
 #include <deque>
 
 namespace sa {
+// SA2FirstPersonCameraWork.SA1AdjustFOV, with SA2WeapSniper timings.
+struct ScopeCamera {
+    int from = 0;
+    float changed = -10;
+    bool fired = false;
+
+    bool keep(float now) const {
+        return fired && from && now - changed < (from == 2 ? .023333f : .000001f);
+    }
+
+    float fov(int to, float now, float base) const {
+        static constexpr float samples[] = {85,43,36,29,22,20, 20,17,14,11,8,7,
+                                            85,41,32,23,14,7, 20,85, 7,72,85};
+        float target = to == 2 ? 7 : to == 1 ? 20 : base;
+        if (from == to)
+            return target;
+        int start = to == 1 ? 0 : to == 2 ? (from ? 6 : 12) : from == 1 ? 18 : 20;
+        int steps = to ? 5 : from;
+        float duration = to ? (from ? .065476f : .059524f)
+                            : (from == 2 && fired ? .025f : .011904f);
+        float elapsed = now - changed - (start < 12 ? .011904f : 0.f);
+        if (elapsed >= duration)
+            return target;
+        if (elapsed <= 0)
+            return from ? samples[start] : base;
+        float pos = elapsed / duration * steps;
+        int i = std::min(int(pos), steps - 1);
+        float left = samples[start + i], right = samples[start + i + 1];
+        return left + (right - left) * (pos - i);
+    }
+};
+
 struct KillFeed {
     struct Notice {
         std::string killer, victim, weapon;

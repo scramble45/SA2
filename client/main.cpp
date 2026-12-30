@@ -59,11 +59,7 @@ struct Game {
         return left >= 0 && (self.pos - spawnPosition).len() <= 200 ? int(left) + 1 : -1;
     }
     float lastKill = -20;
-    int previousZoom = 0;
-    float zoomChange = -10;
-    static float zoomFov(int level) {
-        return level == 1 ? 20.f : level == 2 ? 7.f : prefs.fov ? 90.f : 85.f;
-    }
+    ScopeCamera scopeCamera;
     bool newRound = true;
 
     Connection stream;
@@ -615,9 +611,10 @@ struct Game {
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
                 bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47 && p.mp5 == old.mp5 && p.m16 == old.m16 && p.trg == old.trg;
-                if (p.id == id && p.hp && p.zoom != old.zoom) {
-                    zoomChange = clock;
-                    previousZoom = old.zoom;
+                if (p.id == id && !continuous)
+                    scopeCamera = {};
+                if (p.id == id && continuous && p.zoom != old.zoom) {
+                    scopeCamera = {old.zoom, clock, !p.zoom && p.shots > old.shots};
                     sound.play(p.zoom ? "trg-in" : "trg-out", .55f);
                 }
                 if (!continuous || p.shots < old.shots) {
@@ -890,13 +887,15 @@ struct Game {
         view.blood.update(clock);
         post.beginScene();
         float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
-        bool scoped = self.hp && self.sniper() && self.zoom;
+        bool sniper = self.hp && self.sniper();
+        bool scoped = sniper && (self.zoom || scopeCamera.keep(clock));
         Vec bob = self.hp && !scoped ? localSteps.sample(fraction, prefs.weaponBob) : Vec{};
         camera.pos.z += bob.x;
-        if (scoped) {
-            float duration = previousZoom == 1 && self.zoom == 2 ? .065476f : .059524f;
-            float blend = std::clamp((clock - zoomChange) / duration, 0.f, 1.f);
-            widening = zoomFov(previousZoom) * (1 - blend) + zoomFov(self.zoom) * blend - zoomFov(0);
+        if (sniper) {
+            float base = prefs.fov ? 90.f : 85.f;
+            float angle = scopeCamera.fov(self.zoom, clock, base);
+            if (self.zoom || angle != base)
+                widening = angle - base;
         }
         float kick = self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f;
         view.scene(camera, ratio, kick, tick * dt + clock - updated, clock, widening, roll);
