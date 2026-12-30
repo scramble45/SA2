@@ -344,6 +344,7 @@ struct Lobby {
             scenery.emplace();
         auto &location = *scenery;
         auto &camera = location.cam;
+        previewPost.beginScene();
         glEnable(GL_TEXTURE_2D);
         glEnable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
@@ -778,6 +779,7 @@ struct Lobby {
                       look(cam.yaw + pi * .5f) * (speed * (k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A]));
             cam.pos.z += speed * (k[SDL_SCANCODE_SPACE] - k[SDL_SCANCODE_LCTRL]);
             viewport();
+            previewPost.beginScene();
             view.scene(cam, stageAspect(), 0, now * .001f);
             previewPost.apply(&view.env);
             stage();

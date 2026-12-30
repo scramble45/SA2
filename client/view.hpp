@@ -222,6 +222,7 @@ struct Flight {
     }
 };
 struct LevelView {
+    BakedLight baked;
     Flight flight;
     Particles particles;
     LightVolume volume;
@@ -325,10 +326,8 @@ struct LevelView {
         active(GL_TEXTURE1);
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, atlas);
-        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
-        glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_MODULATE);
-        glTexEnvi(GL_TEXTURE_ENV, GL_RGB_SCALE, 2);
         active(GL_TEXTURE0);
+        baked.UseProgram(baked.program);
         glCallList(layers + 1);
         glEnable(GL_ALPHA_TEST);
         glAlphaFunc(GL_GREATER, .45f);
@@ -342,6 +341,7 @@ struct LevelView {
             glEnable(GL_CLIP_PLANE0);
         }
         glCallList(layers + 2);
+        baked.UseProgram(0);
         glDisable(GL_CLIP_PLANE0);
         glDisable(GL_ALPHA_TEST);
         active(GL_TEXTURE1);

@@ -13,7 +13,15 @@ python3 tools/lighting.py --output work/lighting/light.rgb --inventory work/ligh
 python3 tests/test_lighting.py
 ```
 
-The image has 4,096 × 4,096 pixels, three unsigned bytes per pixel in RGB order, with no header. The fixed-function renderer multiplies each diffuse texel by twice the sampled RGB value. An unused patch at value 128 supplies neutral lighting for actors without a 2D binding.
+The image has 4,096 × 4,096 pixels, three unsigned bytes per pixel in RGB order, with no header. The material shader multiplies each diffuse texel by twice the sampled RGB value. An unused patch at value 128 supplies neutral lighting for actors without a 2D binding.
+
+## Bright surfaces
+
+With High or Medium lighting, the map, remote actors, fire and smoke render into an RGBA16F texture with a separate depth buffer. The material shader keeps values above 1 on sunlit surfaces, uses the original lightmap UVs and preserves the diffuse alpha for foliage. The post-process pass samples those textures directly. The first-person weapon and HUD draw after this pass. Low and Lowest lighting, or a driver without a usable floating-point target, use the original eight-bit path.
+
+For the brighter channels the renderer uses the filmic curve in Epic's [UE3 color grading guide](https://docs.unrealengine.com/udk/Three/ColorGrading.html) and the map's `Scene_TonemapperScale`. The curve blends in from 0.45 to 0.84 in display space to preserve dark detail on Salvatore. These thresholds are a reconstruction choice. The baked atlas and fire textures still use an approximate gamma convention. This is an internal rendering change and works on a standard monitor.
+
+`make check-render` verifies two different light values above white remain distinct, the original viewport returns after rendering, brightness works after tone mapping and lower settings fall back. It also checks a spawn view for each team on all 13 maps and saves `build/captures/spawn-<code>-<team>.ppm`.
 
 ## What the packages contain
 

@@ -231,9 +231,37 @@ struct Program {
             throw std::runtime_error("Could not link scene shader");
     }
 };
+// Fixed-function GL_COMBINE clips each texture stage to 1 even on a float
+// target. Keep the second UV set and cutout alpha, but let the full product
+// of the diffuse and baked light reach the post-process pass.
+struct BakedLight : Program {
+    BakedLight() {
+        link(R"glsl(
+#version 120
+uniform sampler2D diffuseMap, lightMap;
+void main() {
+    vec4 base = texture2D(diffuseMap, gl_TexCoord[0].xy);
+    vec3 light = texture2D(lightMap, gl_TexCoord[1].xy).rgb;
+    gl_FragColor = vec4(2.0 * base.rgb * light, base.a);
+}
+)glsl");
+        UseProgram(program);
+        Uniform1i(GetUniformLocation(program, "diffuseMap"), 0);
+        Uniform1i(GetUniformLocation(program, "lightMap"), 1);
+        UseProgram(0);
+    }
+};
 struct Post : Program {
-    GLuint color = 0, depth = 0;
+    GLFUNC(GENFRAMEBUFFERS, GenFramebuffers);
+    GLFUNC(DELETEFRAMEBUFFERS, DeleteFramebuffers);
+    GLFUNC(BINDFRAMEBUFFER, BindFramebuffer);
+    GLFUNC(FRAMEBUFFERTEXTURE2D, FramebufferTexture2D);
+    GLFUNC(CHECKFRAMEBUFFERSTATUS, CheckFramebufferStatus);
+    GLuint color = 0, depth = 0, target = 0;
+    GLint destination = 0, viewport[4]{};
     int w = 0, h = 0;
+    bool capturing = false, floating = false;
+    bool supported = SDL_GL_ExtensionSupported("GL_ARB_texture_float") == SDL_TRUE;
     Post() {
         link(R"glsl(
 #version 120
@@ -242,7 +270,7 @@ uniform vec3 pixel, glow, lens, grade;
 uniform float gammaPower, ao, threshold;
 uniform vec3 projection, camera, up, sun;
 uniform vec3 fogLayer, fogLimits, litFog, oppositeFog;
-uniform bool fogOnly;
+uniform bool fogOnly, hdr;
 float viewDepth(float d) {
     return projection.x / max(1e-7, (1.0 - d) + projection.y);
 }
@@ -277,6 +305,15 @@ vec3 atmosphere(vec3 rgb, vec2 uv, float d, float z) {
     vec3 linear = pow(max(rgb, vec3(0.0)), vec3(2.2));
     return pow(mix(linear, scatter, amount), vec3(1.0 / 2.2));
 }
+// The existing textures and fire sprites use display gamma. Recover linear
+// intensity for the UE3 filmic curve, keeping the darker portion unmodified.
+vec3 toneMap(vec3 color) {
+    vec3 c = max(color, vec3(0.0));
+    vec3 light = pow(c, vec3(2.2)) * grade.x;
+    vec3 filmic = 1.035 * light / (light + vec3(0.187));
+    vec3 low = c * (1.0 + (grade.x - 1.0) * (1.0 - c));
+    return mix(low, filmic, smoothstep(vec3(0.45), vec3(0.84), c));
+}
 void main(){
     vec2 uv=gl_TexCoord[0].xy;
     vec3 rgb=texture2D(scene,uv).rgb;
@@ -309,7 +346,7 @@ void main(){
     rgb*=1.0-ao*occ*0.049;
     rgb=atmosphere(rgb,uv,d,z);
     rgb+=glow*max(neighbors-vec3(threshold),vec3(0.0))*0.21;
-    rgb=rgb*(1.0+(grade.x-1.0)*(1.0-rgb));
+    rgb=hdr ? toneMap(rgb) : rgb*(1.0+(grade.x-1.0)*(1.0-rgb));
     gl_FragColor=vec4(rgb,1.0);
 }
 )glsl");
@@ -317,10 +354,67 @@ void main(){
         glGenTextures(1, &depth);
     }
     ~Post() {
+        if (target)
+            DeleteFramebuffers(1, &target);
         glDeleteTextures(1, &color);
         glDeleteTextures(1, &depth);
     }
+    void allocate(int width, int height, bool useFloat) {
+        if (width == w && height == h && floating == useFloat)
+            return;
+        w = width;
+        h = height;
+        floating = useFloat;
+        GLint previous;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+        for (auto id : {color, depth}) {
+            glBindTexture(GL_TEXTURE_2D, id);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            if (id == depth)
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, w, h, 0, GL_DEPTH_COMPONENT,
+                             GL_UNSIGNED_INT, nullptr);
+            else
+                glTexImage2D(GL_TEXTURE_2D, 0, useFloat ? GL_RGBA16F : GL_RGB8, w, h, 0, GL_RGBA,
+                             useFloat ? GL_FLOAT : GL_UNSIGNED_BYTE, nullptr);
+        }
+        glBindTexture(GL_TEXTURE_2D, previous);
+    }
+    // Render straight into the post-process textures. The output may itself
+    // be a scaled borderless framebuffer or a letterboxed menu viewport.
+    void beginScene() {
+        if (prefs.lighting >= 2 || !supported)
+            return;
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        if (viewport[2] <= 0 || viewport[3] <= 0)
+            return;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &destination);
+        bool resize = !target || !floating || w != viewport[2] || h != viewport[3];
+        if (!target)
+            GenFramebuffers(1, &target);
+        BindFramebuffer(GL_FRAMEBUFFER, target);
+        if (resize) {
+            allocate(viewport[2], viewport[3], true);
+            FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+            FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
+            if (CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                supported = false;
+                BindFramebuffer(GL_FRAMEBUFFER, destination);
+                return;
+            }
+        }
+        glViewport(0, 0, w, h);
+        capturing = true;
+    }
     void apply(const Environment *env, int brightness = 50) {
+        const bool hdr = capturing;
+        if (hdr) {
+            BindFramebuffer(GL_FRAMEBUFFER, destination);
+            glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            capturing = false;
+        }
         if (!env && brightness == 50)
             return;
         bool fogOnly = prefs.ao && prefs.effect >= 2 && prefs.lighting >= 2;
@@ -335,26 +429,19 @@ void main(){
         glDisable(GL_BLEND);
         glDisable(GL_LIGHTING);
         glDisable(GL_FOG);
+        if (!hdr)
+            allocate(rect[2], rect[3], !env && floating);
         for (int i = 1; i >= 0; --i) {
             ActiveTexture(GL_TEXTURE0 + i);
             glBindTexture(GL_TEXTURE_2D, i ? depth : color);
-            if (rect[2] != w || rect[3] != h) {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                glTexImage2D(GL_TEXTURE_2D, 0, i ? GL_DEPTH_COMPONENT24 : GL_RGB8, rect[2], rect[3], 0,
-                             i ? GL_DEPTH_COMPONENT : GL_RGB, GL_UNSIGNED_INT, nullptr);
-            }
-            if (!i || env)
+            if (!hdr && (!i || env))
                 glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, rect[0], rect[1], rect[2], rect[3]);
         }
-        w = rect[2];
-        h = rect[3];
         UseProgram(program);
         auto loc = [&](const char *key) { return GetUniformLocation(program, key); };
         Uniform1i(loc("scene"), 0);
         Uniform1i(loc("depth"), 1);
+        Uniform1i(loc("hdr"), hdr);
         Uniform1f(loc("gammaPower"), env ? 0 : 2.f / (1 + brightness * .02f));
         if (env) {
             const auto &cam = env->camera;

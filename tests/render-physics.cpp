@@ -16,6 +16,25 @@ void saveScreen(const std::string &name) {
     for (int i = 539; i >= 0; i--)
         out.write(pixels.data() + i * 960 * 3, 960 * 3);
 }
+void checkSpawnScene(const std::string &name) {
+    // Sample the upper 60% before drawing the weapon. A rifle against a clear
+    // framebuffer must not count as a rendered map.
+    constexpr int width = 960, height = 540 * 3 / 5, count = width * height;
+    std::vector<unsigned char> rgb(count * 3);
+    glReadPixels(0, 540 - height, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+    assert(glGetError() == GL_NO_ERROR);
+    double sum = 0, squares = 0;
+    for (int i = 0; i < count; ++i) {
+        double value = (rgb[3 * i] + 2 * rgb[3 * i + 1] + rgb[3 * i + 2]) * .25;
+        sum += value;
+        squares += value * value;
+    }
+    double mean = sum / count;
+    double deviation = std::sqrt(std::max(0., squares / count - mean * mean));
+    std::cout << name << " scene brightness " << mean << ", deviation " << deviation << std::endl;
+    if (deviation < 5 || mean < 4 || mean > 251)
+        throw std::runtime_error("Blank or nearly uniform spawn scene: " + name);
+}
 int main() {
     for (float aspect : {referenceAspect, 2560.f / 1080, 3440.f / 1440, 32.f / 9})
         for (float fov : {75.f, 85.f, 90.f})
@@ -165,6 +184,7 @@ int main() {
             bool render = save || !view.corpses.count(1) || !view.corpses.count(2);
             if (render) {
                 canvas.begin(win);
+                post.beginScene();
                 view.scene(camera, canvas.aspect(), 0);
             }
             for (auto actor : {p, q}) {
@@ -218,6 +238,7 @@ int main() {
         camera.pitch = .63f;
         Post post;
         for (int i : {0, 1}) {
+            post.beginScene();
             view.scene(camera, referenceAspect, 0, i * 16.63f);
             post.apply(&view.env);
             saveScreen("flight-" + std::to_string(i));
@@ -231,10 +252,34 @@ int main() {
         cam.pos.z -= 108;
         View view(scene);
         Post post;
+        post.beginScene();
         view.scene(cam, 16.f / 9, 0);
         post.apply(&view.env);
         saveScreen(code);
         std::cout << "Rendered " << code << " from original camera or spawn\n";
+    }
+    prefs.preset(0);
+    for (const auto &map : arenas) {
+        World world("assets/" + map.directory() + "warehouse.txt");
+        View view(map);
+        Post post;
+        for (int team : {0, 1}) {
+            assert(!world.starts[team].empty());
+            const auto &spawn = world.starts[team].front();
+            Pawn camera;
+            camera.pos = spawn.pos;
+            camera.yaw = spawn.yaw;
+            camera.team = team;
+            camera.character = team;
+            camera.weapon = M4A1;
+            const auto name = "spawn-" + map.code + "-" + std::to_string(team);
+            post.beginScene();
+            view.scene(camera, referenceAspect, 0, 2.1f);
+            post.apply(&view.env);
+            checkSpawnScene(name);
+            view.weapon(camera, referenceAspect, 3.2f, 100);
+            saveScreen(name);
+        }
     }
     SDL_GL_DeleteContext(context);
     SDL_DestroyWindow(win);

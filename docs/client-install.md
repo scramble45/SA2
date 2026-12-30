@@ -52,7 +52,11 @@ Double-click **build/sa2-client.exe** or **play.cmd** on Windows. Run **./play.s
 
 If the client fails to start, check `build/sa2-client.log`. To test the configured server without loading a map, run `play.cmd --check-server` on Windows or `./play.sh --check-server` on Linux. A successful check writes `SA2R4 directory OK` to the log. For a trusted LAN, set `ip` to the server address, use port 7450 and leave `tls_name=` empty. Hosting requires a separate server executable.
 
-## Updating from v0.1.4
+## Graphics and upgrades
+
+In **Options → Graphics → Max FPS**, choose **Uncapped** and press **Apply** to remove the client frame limit. New installs use 62 FPS. **High** and **Medium** lighting keep more detail on bright surfaces when the graphics driver supports floating-point rendering. The v0.1.6 lighting changes work with the v0.1.5 data files.
+
+### Updating from v0.1.4
 
 The previous game data still loads. To see the new player animations, light samples, fire, smoke and weapon effects, merge the updated `build/assets` folder into your installation on either platform. The new files also include a lighting volume and particle table in each `maps/<level>/` folder. Replace the executable at the same time. Keep your own `build/master.cfg` and `build/sa2-settings.ini`.
 

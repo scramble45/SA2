@@ -67,6 +67,72 @@ static void testFireLights() {
     lights.load(mismatch, "assets/maps/Mansion/");
     assert(lights.lights.empty());
 }
+static void testHighlights() {
+    Post post;
+    BakedLight shader;
+    Environment env("Duo");
+    prefs.preset(0);
+    env.kind = 0;
+    env.bloom = env.blur = env.sharpen = 0;
+    env.tone = 1;
+    glViewport(3, 5, 58, 54);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(-1, 1, -1, 1, 1, 100);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glTranslatef(0, 0, -3);
+    env.atmosphere(0);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glClearDepth(1);
+    post.beginScene();
+    assert(post.capturing && post.w == 58 && post.h == 54);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    GLuint textures[2];
+    glGenTextures(2, textures);
+    const unsigned char data[2][4] = {{255, 170, 68, 255}, {192, 192, 192, 255}};
+    for (int i : {1, 0}) {
+        shader.ActiveTexture(GL_TEXTURE0 + i);
+        glBindTexture(GL_TEXTURE_2D, textures[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, data[i]);
+    }
+    shader.UseProgram(shader.program);
+    glRectf(-1, -1, 1, 1);
+    shader.UseProgram(0);
+    glDeleteTextures(2, textures);
+    auto hdr = sample();
+    assert(hdr.x > 1.5f && hdr.y > 1 && std::abs(hdr.z - .402f) < .002f);
+    post.apply(&env);
+    GLint rect[4], target;
+    glGetIntegerv(GL_VIEWPORT, rect);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target);
+    assert(!target && rect[0] == 3 && rect[1] == 5 && rect[2] == 58 && rect[3] == 54);
+    auto filmic = [](float x) {
+        float linear = std::pow(x, 2.2f);
+        return 1.035f * linear / (linear + .187f);
+    };
+    auto ldr = sample();
+    assert(std::abs(ldr.x - filmic(hdr.x)) < .005f && std::abs(ldr.y - filmic(hdr.y)) < .005f);
+    assert(std::abs(ldr.z - hdr.z) < .005f);
+    post.apply(nullptr, 65);
+    assert(sample().z > ldr.z);
+    glViewport(0, 0, 65, 65);
+    prefs.preset(3);
+    post.beginScene();
+    assert(!post.capturing);
+    prefs.preset(0);
+    post.beginScene();
+    assert(post.capturing && post.w == 65 && post.h == 65);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    post.apply(&env);
+    post.supported = false;
+    post.beginScene();
+    assert(!post.capturing);
+    post.apply(&env);
+    assert(!post.floating && glGetError() == GL_NO_ERROR);
+}
 int main(int, char **) {
     assert(SDL_Init(SDL_INIT_VIDEO) == 0);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
@@ -115,6 +181,7 @@ int main(int, char **) {
         plane(post, mist, mist.height, 10000);
         assert(sample().z > sample().x);
         testFireLights();
+        testHighlights();
     }
     SDL_GL_DeleteContext(context);
     SDL_DestroyWindow(window);

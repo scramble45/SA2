@@ -66,6 +66,9 @@ sleep .5
 test ! -f "$SA2_SETTINGS"
 xdotool key o
 sleep .4
+# From the default 62 FPS, one click on the right arrow selects Uncapped.
+click_at 845 299
+snap uncapped
 click_at 456 308
 snap sound
 click_at 845 327
@@ -79,6 +82,7 @@ sleep .5
 grep -qx 'gunStyle=1' "$SA2_SETTINGS"
 grep -qx 'profile0.bind0=23' "$SA2_SETTINGS"
 grep -qx 'quality=1' "$SA2_SETTINGS"
+grep -qx 'fps=3' "$SA2_SETTINGS"
 sleep .2
 xdotool key m
 snap maps
