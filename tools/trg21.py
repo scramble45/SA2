@@ -30,7 +30,7 @@ def lens(archive, mask, index):
     return Image.fromarray((np.clip(color, 0, 1)**(1/2.2)*255).astype('u1'))
 
 
-def build(archive, out):
+def build(archive, out, *, clips=CLIPS):
     out.mkdir(parents=True, exist_ok=True)
     weapon = models.Package(next(models.SOURCE.rglob('SA2Weapon_TRG21.upk')))
     data = weapon.properties(117)[0]
@@ -71,7 +71,7 @@ def build(archive, out):
     images.update({'lens-in': lens(archive, mask, 1), 'lens-out': lens(archive, mask, 2)})
     models.write(archive, out/'weapon.bin', batches, images)
     joints.tofile(out/'joints.bin')
-    ak47.animate(archive, out, bones[:10], anim, CLIPS, set(joints))
+    ak47.animate(archive, out, bones[:10], anim, clips, set(joints))
     scope = models.Package(next(models.SOURCE.parent.rglob('UIBase.upk')))
     ui.save(out, 'scope', ui.texture(scope, 'ScopeDefault'))
 

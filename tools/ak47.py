@@ -37,7 +37,7 @@ FULL_M4 = [(*clip, 1) for clip in fp_animation.CLIPS]
 FULL_M4.append(('postfire', 'FP_PostFire_M4A1', 98, 129, 1))
 
 
-def build(archive, out, rifle='AK47', *, full=False):
+def build(archive, out, rifle='AK47', *, full=False, override=None):
     clips, expected = {
         'AK47': (FULL_AK if full else CLIPS, {1, 3, 4, 7}),
         'M4A1': (FULL_M4, {1, 3, 5, 7}),
@@ -102,10 +102,10 @@ def build(archive, out, rifle='AK47', *, full=False):
     if not full:
         models.write(archive, out / 'weapon.bin', batches)
     ids.tofile(out / 'joints.bin')
-    animate(archive, out, bones, pkg, clips, expected, blends=blends.tolist())
+    animate(archive, out, bones, pkg, override or clips, expected, blends=blends.tolist())
 
 
-def animate(archive, out, bones, pkg, clips, weighted, combined=False, blends=()):
+def animate(archive, out, bones, pkg, clips, weighted, combined=False, blends=(), helper=1):
     """Bake the weapon and sleeve transforms in the moving weapon root frame."""
     bind_r, bind_t = models.bind_pose(bones)
     hands = models.skeleton(models.chunks(archive.read(models.ARMS.format('Blue'))))
@@ -136,8 +136,8 @@ def animate(archive, out, bones, pkg, clips, weighted, combined=False, blends=()
             raise ValueError('Hand and weapon timing mismatch')
         for i, time in enumerate(np.linspace(0, duration, len(rotations))):
             r, t = rotations[i], locations[i]
-            root = r[1] @ mirror @ bind_r[1].T @ mirror
-            origin = t[1] - root @ mirror @ bind_t[1]
+            root = r[helper] @ mirror @ bind_r[helper].T @ mirror
+            origin = t[helper] - root @ mirror @ bind_t[helper]
             hand_frames.append(np.concatenate((root.T @ hr[i], ((ht[i] - origin) @ root)[..., None]), axis=2))
             fp_animation.output_row(motion, action, time, origin, root)
             delta = root.T @ r @ mirror @ bind_r.transpose(0, 2, 1) @ mirror
@@ -145,6 +145,8 @@ def animate(archive, out, bones, pkg, clips, weighted, combined=False, blends=()
             pose = np.concatenate((delta, offset[..., None]), axis=2)
             if blends:
                 pose = np.concatenate((pose, (np.asarray(blends) @ pose.reshape(len(bones), 12)).reshape(-1, 3, 4)), axis=0)
+            if helper != 1:
+                pose[[1, helper]] = pose[[helper, 1]]
             matrices.append(pose)
     matrices = np.asarray(matrices, '<f4')
     if not np.isfinite(matrices).all() or not np.allclose(matrices[:, 1], np.eye(3, 4), atol=1e-4):

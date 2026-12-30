@@ -47,6 +47,7 @@ data:
 	python3 tools/ak47.py
 	python3 tools/trg21.py
 	python3 tools/g400.py
+	python3 tools/hand_signals.py
 	python3 tools/secondary.py
 	python3 tools/fire_poses.py
 	python3 tools/preview_poses.py
@@ -99,6 +100,7 @@ check: native fly.toml
 	python3 tests/test_sidearms.py
 	python3 tests/test_ak47.py
 	python3 tests/test_trg21.py
+	python3 tests/test_hand_signals.py
 	python3 tests/test_magnum.py
 	python3 tests/test_kill_feed.py
 	python3 tests/test_weapon_catalog.py

@@ -196,6 +196,15 @@ def agency(pkg):
     return atlas, widths
 
 
+def radio_waves(out, radar):
+    # Sprite 106 replaces RGB with a constant cyan and retains source alpha.
+    # Export white coverage so the runtime tint reproduces the color transform.
+    for i, index in enumerate((88, 91, 94)):
+        image = Image.new('RGBA', radar[index].size, 'white')
+        image.putalpha(radar[index].getchannel('A'))
+        save(out, f'radio-{i}', image)
+
+
 def save(out, name, image):
     path = out / (name + '.rgba')
     path.write_bytes(pack('<II', *image.size) + image.convert('RGBA').tobytes())
@@ -293,6 +302,7 @@ def build(root, out):
     for name, index in [('minimap', 11), ('radar', 47), ('timer', 53), ('cone', 55),
                         ('teammate', 98), ('overview', 111)]:
         save(out, name, radar[index])
+    radio_waves(out, radar)
     score = Sprites(hud, 'SA2HUD_TopScoreBar')
     for name, index in [('score', 1), ('alive-blue', 27), ('alive-red', 30), ('dead', 24)]:
         save(out, name, score[index])

@@ -13,7 +13,7 @@ CLIPS = [('select', 'FP_Select_G400', 29, 41, 1),
          ('throw', 'FP_Postfire_G400', 39, 51, 1)]
 
 
-def build(archive, out):
+def build(archive, out, *, clips=CLIPS):
     out.mkdir(parents=True, exist_ok=True)
     pkg = models.Package(next(models.SOURCE.rglob('Anim_PC_FP_G400.upk')))
     path = '- weapons and components/Grenade_G400/Grenade_G400_L0.psk'
@@ -37,7 +37,7 @@ def build(archive, out):
         raise ValueError('Unexpected grenade rig')
     joint[mixed] = len(bones) + ids
     joint.tofile(out / 'joints.bin')
-    ak47.animate(archive, out, bones, pkg, CLIPS, set(joint), combined=True, blends=blends.tolist())
+    ak47.animate(archive, out, bones, pkg, clips, set(joint), combined=True, blends=blends.tolist())
 
 
 if __name__ == '__main__':

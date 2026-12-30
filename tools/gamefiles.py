@@ -40,7 +40,13 @@ def inventory(root=ROOT):
                      "USP45/weapon.frames", "USP45/motion.txt", "Magnum/weapon.bin",
                      "Magnum/weapon.frames", "Magnum/motion.txt"):
         add(filename)
-    for name in ("radar cone teammate timer score ammo crosshair damage health-red health-blue "
+    for weapon in "G400 USP45 TRG21 AK47 MP5 M4A1 M16 Gurkha Magnum".split():
+        for file in ("motion.txt", "hands.frames", "joints.frames"):
+            add(f"signals/{weapon}/{file}")
+        if weapon in ("USP45", "Magnum", "Gurkha"):
+            add(f"signals/{weapon}/weapon.bin")
+            add(f"signals/{weapon}/joints.bin")
+    for name in ("radar cone teammate radio-0 radio-1 radio-2 timer score ammo crosshair damage health-red health-blue "
                  "health-plain scoreboard row-red row-blue m4a1-icon").split():
         sprite(name)
     for name in "G400 USP45 TRG21 AK47 MP5 M4A1 M16 Gurkha Magnum head wall".split():
