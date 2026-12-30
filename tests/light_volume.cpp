@@ -29,6 +29,19 @@ int main() {
     band.points[0].sky = band.points[0].bounce;
     sample = split.at({}, {0, 1, 0});
     compare(shade({1, 0, 0}), {std::pow(2.f, 1.f / 2.2f), 0, 0});
+    LightVolume mixed("assets/missing/");
+    mixed.character = LightVolume::factors("assets/maps/CrossCounter/");
+    auto &pair = mixed.bands[0];
+    pair.reach = 10;
+    for (float visible : {0.f, 1.f})
+        pair.points.push_back({{}, {0, 1, 0}, {{1, 0, 0}, {1, 0, 0}}, {}, .01f, visible});
+    // CrossCounter scales shadowed directional light by 1.5 * 1.5 and
+    // shadowed ambient by 1.5 / 1.5. The two samples have equal radius.
+    auto character = mixed.at({}, sun);
+    compare(character.indirect.c[0], {.09375f * 1.625f, .25f, 0});
+    compare(character.indirect.c[1], {.5f * 1.625f, 0, 0});
+    compare(mixed.at({}, sun, false).indirect.c[0], {.09375f, .25f, 0});
+    assert(character.visibility == .5f);
     LightVolume warehouse("assets/");
     assert(warehouse.bands[0].points.size() == 2965);
     auto warm = warehouse.at({2156.84f, -223.465f, 1312}, sun);

@@ -1,3 +1,4 @@
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -20,6 +21,22 @@ class LightVolumes(unittest.TestCase):
         self.assertTrue(props['bIsCharacterLightEnvironment'])
         self.assertFalse(props['bUseBooleanEnvironmentShadowing'])
         self.assertTrue(engine.properties(5499)[0]['bSynthesizeDirectionalLight'])
+
+    def test_map_character_factors(self):
+        from scripts import DEFAULT_PACKAGE
+        keys = [f'Character{state}Indirect{field}' for state in ('Lit', 'Shadowed')
+                for field in ('Brightness', 'ContrastFactor')]
+        defaults = Package(DEFAULT_PACKAGE.with_name('Engine.u')).properties(10421)[0]
+        header = (Path(__file__).resolve().parents[1]/'client/light_volume.hpp').read_text()
+        rows = dict(re.findall(r'\{"(\w+)", \{([0-9., f]+)\}\}', header))
+        self.assertEqual(len(rows), 16)
+        for path in DEFAULT_MAP.parent.glob('*/*_P.umap'):
+            pkg = Package(path)
+            idx, = [i for i, e in pkg.exports.items() if e.kind == 'WorldInfo']
+            props = pkg.properties(idx)[0]
+            actual = [float(v.strip().rstrip('f')) for v in rows.pop(path.parent.name).split(',')]
+            np.testing.assert_allclose(actual, [props.get(k, defaults[k]) for k in keys])
+        self.assertFalse(rows)
 
     def test_warehouse(self):
         data, sun = extract(DEFAULT_MAP)

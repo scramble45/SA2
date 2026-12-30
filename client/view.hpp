@@ -851,10 +851,10 @@ struct View {
     FaceProgram volumeProgram;
     struct ActorLighting {
         FaceProgram *previous = FaceProgram::environment;
-        ActorLighting(View &view, Vec pos, const Pawn *firstPerson = nullptr) {
+        ActorLighting(View &view, Vec pos, const Pawn *firstPerson = nullptr, bool pawn = true) {
             glPushAttrib(GL_LIGHTING_BIT);
             FaceProgram::environment = nullptr;
-            view.actorLight(pos, firstPerson);
+            view.actorLight(pos, firstPerson, pawn);
         }
         ActorLighting(const ActorLighting &) = delete;
         ~ActorLighting() {
@@ -862,9 +862,9 @@ struct View {
             glPopAttrib();
         }
     };
-    void actorLight(Vec pos, const Pawn *firstPerson) {
+    void actorLight(Vec pos, const Pawn *firstPerson, bool pawn) {
         Vec sun = env.sun.len() > .1f ? env.sun : Vec{-.446f, .568f, .692f};
-        auto sample = level.volume.at(pos, sun);
+        auto sample = level.volume.at(pos, sun, pawn);
         Vec key = sun;
         if (sample.sampled) {
             auto a = sample.ambient;
@@ -1048,7 +1048,7 @@ struct View {
         if (!hasG400 || (age >= .025f && age < .1f))
             return;
         auto &g = g400();
-        ActorLighting lighting(*this, pos);
+        ActorLighting lighting(*this, pos, nullptr, false);
         ActorFlashes flashes(level.baked, pos);
         modelDetail(g.gun, g.detail);
         glPushMatrix();

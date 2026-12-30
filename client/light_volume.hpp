@@ -1,6 +1,7 @@
 #pragma once
 #include "shared.hpp"
 #include <cstdint>
+#include <map>
 
 namespace sa {
 // Keep the two baked directions separate from the shadowed dominant sun.
@@ -46,6 +47,37 @@ struct LightVolume {
     };
     std::array<Band, 2> bands;
     Vec sunColor;
+    struct CharacterFactors {
+        float lit, litContrast, shadow, shadowContrast;
+    };
+    // Persistent WorldInfo overrides, checked against each SA2 map by test_light_volume.py.
+    static CharacterFactors factors(const std::string &path) {
+        static const std::map<std::string, CharacterFactors> levels = {
+            {"3Supply", {0.5f, 1.0f, 1.0f, 1.0f}},
+            {"ASupply", {0.2f, 1.0f, 0.8f, 1.0f}},
+            {"CastleTown", {0.5f, 1.0f, 2.0f, 1.0f}},
+            {"CrossCounter", {1.0f, 1.0f, 1.5f, 1.5f}},
+            {"Duo", {0.5f, 1.0f, 2.0f, 1.0f}},
+            {"First_5min", {0.5f, 1.0f, 2.0f, 1.0f}},
+            {"Lobby", {1.7f, 1.0f, 1.0f, 1.0f}},
+            {"MGarden", {0.2f, 1.0f, 0.2f, 1.0f}},
+            {"Mansion", {0.5f, 1.0f, 2.0f, 1.0f}},
+            {"NigerDelta", {0.7f, 1.0f, 1.4f, 1.3f}},
+            {"RadarSite", {0.5f, 1.0f, 2.0f, 1.0f}},
+            {"Salvatore", {0.5f, 1.0f, 2.0f, 1.0f}},
+            {"StormVill", {1.0f, 1.0f, 2.0f, 1.0f}},
+            {"WareHouse", {1.7f, 1.0f, 3.0f, 1.0f}},
+            {"Waterfall", {0.5f, 1.0f, 2.0f, 1.0f}},
+            {"WaveDefence", {0.5f, 1.0f, 2.0f, 1.0f}},
+        };
+        if (path == "assets/")
+            return levels.at("WareHouse");
+        for (auto &[code, factors] : levels)
+            if (path == "assets/maps/" + code + "/")
+                return factors;
+        return {1, 1, 1, 1};
+    }
+    CharacterFactors character;
 
     static Vec radiance(const unsigned char *p) {
         float scale = p[3] == 0 ? 0 : std::ldexp(1.f, int(p[3]) - 128) / 255.f;
@@ -56,7 +88,7 @@ struct LightVolume {
     }
     static float luminance(Vec c) { return c.dot({.2126f, .7152f, .0722f}); }
 
-    explicit LightVolume(const std::string &path) {
+    explicit LightVolume(const std::string &path) : character(factors(path)) {
         std::ifstream f(path + "light-volume.bin", std::ios::binary);
         if (!f)
             return; // Original asset packs only had the static mesh atlas.
@@ -94,7 +126,7 @@ struct LightVolume {
                       [](const Sample &a, const Sample &b) { return a.p.x < b.p.x; });
     }
 
-    Lighting at(Vec pos, Vec sun) const {
+    Lighting at(Vec pos, Vec sun, bool pawn = true) const {
         Lighting result{};
         Vec ambient{};
         float weight = 0, visible = 0;
@@ -110,12 +142,18 @@ struct LightVolume {
                     continue;
                 weight += w;
                 visible += w * it->visibility;
-                ambient = ambient + it->ambient * w;
-                result.indirect.add(it->bounce, w);
-                result.indirect.add(it->sky, w);
-                auto accumulate = [w](Lobe &dst, const Lobe &src) {
-                    dst.color = dst.color + src.color * w;
-                    dst.direction = dst.direction + src.direction * (w * luminance(src.color));
+                // UE3 FVolumeLightingSample::ToSHVector applies the shadow flag
+                // before interpolation. Contrast redistributes ambient vs directional energy.
+                float brightness = !pawn ? 1.f : it->visibility ? character.lit : character.shadow;
+                float contrast = !pawn ? 1.f : it->visibility ? character.litContrast : character.shadowContrast;
+                float directional = w * brightness * contrast;
+                // The constant SH basis times the diffuse transfer integral is 1/4.
+                ambient = ambient + it->ambient * (.25f * w * brightness / contrast);
+                result.indirect.add(it->bounce, directional);
+                result.indirect.add(it->sky, directional);
+                auto accumulate = [directional](Lobe &dst, const Lobe &src) {
+                    dst.color = dst.color + src.color * directional;
+                    dst.direction = dst.direction + src.direction * (directional * luminance(src.color));
                 };
                 accumulate(result.lights[1], it->bounce);
                 accumulate(result.lights[2], it->sky);

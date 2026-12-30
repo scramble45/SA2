@@ -1,5 +1,7 @@
 # SA2 engine compatibility
 
+We use [UE3 build 10897](https://github.com/CodeRedModding/UnrealEngine3/tree/601d6a1f50a0a4a67e3ee0c352333783408d1ba7) as a native implementation reference. Check the supplied SA2 classes and map overrides before applying stock engine defaults. The [lighting comparison](lighting.md#lighting-moving-meshes) records the first verified matches and differences.
+
 The Linux and Windows clients use C++17, SDL2 and OpenGL. The server runs a separate authoritative simulation. The supplied game's scripts, packages and measured outputs are the primary reference for SA2. Epic describes native C++ source access separately from UDK distribution in the [UDK FAQ](https://docs.unrealengine.com/udk/Three/DevelopmentKitFAQ.html). Engine documentation describes intended behavior. Matching a documented feature alone does not establish an exact match to this build.
 
 ## What the tests cover
