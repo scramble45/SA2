@@ -200,6 +200,137 @@ static void stackedShots(World world, const Navigation &nav, HitTables &tables) 
     }
 }
 
+static void pointAt(Fighter &shooter, Vec target) {
+    Vec delta = target - shooter.eye();
+    shooter.yaw = std::atan2(delta.y, delta.x);
+    shooter.pitch = std::atan2(delta.z, std::hypot(delta.x, delta.y));
+}
+
+static void crossCounter(HitTables &tables) {
+    const std::string dir = "build/assets/maps/CrossCounter/";
+    World world(dir + "warehouse.txt");
+    world.loadCover(dir + "cover.txt");
+    assert(!world.surfaces.empty());
+    Navigation nav(dir + "navigation.txt");
+    // The old truck's movement box clipped both directions of this open lane.
+    Vec ends[] = {{-1568, -352, 256.3f}, {1568, -64, 256.3f}};
+    for (int team : {0, 1}) {
+        Match m(world, nav, 100, 0);
+        m.hitTables = &tables;
+        assert(m.join(1, "Kim", 16 + team) && m.join(2, "Target", 1 - team));
+        auto &s = m.players.at(1), &t = m.players.at(2);
+        assert(s.team == team && t.team == 1 - team);
+        s.primary = 2;
+        s.pistol = Pistol::B93R;
+        m.spawn(s);
+        s.pos = ends[team];
+        t.pos = ends[1 - team];
+        t.shield = t.pitch = 0;
+        t.yaw = team ? 0 : pi;
+        m.sampleHitPose(t);
+        pointAt(s, t.pos + t.pose.centers[3]);
+        Vec dir = look(s.yaw, s.pitch);
+        float range = (s.pos - t.pos).len() - 30;
+        assert(world.trace(s.eye(), dir, range) < range);
+        assert(world.shotTrace(s.eye(), dir, range) == range);
+        s.action.keys = Alternate;
+        m.attack(s);
+        assert(s.zoom == 1 && s.spread.width(s) == 0);
+        s.action.keys = Fire;
+        m.attack(s);
+        assert(s.shots == 1 && s.hits == 1 && t.hp < 100);
+    }
+    // Solid metal in the same truck still stops a shot.
+    assert(world.shotTrace({800, 100, 320}, {1, 0, 0}, 600) < 500);
+}
+
+static void bothTeams(World world, const Navigation &nav, HitTables &tables) {
+    world.boxes.clear();
+    world.cover.clear();
+    for (int team : {0, 1}) {
+        Match m(world, nav, 1000, 0);
+        m.hitTables = &tables;
+        assert(m.join(1, "One", 16 + team) && m.join(2, "Two", 17 - team));
+        auto &s = m.players.at(1), &t = m.players.at(2);
+        int tested = 0;
+        auto exercise = [&](int slot, bool heavy = false) {
+            m.events.clear();
+            m.grenadeEvents.clear();
+            m.spawn(s);
+            m.spawn(t);
+            assert(s.team == team && t.team == 1 - team);
+            s.pos = {};
+            t.pos = {(team ? -1.f : 1.f) * (slot == Gurkha ? 52 : 160), 0, 0};
+            t.yaw = team ? 0 : pi;
+            t.shield = 0;
+            m.sampleHitPose(t);
+            pointAt(s, t.pos + t.pose.centers[3]);
+            int hits = s.hits;
+            if (slot == 3) {
+                G400 g(s, 0);
+                g.pos = t.pos + Vec{0, 0, 64};
+                m.detonate(g);
+            } else {
+                m.select(s, slot);
+                s.draw = 0;
+                if (s.sniper())
+                    s.desiredZoom = s.zoom = 1;
+                s.action.keys = heavy ? Alternate : Fire;
+                m.attack(s);
+                s.action.keys = 0;
+                for (int tick = 0; s.contacts && tick < 60; ++tick)
+                    m.attack(s);
+                for (int tick = 0; !m.grenades.empty() && tick < 120; ++tick)
+                    m.advanceGrenades();
+            }
+            assert(s.hits > hits && t.hp < 100);
+            if (slot == 3 || (slot == M4A1 && s.actionType() == FireAction::Launcher)) {
+                assert(std::any_of(m.grenadeEvents.begin(), m.grenadeEvents.end(), [&](auto &e) {
+                    return e.owner == s.id && e.victim == t.id && e.damage == 100 - t.hp;
+                }));
+            } else {
+                std::istringstream data(m.events);
+                std::string line;
+                int total = 0;
+                while (std::getline(data, line)) {
+                    if (line.rfind("H ", 0) != 0)
+                        continue;
+                    std::istringstream in(line.substr(2));
+                    HitEvent hit;
+                    assert(hit.read(in) && hit.from == s.id && hit.to == t.id);
+                    assert(hit.damage > 0 && hit.slot == slot && hit.node >= 0);
+                    total += hit.damage;
+                }
+                assert(total == 100 - t.hp);
+            }
+            ++tested;
+        };
+        for (auto flag : {&Pawn::ak47, &Pawn::m16, &Pawn::trg, &Pawn::mp5, &Pawn::cm901}) {
+            s.*flag = true;
+            exercise(M4A1);
+            s.*flag = false;
+        }
+        for (s.primary = 0; s.primary <= std::size(primaries); ++s.primary)
+            exercise(M4A1);
+        s.primary = 0;
+        s.magnum = true;
+        exercise(USP45);
+        s.magnum = false;
+        for (auto pistol : {Pistol::Standard, Pistol::DesertEagle, Pistol::Anaconda, Pistol::B93R}) {
+            s.pistol = pistol;
+            exercise(USP45);
+        }
+        for (s.melee = 0; s.melee < std::size(blades); ++s.melee) {
+            exercise(Gurkha);
+            exercise(Gurkha, true);
+        }
+        s.melee = 0;
+        exercise(3);
+        assert(tested == 31);
+    }
+    std::cout << "Both teams: 17 primaries, 5 pistols, 8 melee attacks and G400 passed\n";
+}
+
 int main() {
     killAwards();
     World world("build/assets/warehouse.txt");
@@ -209,6 +340,8 @@ int main() {
     HitTables tables;
     tables.load("build/assets");
     assert(tables.enabled);
+    crossCounter(tables);
+    bothTeams(world, nav, tables);
     stackedShots(world, nav, tables);
     Match m(world, nav, 100, 0);
     m.hitTables = &tables;

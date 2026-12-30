@@ -313,7 +313,7 @@ struct Match {
                 continue;
             Vec d = t.eye() - Vec{0, 0, 16} - p.eye();
             float dist = d.len();
-            bool see = world.trace(p.eye(), d.unit(), dist) >= dist;
+            bool see = world.shotTrace(p.eye(), d.unit(), dist) >= dist;
             float cost = dist + (see ? 0 : 10000);
             if (cost < best) {
                 target = &t;
@@ -391,7 +391,7 @@ struct Match {
             if (forward < .000001f)
                 continue;
             Vec offset = direction * forward - (ear - origin);
-            if (offset.dot(offset) < 100 * 100 && world.trace(origin, direction, forward) >= forward)
+            if (offset.dot(offset) < 100 * 100 && world.shotTrace(origin, direction, forward) >= forward)
                 listener.flybys.push_back(offset);
         }
     }
@@ -473,11 +473,13 @@ struct Match {
         struct Span { float entry, exit, limit; };
         std::map<int, Span> components;
         if (p.weapon == Gurkha || world.cover.size() != world.boxes.size()) {
-            best.distance = world.trace(o, dir, best.distance);
+            best.distance = world.shotTrace(o, dir, best.distance);
         } else {
             for (size_t i = 0; i < world.boxes.size(); ++i) {
                 const auto &box = world.boxes[i];
                 auto material = world.cover[i];
+                if (material.detailed)
+                    continue;
                 if (!material.component) {
                     best.distance = box.ray(o, dir, best.distance);
                     continue;
@@ -494,6 +496,7 @@ struct Match {
             for (auto &[id, span] : components)
                 if (span.exit - span.entry >= span.limit)
                     best.distance = std::min(best.distance, span.entry);
+            best.distance = world.traceSurfaces(o, dir, best.distance);
         }
         for (auto &[id, t] : players) {
             if (!t.active || id == p.id || !t.hp)

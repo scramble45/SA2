@@ -347,22 +347,92 @@ struct World {
     struct Cover {
         int component = 0;
         float thickness = 0;
+        bool detailed = false;
     };
     std::vector<Cover> cover;
+    // A movement hull can span an open window. Only weapon rays substitute
+    // the original faces for such hulls. Walking still uses the same boxes.
+    struct ShotFace {
+        Vec a, b, c;
+        float ray(Vec o, Vec d, float range) const {
+            auto perpendicular = [](Vec u, Vec v) {
+                return Vec{u.y*v.z - u.z*v.y, u.z*v.x - u.x*v.z, u.x*v.y - u.y*v.x};
+            };
+            Vec e = b - a, f = c - a, h = perpendicular(d, f), s = o - a;
+            float det = e.dot(h);
+            if (std::abs(det) < .00001f)
+                return range;
+            float u = s.dot(h) / det;
+            if (u < 0 || u > 1)
+                return range;
+            Vec q = perpendicular(s, e);
+            float v = d.dot(q) / det, distance = f.dot(q) / det;
+            return v >= 0 && u + v <= 1 && distance >= 0 ? std::min(distance, range) : range;
+        }
+    };
+    struct ShotGroup {
+        Box bounds;
+        std::vector<ShotFace> faces;
+    };
+    std::vector<ShotGroup> surfaces;
+    float traceSurfaces(Vec o, Vec d, float range) const {
+        for (const auto &group : surfaces)
+            if (group.bounds.ray(o, d, range) < range)
+                for (const auto &face : group.faces)
+                    range = face.ray(o, d, range);
+        return range;
+    }
+    bool detailed(size_t i) const { return i < cover.size() && cover[i].detailed; }
+    float shotTrace(Vec o, Vec d, float range) const {
+        for (size_t i = 0; i < boxes.size(); ++i)
+            if (!detailed(i))
+                range = boxes[i].ray(o, d, range);
+        return traceSurfaces(o, d, range);
+    }
     void loadCover(const std::string &path) {
+        cover.clear();
+        surfaces.clear();
         std::ifstream in(path);
         if (!in)
             return; // Older local packs have solid collision only.
         std::string version;
         size_t count, index;
-        if (!(in >> version >> count) || version != "C1" || count != boxes.size())
+        if (!(in >> version >> count) || (version != "C1" && version != "C2") || count != boxes.size())
             throw std::runtime_error("Mismatched cover table " + path);
         cover.assign(count, {});
+        if (version == "C2") {
+            size_t replaced, faces;
+            if (!(in >> replaced >> faces) || !replaced || replaced > count || !faces || faces > 100000)
+                throw std::runtime_error("Invalid shot geometry count " + path);
+            for (size_t i = 0; i < replaced; ++i) {
+                Box b;
+                if (!(in >> index >> b.lo >> b.hi) || index >= count || detailed(index) ||
+                    (b.lo - boxes[index].lo).len() > .01f || (b.hi - boxes[index].hi).len() > .01f)
+                    throw std::runtime_error("Mismatched shot geometry " + path);
+                cover[index].detailed = true;
+            }
+            for (size_t i = 0; i < faces; ++i) {
+                ShotFace f;
+                if (!(in >> f.a >> f.b >> f.c))
+                    throw std::runtime_error("Missing shot face " + path);
+                if (i % 32 == 0)
+                    surfaces.push_back({{f.a, f.a}, {}});
+                auto &g = surfaces.back();
+                g.faces.push_back(f);
+                auto &[lo, hi] = g.bounds;
+                for (Vec p : {f.a, f.b, f.c}) {
+                    if (!(p.len() < 100000))
+                        throw std::runtime_error("Invalid shot face " + path);
+                    lo = {std::min(lo.x,p.x), std::min(lo.y,p.y), std::min(lo.z,p.z)};
+                    hi = {std::max(hi.x,p.x), std::max(hi.y,p.y), std::max(hi.z,p.z)};
+                }
+            }
+        }
         while (in >> std::ws && !in.eof()) {
             Cover c;
             Box b;
             if (!(in >> index >> c.component >> c.thickness >> b.lo >> b.hi) ||
-                index >= count || cover[index].component || c.component <= 0 ||
+                index >= count || detailed(index) || cover[index].component || c.component <= 0 ||
                 !(c.thickness > 0 && c.thickness <= 1000) ||
                 (b.lo - boxes[index].lo).len() > .01f || (b.hi - boxes[index].hi).len() > .01f)
                 throw std::runtime_error("Invalid cover record " + path);

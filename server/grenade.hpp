@@ -130,8 +130,12 @@ struct G400 {
             // RPG7 uses a straight swept flight, without bounce or gravity.
             Vec delta = vel * dt, normal;
             float first = 1;
-            for (const auto &box : world.boxes)
-                contact(box, pos, delta, first, normal);
+            for (size_t i = 0; i < world.boxes.size(); ++i)
+                if (!world.detailed(i))
+                    contact(world.boxes[i], pos, delta, first, normal);
+            float length = delta.len();
+            if (length > 0 && !world.surfaces.empty())
+                first = world.traceSurfaces(pos, delta.unit(), length * first) / length;
             for (auto *p : pawns)
                 if (p->hp && p->team != team)
                     first = std::min(first, pawnEntry(*p, pos, delta));
@@ -211,7 +215,7 @@ struct G400 {
         Vec offset = p.pos + Vec{0, 0, p.height() * .5f} - pos;
         float distance = offset.len();
         if (distance >= blastRadius ||
-            (distance > 0 && world.trace(pos, offset * (1 / distance), distance) < distance))
+            (distance > 0 && world.shotTrace(pos, offset * (1 / distance), distance) < distance))
             return 0;
         return 260 * std::min(1.f, (blastRadius - distance) / (blastRadius - 100));
     }

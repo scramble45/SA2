@@ -185,6 +185,12 @@ SA2Weapon_M16 export 21 gives 64 base damage, 7,430 range, a 0.108 s fire interv
 
 SA2WeaponLogics.ProcessFireFOV adds 0.35 degrees per shot up to three degrees. SA2FirstPersonCameraWork.StartZoom returns linearly to the selected field of view over 0.18 seconds. The firing effect option controls this and an 80 ms radial blur on the world image. The renderer uses six samples to approximate the original material with the packaged scale of 0.7, opacity of 0.6 and linear falloff. Low effect settings skip the blur. Server aim and spread remain independent of the camera effect.
 
+### Cross Counter sightlines
+
+The private server table for Cross Counter uses the C2 format. It keeps the player collision boxes for movement. For weapon traces, 302 of those boxes give way to 75,839 placed triangles around the trucks, fences, boards, doorways and nearby player blockers. The server checks these faces in groups of 32 and tests both sides. C1 tables on other levels continue to use box traces. Cutouts inside a masked texture still count as solid faces.
+
+Run `python3 tools/penetration.py` after building collision. Run `make check-hit-nodes` to exercise a scoped Dragunov shot in both directions past the truck, a solid part of the truck and damage events for both teams with each weapon. Spawn protection and friendly blocking still apply. A stationary sniper loses movement spread when scoped. A quick follow-up can still have firing spread while the weapon recovers.
+
 ### Shooting through cover
 
 `SA2Weapon.CalcWeaponFire` lines 3094–3126 trace the opposite face of the same component. Both materials must allow penetration and the distance through the component must be strictly below its entry material's threshold. Lines 2774–2784 process the impacts in sequence. Only transparent penetrations remove the entry effect and perturb the shot. The tested opaque materials retain the original ray and damage. The first live pawn still stops the shot.
