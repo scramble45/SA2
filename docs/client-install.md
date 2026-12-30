@@ -4,7 +4,7 @@ The Linux and Windows clients run on **Aftershock Engine**. The startup screen s
 
 Both clients connect directly to your server without Python. Windows 11 x64 includes the system libraries needed by the Windows client. Keep the supplied SDL2.dll next to the EXE. Linux needs SDL2, OpenGL drivers, libcurl and system CA certificates.
 
-If you received a full Windows package, extract the whole folder once and start at step 3. Check the existing configuration before replacing anything. The standalone client downloads contain the executable and runtime files. Game data is supplied separately.
+If you have a full Windows package, extract the whole folder once and start at step 3. Check the existing configuration before replacing anything. The standalone client downloads contain the executable and runtime files. Game data is supplied separately.
 
 1. Extract the **entire** client ZIP or tarball into a game folder such as `C:\Games\SA2`. When upgrading, keep your existing assets, settings and `master.cfg`.
 2. Extract the supplied game data with its directory structure intact. Two layouts are used. Both contain the same game data.
