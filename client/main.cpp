@@ -1772,7 +1772,7 @@ int main(int argc, char **argv) try {
                     }
                 };
                 Uint64 start = SDL_GetPerformanceCounter();
-                float last = 0, accum = 0;
+                float last = 0, accum = 0, demoTime = 0;
                 while (playing) {
                     Uint64 before = SDL_GetPerformanceCounter();
                     g.clock = float(before - start) / SDL_GetPerformanceFrequency();
@@ -1928,7 +1928,7 @@ int main(int argc, char **argv) try {
                         session->grenades = g.grenadeEnabled;
                         mapId = g.nextMap;
                         std::cout << "Changing map to " << arena(mapId).code << std::endl;
-                        played += g.started < 0 ? 0 : g.clock - g.started;
+                        played += demo ? demoTime : g.started < 0 ? 0 : g.clock - g.started;
                         resume = std::move(session);
                         break;
                     }
@@ -1951,7 +1951,13 @@ int main(int argc, char **argv) try {
                                                            (ctrl.down(LookUp) - ctrl.down(LookDown)),
                                              -1.52f, 1.52f);
                     }
-                    float age = g.started < 0 ? 0 : g.clock - g.started;
+                    // Run scripted controls and captures on simulated time.
+                    // Shader compilation on the first frame can otherwise
+                    // skip an entire zoom press before input ever runs.
+                    float simulated = std::min(delta, 6 * dt);
+                    if (demo && g.started >= 0)
+                        demoTime += simulated;
+                    float age = demo ? demoTime : g.started < 0 ? 0 : g.clock - g.started;
                     int keyCount = 0;
                     const auto *held = SDL_GetKeyboardState(&keyCount);
                     activity = activity || SDL_GetMouseState(nullptr, nullptr) ||
@@ -1970,7 +1976,7 @@ int main(int argc, char **argv) try {
                     if (g.started >= 0 && g.inBattle)
                         // The server retains at most six inputs and repeats held
                         // movement between packets. Avoid predicting discarded inputs.
-                        accum += std::min(delta, 6 * dt);
+                        accum += simulated;
                     while (accum >= dt) {
                         accum -= dt;
                         int keys = 0;
@@ -1984,17 +1990,18 @@ int main(int argc, char **argv) try {
                         }
                         if (demo && (g.self.magnum || g.self.pistol != Pistol::Standard) && g.selected != USP45)
                             g.choose(USP45);
+                        float when = demoTime - accum;
                         if (demo && g.self.sniper())
-                            keys = age < .5                 ? Forward
-                                   : age > .7 && age < .9   ? Alternate
-                                   : age > 1 && age < 1.6   ? Fire
-                                   : age > 3 && age < 3.3   ? Alternate
-                                                            : 0;
+                            keys = when < .5                 ? Forward
+                                   : when > .7 && when < .9  ? Alternate
+                                   : when > 1 && when < 1.6  ? Fire
+                                   : when > 3 && when < 3.3  ? Alternate
+                                                             : 0;
                         else if (demo)
-                            keys = age < .7                 ? Forward
-                                   : age > 1 && age < 1.6   ? Fire
-                                   : age > 1.9 && age < 2.1 ? Reload
-                                                            : 0;
+                            keys = when < .7                 ? Forward
+                                   : when > 1 && when < 1.6  ? Fire
+                                   : when > 1.9 && when < 2.1 ? Reload
+                                                              : 0;
                         if (!paused && !g.typing) {
                             keys |= g.grenadeSelected ? SelectG400 : (g.selected + 1) << 9;
                             if (quickTap && !g.self.hp)
