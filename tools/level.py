@@ -196,9 +196,15 @@ def read_level(directory):
             continue
         pkg = Package(f)
         for index, obj in pkg.exports.items():
-            if obj.kind == 'StaticMeshActor':
+            # 3Supply swaps the B warehouse walls and props as a group.
+            # Match the art export's initial pose and exclude the hidden
+            # alternate layout. These components have no local transforms.
+            alternate = obj.kind == 'InterpActor' and f.stem == 'Final_3Supply_ArtData'
+            if obj.kind == 'StaticMeshActor' or alternate:
                 actor, _ = pkg.properties(index)
                 component, _ = pkg.properties(actor['StaticMeshComponent'])
+                if alternate and (actor.get('bHidden') or component.get('HiddenGame')):
+                    continue
                 if not component.get('StaticMesh'):
                     continue
                 mesh = _placement(obj, actor)

@@ -163,6 +163,28 @@ def ground_meshes(placements, content):
         yield from surface_boxes(cells, 20)
 
 
+def storm_floors(placements, content):
+    # The blue courtyard has a solid central tile, but the outer walkways
+    # have only visible triangles. Follow those surfaces around the houses.
+    from warehouse import Library, geometry
+    library = Library(content)
+    cells = {}
+    for m in placements:
+        if not m['collision'] or m['mesh'].split('.')[-1] not in (
+                'SV_Architec_FloorA_Blue01_SM02', 'SV_Architec_FloorA_Blue01_SM03',
+                'SV_Architec_FloorA_Blue01_SM10'):
+            continue
+        transform = np.asarray(level.matrix(m))
+        for _, _, vertices in geometry(*library.lookup(m['mesh'])):
+            pts = vertices[:, :3] @ transform[:, :3].T + transform[:, 3]
+            normals = vertices[:, 3:6] @ np.linalg.pinv(transform[:, :3])
+            upward = normals[:, 2].reshape(-1, 3).mean(axis=1) > 0
+            triangles = pts.reshape(-1, 3, 3)[upward]
+            for ij, z in sample_triangles(triangles.tolist(), 12):
+                cells[ij] = max(cells.get(ij, z), z)
+    yield from surface_boxes(cells, 12)
+
+
 def mansion_steps(placements, content, hulls):
     """Use the marble treads where one-axis slicing loses the diagonal stairs."""
     from warehouse import Library, geometry
@@ -227,6 +249,8 @@ def collision(directory, data, hulls, report):
         extra = mansion_steps(data['meshes'], directory.parents[2], hulls)
     elif directory.name == 'Salvatore':
         extra = ground_meshes(data['meshes'], directory.parents[2])
+    elif directory.name == 'StormVill':
+        extra = storm_floors(data['meshes'], directory.parents[2])
     result.update(tuple(round(x, 1) for x in b) for b in extra)
     report['surface_boxes'] = len(result)-report['hull_boxes']
     return sorted(result)

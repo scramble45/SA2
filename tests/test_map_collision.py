@@ -76,6 +76,23 @@ class CollisionTests(unittest.TestCase):
         wedge = [(x, y, z) for x, z in profile for y in (0, 100)]
         self.assertEqual(list(mc.slabs(wedge)), [[0, 0, 0, 320, 100, 120]])
 
+    @unittest.skipUnless(all((mc.DESTINATION/name/'warehouse.txt').exists()
+                             for name in ('3Supply', 'StormVill')), 'Requires converted map collision')
+    def test_running_jump_locations(self):
+        def grid(name):
+            rows = (mc.DESTINATION/name/'warehouse.txt').read_text().splitlines()
+            return mc.Grid(tuple(map(float, row.split()[1:])) for row in rows if row.startswith('box '))
+
+        # The 3Supply B entrance remains open while the west wall blocks
+        # the old unsupported route around the back of the warehouse.
+        supply = grid('3Supply')
+        self.assertNotIn(90, supply.floors(-1728, 3424))
+        self.assertIn(90, supply.floors(-1570, 1500))
+        self.assertIn(90, supply.floors(-1290, 3000))
+        storm = grid('StormVill')
+        self.assertIn(680, storm.floors(-4000, -1440))
+        self.assertIn(724, storm.floors(-3620, -480))
+
     @unittest.skipUnless((mc.DESTINATION/'3Supply/collision.json').exists(),
                          'Build with python3 tools/map_collision.py first')
     def test_all_two_team_starts(self):
