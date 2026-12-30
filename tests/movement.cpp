@@ -8,6 +8,45 @@ static bool near(float a, float b, float eps = .001f) {
 }
 static const Box ground{{-5000, -5000, -500}, {5000, 5000, 0}};
 
+static void directionKeys(World &w) {
+    w.boxes = {ground};
+    // Forward, back, left, right occupy bits 0 through 3 respectively.
+    constexpr int forward[16] = {0, 1, -1, 0, 0, 1, -1, 1, 0, 1, -1, 1, 0, 1, -1, 1};
+    constexpr int right[16] = {0, 0, 0, 0, -1, -1, -1, -1, 1, 1, 1, 1, 0, 0, 0, 0};
+    for (int keys = 0; keys < 16; ++keys) {
+        Pawn p;
+        w.move(p, {0, keys | Duck | Fire});
+        auto direction = Vec{float(forward[keys]), float(right[keys]), 0}.unit();
+        assert(p.duck && (p.vel - direction * (accelRate * crouchedPct * dt)).len() < .001f);
+    }
+}
+
+static void walkOff(World &w) {
+    // A completed walking step spends this tick's time. Falling starts
+    // at zero vertical speed, permitting one last jump off the lip.
+    w.boxes = {ground, {{-500, -80, 0}, {0, 80, 60}}};
+    Pawn p;
+    p.name = "Runner";
+    p.pos = {pawnRadius - 2, 0, 60};
+    p.vel.x = groundSpeed;
+    auto motion = w.move(p, {0, Forward});
+    assert(motion == Movement::Falling);
+    assert(p.pos.x > pawnRadius && p.pos.z == 60 && p.vel.z == 0 && w.canJump(p));
+    std::stringstream wire;
+    wire << std::fixed << std::setprecision(4) << p;
+    Pawn predicted;
+    assert((wire >> predicted) && w.canJump(predicted));
+    Pawn late = p;
+    w.move(p, {0, Jump | Back});
+    w.move(predicted, {0, Jump | Back});
+    assert(near(p.vel.x, groundSpeed) && near(p.vel.z, jumpZ + gravityZ * dt));
+    assert((p.pos - predicted.pos).len() < .001f && (p.vel - predicted.vel).len() < .001f);
+    w.move(late, {});
+    assert(!w.canJump(late) && near(late.vel.z, gravityZ * dt));
+    w.move(late, {0, Jump});
+    assert(late.vel.z < 0 && late.pos.z < 60);
+}
+
 static void jumping(World &w) {
     w.boxes = {ground};
     Pawn runner;
@@ -76,6 +115,9 @@ static void jumping(World &w) {
         Pawn p;
         w.move(p, {0, Jump});
         assert(near(p.pos.z, 4) && p.vel.z == 0 && !p.ground);
+        assert(!w.canJump(p));
+        w.move(p, {0, Jump});
+        assert(p.vel.z < 0 && p.pos.z < 4);
         std::reverse(w.boxes.begin(), w.boxes.end());
     }
     w.boxes = {ground, {{-90, -90, -50}, {90, 90, 3}}};
@@ -297,6 +339,8 @@ int main() {
     World world("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
     assert(world.water.empty());
+    directionKeys(world);
+    walkOff(world);
     jumping(world);
     obstacles(world);
     falling(world, nav);

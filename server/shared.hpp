@@ -426,8 +426,14 @@ struct World {
     bool onLadder(const Pawn &p) const {
         return std::any_of(ladders.begin(), ladders.end(), [&](const Ladder &l) { return l.attached(p); });
     }
+    // SA2Pawn.DoJump also accepts PHYS_Falling with zero vertical velocity.
+    // A head bump can zero it too, so check for space to rise before consuming
+    // the press. A stationary climber uses the separate ladder jump.
+    bool atEdge(const Pawn &p) const {
+        return !p.ground && p.vel.z == 0 && !onLadder(p) && clear(p.pos, p.height() + .05f);
+    }
     bool canJump(const Pawn &p) const {
-        return p.hp && (p.ground || onLadder(p));
+        return p.hp && (p.ground || onLadder(p) || atEdge(p));
     }
     bool climb(Pawn &p, Vec wish, bool jump, bool duck) const {
         for (const auto &ladder : ladders) {
@@ -441,12 +447,27 @@ struct World {
             float depth = from.dot(inward), side = from.dot({-inward.y, inward.x, 0});
             float drive = wish.dot(inward);
             bool attached = ladder.attached(p);
-            bool enter = p.ground && std::abs(side) < 28 &&
-                         ((from.z < 20 && drive > .65f && depth >= -12 && depth <= 6) ||
-                          (std::abs(p.pos.z - ladder.top.z) < 18 && drive < -.65f && depth >= 0 &&
-                           depth <= axis.len() + 4));
-            if (!attached && !enter)
-                continue;
+            if (!attached) {
+                // Engine.Pawn.CanGrabLadder and LadderVolume.PawnEnteredVolume
+                // allow a running jump onto a ladder, but not a crouched grab.
+                if (p.duck || std::abs(side) >= 28)
+                    continue;
+                bool withinReach = depth >= -12 && depth <= 6;
+                if (p.ground) {
+                    bool bottom = withinReach && from.z < 20 && drive > .1f;
+                    bool lip = std::abs(p.pos.z - ladder.top.z) < 18 && drive < -.65f &&
+                               depth >= 0 && depth <= axis.len() + 4;
+                    if (!bottom && !lip)
+                        continue;
+                } else {
+                    // Velocity or input can catch the rungs. Never pull a
+                    // player back onto the ladder after jumping away.
+                    float toward = Vec{p.vel.x, p.vel.y, 0}.unit().dot(inward);
+                    if (!withinReach || p.pos.z >= ladder.top.z || toward < 0 || std::max(toward, drive) <= .1f ||
+                        sweep(p.pos, {-from.x, -from.y, 0}, p.height()).time < 1)
+                        continue;
+                }
+            }
             if (attached && !jump)
                 p.duck = duck || (p.duck && !clear(p.pos, standingHeight));
             if (jump) {
@@ -576,6 +597,13 @@ struct World {
                 if (p.pos.z + p.height() <= b.lo.z + .001f)
                     ceiling = std::min(ceiling, b.lo.z - p.height());
             }
+        // UE3 StartFalling begins at zero Z velocity after a completed
+        // walking step. That step already spent the tick's movement time.
+        if (p.ground && initial == 0 && p.pos.z - floor > stepHeight) {
+            p.ground = false;
+            p.vel.z = 0;
+            return;
+        }
         // Walk down shallow stairs without repeatedly entering free fall.
         p.ground = initial <= 0 && (next <= floor || (p.ground && p.pos.z - floor <= stepHeight));
         if (p.ground) {
@@ -613,6 +641,14 @@ struct World {
         if (!p.hp)
             return Movement::Inactive;
         int k = input.keys;
+        // SA2PlayerInput handles three or four pressed directions specially.
+        // Two-key opposites still cancel. Other actions stay untouched.
+        if ((k & (Forward | Back)) && (k & (Left | Right))) {
+            if ((k & (Forward | Back)) == (Forward | Back))
+                k &= ~Back;
+            if ((k & (Left | Right)) == (Left | Right))
+                k &= ~(Left | Right);
+        }
         // SA2PlayerController.CheckJumpOrDuck processes jump before duck.
         // Keep the takeoff stance while falling, including head clearance.
         if (p.ground && !(k & Jump))
@@ -621,15 +657,16 @@ struct World {
         Vec wish = (forward * float(!!(k & Forward) - !!(k & Back)) +
                     right * float(!!(k & Right) - !!(k & Left)))
                        .unit();
+        bool edgeJump = (k & Jump) && atEdge(p);
         if (climb(p, wish, k & Jump, k & Duck))
             return Movement::Climbing;
         if (p.ground) {
             float modifier = p.duck ? crouchedPct : (k & Walk) ? walkSpeed / groundSpeed : 1.f;
             p.vel = walkingVelocity(p.vel, wish, modifier);
-            if (k & Jump) {
-                p.vel.z = p.jumpSpeed();
-                p.ground = false;
-            }
+        }
+        if ((k & Jump) && (p.ground || edgeJump)) {
+            p.vel.z = p.jumpSpeed();
+            p.ground = false;
         }
         slide(p);
         vertical(p);

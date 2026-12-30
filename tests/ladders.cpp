@@ -92,6 +92,38 @@ int main() {
                 assert(world.clear(p.pos, p.height()));
             };
             p.pos = l.foot - look(yaw) * 10;
+            step(Duck | Forward);
+            assert(!world.onLadder(p));
+            // Jump onto each ladder at full speed. Check an actual floor
+            // launch, not just a pawn placed on the climbing path.
+            p = {};
+            p.pos = l.foot - look(yaw) * 30;
+            p.vel = look(yaw) * groundSpeed;
+            assert(world.clear(p.pos, standingHeight));
+            assert(!world.clear(p.pos - Vec{0, 0, .1f}, standingHeight));
+            step(Jump | Forward);
+            for (int i = 0; i < 5 && !world.onLadder(p); ++i)
+                step(Forward);
+            assert(world.onLadder(p) && p.vel.z == ladderSpeed && p.pos.z > l.foot.z + 20);
+            step(Jump);
+            step(Forward);
+            assert(!world.onLadder(p) && p.vel.dot(look(yaw)) < 0);
+            // Catch the rungs with momentum alone or by pressing toward
+            // the ladder while falling straight down.
+            for (bool moving : {false, true}) {
+                p = {};
+                p.pos = l.foot - look(yaw) * 6;
+                p.pos.z += (l.top.z - l.foot.z) * .5f;
+                p.ground = false;
+                if (moving)
+                    p.vel = look(yaw) * groundSpeed;
+                p.vel.z = -360;
+                assert(world.clear(p.pos, p.height()));
+                step(moving ? 0 : Forward);
+                assert(world.onLadder(p) && p.vel.z == (moving ? 0 : ladderSpeed));
+            }
+            p = {};
+            p.pos = l.foot - look(yaw) * 10;
             step(Forward);
             assert(!p.ground && p.pos.z > l.foot.z);
             assert(std::abs(p.pos.z - l.foot.z - 5) < .001f && p.vel.z == 300);

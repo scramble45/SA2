@@ -25,7 +25,7 @@ The collision and preview builders accept `--content` for the extracted `SA2Game
 
 ## What the tests cover
 
-The [per-map results](map-coverage.json) record **1,530 successful routes out of 1,530** in the supplied build. The C++ test loads every generated collision file and graph using the game server's own code. It checks for unobstructed standing room, support directly underfoot and a matching waypoint at every start. It then walks from every start to every opposing start, including the reverse trip. The pawn follows the shortest graph path using forward movement at 60 ticks per second, with acceleration, gravity and step-up collision enabled. It has 50 seconds to reach within 32 units of the destination. The longest recorded trip took 2,181 ticks, about 36.4 seconds.
+The [per-map results](map-coverage.json) record **1,530 successful routes out of 1,530** in the supplied build. The C++ test loads every generated collision file and graph using the game server's own code. It checks for unobstructed standing room, support directly underfoot and a matching waypoint at every start. It then walks from every start to every opposing start, including the reverse trip. The pawn follows the shortest graph path using forward movement at 60 ticks per second, with acceleration, gravity and step-up collision enabled. It has 50 seconds to reach within 32 units of the destination. The longest recorded trip took 2,183 ticks, about 36.4 seconds.
 
 | Map | Starts per team | Spawn floor Z | Successful routes |
 | --- | ---: | ---: | ---: |
@@ -50,13 +50,13 @@ A route between spawns can succeed even when one staircase is blocked. `make che
 
 All 646 direct crossings passed. With the previous tables, 42 of those runs failed across Cross Counter's blue ramp, Radar Site's office stairwell and Storm Vill's diagonal center ramp. The suite separately checks Mansion's marble stairs and blue spawn steps, eight Salvatore floor locations and all nine ladders.
 
-The [running jump test](../tests/running_jumps.cpp) tries eight headings from each waypoint on all 13 maps. It jumps if seven ticks of acceleration reach full speed. After landing above step height, the pawn walks forward for up to 180 units and follows any drop to the next landing. The previous tables produced 1,920 out-of-bounds falls on 3Supply and 564 on StormVill. With the updated geometry, 647,568 running jumps produced no out-of-bounds falls or solid overlaps. Of 49,782 raised landings, 26,048 rested on an edge and 6,400 on a corner. The test followed 10,346 walk-offs. These counts describe simulated approaches and include repeated visits to the same surfaces. The test does not cover every possible takeoff position or player collision.
+The [running jump test](../tests/running_jumps.cpp) tries eight headings from each waypoint on all 13 maps. It jumps if seven ticks of acceleration reach full speed. After landing above step height, the pawn walks forward for up to 180 units and follows any drop to the next landing. The previous tables produced 1,920 out-of-bounds falls on 3Supply and 564 on StormVill. With the updated geometry, 647,565 running jumps produced no out-of-bounds falls or solid overlaps. Of 49,774 raised landings, 26,046 rested on an edge and 6,400 on a corner. The test followed 10,343 walk-offs. These counts describe simulated approaches and include repeated visits to the same surfaces. The test does not cover every possible takeoff position or player collision.
 
 ## Dedicated server navigation
 
 `make package-server` runs `tools/walk_links.cpp` against the source tables before packaging. It checks standing clearance and floor support at each waypoint, then walks each directed link from rest for up to half a second. A walking link fails if it enters ladder movement, misses the eight-unit horizontal arrival radius or arrives more than one step above or below the waypoint. The packager retains the component reachable in both directions from the first spawn and fails if any other spawn loses access. It writes the result to a temporary directory, leaving the source navigation and player collision unchanged.
 
-The current tables have 83,330 supported waypoints and 594,140 directed links. The filter kept every waypoint and removed 38 links across Mansion (15), NigerDelta (10), MGarden (5), Salvatore (3), RadarSite (2), Waterfall (2) and StormVill (1). `make check-hosting` walks all 1,658 spawn routes again using the extracted deployment archive. It also checks a synthetic wall detour and a one-way trap.
+The current tables have 83,330 supported waypoints and 594,140 directed links. The filter kept every waypoint and removed 40 links across Mansion (14), NigerDelta (14), MGarden (5), Salvatore (3), Waterfall (2), RadarSite (1) and StormVill (1). `make check-hosting` walks all 1,658 spawn routes again using the extracted deployment archive. It also checks a synthetic wall detour and a one-way trap.
 
 ## Geometry and navigation
 
