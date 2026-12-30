@@ -43,3 +43,10 @@ Snapshots with at least one AK47 include a trailing `AK <mask>` after the pawn r
 ### Owner crosshair correction
 
 A server advertising `W <id> SP1` accepts `CQ_Spread` once the connection has a name. The request enables a private suffix on periodic snapshots, following the optional AK bitmask. The suffix `SP1 <movement> <firing> <fired> <jumped>` contains two spread values and two Boolean flags for the receiving player. The server updates spread before firing, so the final shot in a tick can leave an impulse pending for the next tick. The client replays pending movement inputs and preserves the confirmed firing value and impulse. The initial ready snapshot and snapshots for clients that skip negotiation retain the old layout. On servers without SP1 the client uses the local shot counter fallback.
+
+### G400 match extension
+
+Servers advertise `G4` in the welcome line. A client requesting `CQ_G400` can set input bit 8192 to select the grenade, then press and release Fire. The three regular weapon slots keep their existing numbers and ammo. Before pin pull, dropping the selection bit cancels the selection. After the throw animation finishes the previous gun draws again.
+
+* `G4 <tick> <player-count>` precedes each periodic snapshot for subscribed clients. Each player contributes ID, availability, hand stage and stage ticks. Stage −1 means not equipped, then 0–4 mean selecting, ready, pulling, held and throwing. A projectile count follows, then owner ID, age in ticks, position XYZ and velocity XYZ for each projectile.
+* `G4E <tick> <kind> <owner> <victim> <x> <y> <z>` reports throw, bounce, explosion, damage or kill as kinds 0–4 respectively. Victim is zero for the first three. Older clients receive health, deaths and scores in ordinary snapshots but lack grenade effects and grenade kill notices.

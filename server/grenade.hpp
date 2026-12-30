@@ -38,7 +38,8 @@ struct G400 {
     int owner, team;
     Vec pos, vel;
     int ticks = 0;
-    bool resting = false;
+    bool resting = false, bounced = false;
+    Vec contactPoint, lastSound;
     static constexpr float radius = .2f, fuse = 2.012f;
     G400(const Pawn &p, int keys) : owner(p.id), team(p.team), pos(p.eye()) {
         float bonus = std::min(800.f, p.vel.len());
@@ -90,6 +91,7 @@ struct G400 {
     Vec segment;
     int remaining = 0;
     bool step(const World &world) {
+        bounced = false;
         if (ticks * dt >= fuse)
             return false;
         ++ticks;
@@ -112,6 +114,10 @@ struct G400 {
             if (!normal.dot(normal))
                 break;
             pos = pos + normal * .001f;
+            if ((pos - lastSound).len() > 10) {
+                bounced = true;
+                contactPoint = lastSound = pos;
+            }
             vel = bounce(vel, normal);
             remaining = 0;
             if (!vel.dot(vel)) {

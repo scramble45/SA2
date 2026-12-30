@@ -158,11 +158,13 @@ Select AK47 or M4A1 in Inventory → Weapons before joining a room. The selectio
 
 ## G400 simulation
 
-The local game scripts and packages supply these game-unit values for the standard multiplayer G400. The server simulation in `server/grenade.hpp` can be exercised independently with `tests/grenade.cpp`. The input, network and presentation paths still need integration.
+The local game scripts and packages supply these game-unit values for the standard multiplayer G400. The server simulation in `server/grenade.hpp` can be exercised independently with `tests/grenade.cpp`. The match server supports one grenade per spawn through the G4 extension. The client presentation and controls still need integration.
 
 * `SA2Weapon_G400.upk` export 37 supplies the selection (0.5146 s), pin pull (0.612 s), throw (0.625 s) and hand release (0.15 s). Export 41 is the standard projectile. Export 43 is the test projectile.
 * `SA2Game.u` ScriptText 39532 starts the projectile at the pawn's view position. An early release waits for the pin animation. Holding the pin out does not start the fuse.
 * `SA2Game.u` default object 26321 and ScriptText 39330 supply the 2 s timer plus 0.012 s adjustment, 1,800 launch speed, movement bonus, wall response, cover trace and damage curve. The trajectory preview advances in 50 ms slices using a quarter acceleration displacement term and Z acceleration of −2,000. The replacement divides each clear slice into three sweeps for the 60 Hz match. Contact within a slice is approximate.
-* `SA2GameWeapon.u` default component 16 uses a cylinder of radius and half height 0.2. The replacement uses its bounding box. The simulation excludes teammates, permits self damage and computes the raw 260 damage out to 100 units with linear falloff to zero at 400. Victim modifiers, special map volumes, pawn contacts and native UE3 physics are outside this test.
+* `SA2GameWeapon.u` default component 16 uses a cylinder of radius and half height 0.2. The replacement uses its bounding box. The simulation excludes teammates, permits self damage and computes the raw 260 damage out to 100 units with linear falloff to zero at 400. Special map volumes, pawn contacts and native UE3 physics are outside this test.
+
+* `SA2DamageType.upk` export 12 enables DoubleRadiusDamage. `SA2Pawn` lines 4070–4097 apply a second pass only if the victim survives. Each pass uses the inherited armor absorption rule for an empty bone name. Grenade damage can outlive its thrower (lines 4137–4145). Disconnecting removes outstanding projectiles. The one-per-spawn allowance is a replacement match rule.
 
 Inspect the script with `python3 tools/scripts.py --class SA2Proj_GrenadeBase` and `python3 tools/scripts.py --class SA2WeapGrenade`.

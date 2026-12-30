@@ -1,5 +1,5 @@
 #pragma once
-#include "shared.hpp"
+#include "grenade.hpp"
 #include <map>
 #include <queue>
 #include <random>
@@ -71,6 +71,8 @@ struct Navigation {
 struct Fighter : Pawn {
     bool bot = false, active = true;
     Input action;
+    G400Hand grenade;
+    bool holdingG400 = false, hasG400 = true;
     int seen = 0;
     std::array<int, 3> magazines{}, spares{};
     bool trigger = false, transferred = false, pendingReload = false, jumped = false;
@@ -103,6 +105,15 @@ struct Match {
     int scores[2] = {}, ticks = 0, intermission = 0, limit, fill;
     std::mt19937 rng;
     std::string events;
+    std::vector<G400> grenades;
+    // One tick of notifications, separate from the legacy three-weapon feed.
+    struct GrenadeEvent {
+        enum Kind { Throw, Bounce, Explode, Damage, Kill } kind;
+        int owner;
+        Vec pos;
+        int victim = 0;
+    };
+    std::vector<GrenadeEvent> grenadeEvents;
     Match(const World &w, const Navigation &n, int goal = 100, int bots = 2)
         : world(w), nav(n), limit(goal), fill(bots), rng(1211) {}
     int balance() const {
@@ -134,6 +145,9 @@ struct Match {
         p.ground = true;
         p.duck = p.jumped = false;
         p.weapon = M4A1;
+        p.hasG400 = true;
+        p.holdingG400 = false;
+        p.grenade = {};
         p.resetWeapon();
         for (int i = 0; i < 3; i++) {
             p.magazines[i] = p.item(i).capacity;
@@ -218,6 +232,8 @@ struct Match {
         return true;
     }
     void remove(int id) {
+        grenades.erase(std::remove_if(grenades.begin(), grenades.end(),
+                                      [id](const G400 &g) { return g.owner == id; }), grenades.end());
         players.erase(id);
         adjustBots();
     }
@@ -367,12 +383,8 @@ struct Match {
         int damage = int(base * (roll * weight));
         // SA2Pawn.AdjustDamage caps the roll at 100, even if the last
         // fraction of an armor point is all that is left. Gurkha bypasses AP.
-        if (p.weapon != Gurkha && weight == 1 && t.armorPoint() > 0) {
-            float ratio = std::uniform_real_distribution<float>(.6f, .7f)(rng);
-            float absorbed = std::min(100.f, damage * ratio);
-            t.setArmor(t.armorPoint() - absorbed);
-            damage -= int(absorbed);
-        }
+        if (p.weapon != Gurkha && weight == 1)
+            damage = absorb(t, damage);
         hurt(t, damage);
         p.hits++;
         Vec point = p.eye() + dir * impact.distance;
@@ -389,6 +401,52 @@ struct Match {
                 intermission = 360;
         }
         return true;
+    }
+    int absorb(Fighter &target, int damage) {
+        if (target.armorPoint() <= 0 || damage <= 0)
+            return damage;
+        float ratio = std::uniform_real_distribution<float>(.6f, .7f)(rng);
+        float absorbed = std::min(100.f, damage * ratio);
+        target.setArmor(target.armorPoint() - absorbed);
+        return damage - int(absorbed);
+    }
+    void detonate(const G400 &g) {
+        grenadeEvents.push_back({GrenadeEvent::Explode, g.owner, g.pos});
+        auto shooter = players.find(g.owner);
+        if (shooter == players.end())
+            return;
+        for (auto &[id, target] : players) {
+            if (!target.active || target.shield > 0)
+                continue;
+            int damage = int(g.damage(world, target));
+            if (!damage)
+                continue;
+            // SA2Pawn.TakeRadiusDamage and G400_DmgType.DoubleRadiusDamage.
+            for (int pass = 0; pass < 2 && target.hp; ++pass)
+                hurt(target, absorb(target, damage));
+            grenadeEvents.push_back({target.hp ? GrenadeEvent::Damage : GrenadeEvent::Kill,
+                                     g.owner, g.pos, id});
+            if (id == g.owner)
+                continue;
+            ++shooter->second.hits;
+            if (!target.hp) {
+                ++shooter->second.kills;
+                if (++scores[g.team] >= limit)
+                    intermission = 360;
+            }
+        }
+    }
+    void advanceGrenades() {
+        for (auto it = grenades.begin(); it != grenades.end();) {
+            if (it->step(world)) {
+                detonate(*it);
+                it = grenades.erase(it);
+            } else {
+                if (it->bounced)
+                    grenadeEvents.push_back({GrenadeEvent::Bounce, it->owner, it->contactPoint});
+                ++it;
+            }
+        }
     }
     void select(Fighter &p, int slot) {
         p.magazines[p.weapon] = p.ammo;
@@ -407,6 +465,32 @@ struct Match {
     void attack(Fighter &p) {
         int keys = p.action.keys;
         int want = ((keys & SelectMask) >> 9) - 1;
+        if (p.hasG400 && !p.holdingG400 && (keys & SelectG400)) {
+            p.resetWeapon();
+            p.holdingG400 = true;
+            p.grenade = {};
+        }
+        if (p.holdingG400) {
+            auto &hand = p.grenade;
+            if (!(keys & SelectG400) && hand.stage <= G400Hand::Ready) {
+                p.holdingG400 = false;
+                select(p, want >= 0 ? want : p.weapon);
+                return;
+            }
+            if (hand.step(keys & Fire)) {
+                p.hasG400 = false;
+                p.shield = 0;
+                grenades.emplace_back(p, keys);
+                grenadeEvents.push_back({GrenadeEvent::Throw, p.id, p.eye()});
+            }
+            if (hand.stage == G400Hand::Spent) {
+                p.holdingG400 = false;
+                select(p, want >= 0 ? want : p.weapon);
+            }
+            return;
+        }
+        if (keys & SelectG400)
+            return; // A stale grenade selection must never discharge the previous gun.
         if (want >= 0 && want != p.weapon) {
             select(p, want);
             return;
@@ -482,8 +566,10 @@ struct Match {
             fire(p);
     }
     void tick() {
+        grenadeEvents.clear();
         ticks++;
         if (intermission) {
+            grenades.clear();
             if (--intermission == 0) {
                 scores[0] = scores[1] = ticks = 0;
                 for (auto &[id, p] : players) {
@@ -493,10 +579,19 @@ struct Match {
             }
             return;
         }
+        advanceGrenades();
+        if (intermission)
+            return;
         for (auto &[id, p] : players) {
             if (!p.active)
                 continue;
             if (!p.hp) {
+                if (p.holdingG400 && p.hasG400 && p.grenade.stage == G400Hand::Held) {
+                    grenades.emplace_back(p, 0);
+                    grenadeEvents.push_back({GrenadeEvent::Throw, p.id, p.eye()});
+                    p.hasG400 = false;
+                }
+                p.holdingG400 = false;
                 p.dead -= dt;
                 // Friends matches waive the account points charge. The server
                 // still enforces the original delay, including on repeated taps.
@@ -521,6 +616,25 @@ struct Match {
         }
         if (ticks >= 600 * 60)
             intermission = 360;
+    }
+    std::string grenadeUpdate(bool includeState) const {
+        std::ostringstream out;
+        out << std::setprecision(8);
+        for (const auto &e : grenadeEvents)
+            out << "G4E " << ticks << ' ' << int(e.kind) << ' ' << e.owner << ' ' << e.victim << ' '
+                << e.pos << '\n';
+        if (includeState) {
+            out << "G4 " << ticks << ' ' << players.size();
+            for (const auto &[id, p] : players)
+                out << ' ' << id << ' ' << p.hasG400 << ' '
+                    << (p.holdingG400 && p.hp ? int(p.grenade.stage) : -1) << ' '
+                    << (p.holdingG400 ? p.grenade.ticks : 0);
+            out << ' ' << grenades.size();
+            for (const auto &g : grenades)
+                out << ' ' << g.owner << ' ' << g.ticks << ' ' << g.pos << ' ' << g.vel;
+            out << '\n';
+        }
+        return out.str();
     }
     std::string snapshot() const {
         std::ostringstream out;

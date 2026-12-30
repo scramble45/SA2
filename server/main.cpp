@@ -9,7 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
-    bool ak47 = false, sendSpread = false;
+    bool ak47 = false, sendSpread = false, sendGrenades = false;
     int chats = 0;
     int requests = 0, mapID = 1, character = -1;
     std::deque<Input> queue;
@@ -24,8 +24,10 @@ struct Peer : net::Stream {
             // Keep held movement through short gaps. A jump is a press for
             // one simulation tick, including when it was rejected in air.
             p.action.keys &= ~Jump;
-            if (++stale > 9)
-                p.action.keys = 0;
+            if (++stale > 9) {
+                // A connection stall is not a release of a pulled grenade pin.
+                p.action.keys = p.holdingG400 ? (p.action.keys & (SelectG400 | Fire)) : 0;
+            }
             return;
         }
         // Limit the backlog to six ticks without advancing simulation time.
@@ -149,7 +151,13 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1\n";
+                    c.output += "W " + std::to_string(c.id) + " SP1 G4\n";
+                    return true;
+                }
+                if (tag == "CQ_G400") {
+                    if (in >> extra)
+                        return false;
+                    c.sendGrenades = true;
                     return true;
                 }
                 if (tag == "CQ_Spread") {
@@ -309,9 +317,9 @@ int main(int argc, char **argv) try {
                     return true;
                 Input a;
                 if (!(in >> a.seq >> a.keys >> a.yaw >> a.pitch) || in >> extra ||
-                    a.seq <= c.sequence || a.keys < 0 || a.keys > 8191 || !std::isfinite(a.yaw) ||
-                    !std::isfinite(a.pitch) || std::abs(a.pitch) > 1.56f || std::abs(a.yaw) > 6.29f ||
-                    c.queue.size() >= 80)
+                    a.seq <= c.sequence || a.keys < 0 || a.keys > (c.sendGrenades ? 16383 : 8191) ||
+                    !std::isfinite(a.yaw) || !std::isfinite(a.pitch) || std::abs(a.pitch) > 1.56f ||
+                    std::abs(a.yaw) > 6.29f || c.queue.size() >= 80)
                     return false;
                 c.sequence = a.seq;
                 c.queue.push_back(a);
@@ -341,6 +349,9 @@ int main(int argc, char **argv) try {
             bool wasPlaying = room.battle != 0;
             room.advance();
             auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot() : "";
+            std::string grenades;
+            if (!room.grenadeEvents.empty() || !snap.empty())
+                grenades = room.grenadeUpdate(!snap.empty());
             for (auto &[id, c] : peers)
                 if (c.room == key) {
                     if (wasPlaying && !room.battle) {
@@ -351,6 +362,8 @@ int main(int argc, char **argv) try {
                         p.seq = p.action.seq = 0;
                     }
                     c.output += room.notifications;
+                    if (c.sendGrenades && room.loaded.count(id))
+                        c.output += grenades;
                     if (room.loaded.count(id) && !snap.empty()) {
                         c.output += snap;
                         if (c.sendSpread) {

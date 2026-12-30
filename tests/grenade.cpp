@@ -1,6 +1,68 @@
-#include "grenade.hpp"
+#include "match.hpp"
 #include <cassert>
 using namespace sa;
+static void matchChecks(World &world) {
+    Navigation nav("build/assets/navigation.txt");
+    Match match(world, nav, 1, 0);
+    assert(match.join(1, "Thrower") && match.join(2, "Target"));
+    auto &owner = match.players.at(1);
+    auto &target = match.players.at(2);
+    owner.ammo = 17;
+    owner.action.keys = SelectG400;
+    match.attack(owner);
+    assert(owner.holdingG400);
+    owner.action.keys = 0;
+    match.attack(owner);
+    assert(!owner.holdingG400 && owner.hasG400 && owner.ammo == 17);
+    owner.action.keys = SelectG400 | Fire;
+    for (int i = 0; i < 70; ++i)
+        match.attack(owner);
+    assert(owner.grenade.stage == G400Hand::Held && match.grenades.empty());
+    owner.action.keys = SelectG400;
+    for (int i = 0; i < 10; ++i)
+        match.attack(owner);
+    assert(!owner.hasG400 && !owner.shield && match.grenades.size() == 1);
+    assert(match.grenadeEvents.back().kind == Match::GrenadeEvent::Throw);
+    owner.action.keys |= Fire;
+    for (int i = 0; i < 150; ++i)
+        match.attack(owner);
+    assert(!owner.holdingG400 && owner.ammo == 17 && match.grenades.size() == 1);
+    // The projectile survives its owner, but never damages a protected player.
+    owner.hp = 0;
+    owner.dead = 10;
+    auto &blast = match.grenades.front();
+    blast.resting = true;
+    blast.pos = {0, 0, 64};
+    target.pos = {300, 0, 0};
+    world.boxes.clear();
+    match.detonate(blast);
+    assert(target.hp == 100 && target.armor == 100);
+    target.shield = 0;
+    match.detonate(blast);
+    assert(target.hp > 0 && target.hp < 50 && target.armor == 0);
+    target.hp = 100;
+    for (int i = 0; i < 120; ++i)
+        match.advanceGrenades();
+    assert(target.hp == 100);
+    match.advanceGrenades();
+    assert(match.grenades.empty() && !target.hp && target.deaths == 1);
+    assert(owner.kills == 1 && match.scores[owner.team] == 1 && match.intermission);
+    assert(match.grenadeEvents.back().kind == Match::GrenadeEvent::Kill);
+    match.grenades.emplace_back(owner, 0);
+    match.intermission = 1;
+    match.tick();
+    assert(match.grenades.empty() && match.grenadeEvents.empty() && owner.hasG400);
+    assert(!owner.kills && !target.deaths && !match.scores[owner.team]);
+    owner.holdingG400 = true;
+    owner.grenade.stage = G400Hand::Held;
+    owner.hp = 0;
+    owner.dead = 10;
+    match.tick();
+    match.tick();
+    assert(match.grenades.size() == 1 && !owner.hasG400);
+    match.remove(owner.id);
+    assert(match.grenades.empty());
+}
 int main() {
     World world("build/assets/warehouse.txt");
     world.boxes.clear();
@@ -59,5 +121,6 @@ int main() {
     assert(g.damage(world, p) == 0);
     p.pos.x = -400;
     assert(g.damage(world, p) == 0);
+    matchChecks(world);
     std::cout << "G400 pin, hold, throw, flight, fuse, bounce, cover and falloff passed\n";
 }

@@ -184,3 +184,38 @@ with ExitStack() as stack:
     assert float(snap[11]) == 0 and int(snap[21]) == 30
     assert arena.poll() is None
     print('jump taps, missing input, rejoining and rematch sequencing passed')
+
+    # Only the thrower opts into grenade replication. Throw at the floor
+    # while the legacy peer is still spawn protected.
+    leader.sendall(b'CQ_G400\n')
+    for seq in range(2, 45):
+        leader.sendall(f'I {seq} 8256 0 -1.54\n'.encode())
+        time.sleep(.017)
+    # A gap longer than the input timeout must not release the pin.
+    for _ in range(50):
+        row = first.readline().split()
+        assert row and row[0] != b'G4E'
+        if row[0] == b'G4' and row[5] == b'3':
+            break
+    else:
+        raise AssertionError('Server never held the grenade')
+    leader.sendall(b'I 45 8192 0 -1.54\n')
+    thrown = expect(first, b'G4E', 100)
+    assert thrown[2] == b'0' and thrown[3] == initial[7]
+    flight = expect(first, b'G4')
+    assert flight[2] == b'2' and flight[4] == b'0' and flight[11] == b'1'
+    assert flight[12] == thrown[3]
+    assert expect(first, b'G4E')[2] == b'1'
+    explosion = expect(first, b'G4E', 120)
+    assert explosion[2] == b'2' and int(explosion[1])-int(thrown[1]) == 121
+    killed = expect(first, b'G4E')
+    assert killed[2] == b'4' and killed[3] == killed[4] == thrown[3]
+    for _ in range(120):
+        row = second.readline().split()
+        assert row and row[0] not in (b'G4E', b'G4')
+        if row[0] == b'S' and int(row[1]) >= int(explosion[1]):
+            assert row[19] == b'0' and row[2:4] == [b'0', b'0']
+            break
+    else:
+        raise AssertionError('Legacy peer did not receive grenade outcome')
+    print('G400 launch, trajectory, bounce, fuse, self damage and legacy replication passed')

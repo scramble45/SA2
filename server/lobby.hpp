@@ -138,8 +138,10 @@ struct Room : Match {
         return true;
     }
     void advance() {
-        if (!battle || loaded.empty())
+        if (!battle || loaded.empty()) {
+            grenadeEvents.clear();
             return;
+        }
         int before = intermission;
         tick();
         if (!before && intermission)

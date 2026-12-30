@@ -47,7 +47,8 @@ enum Key {
     Walk = 256,
     SelectMask = 1536,
     Alternate = 2048,
-    Respawn = 4096
+    Respawn = 4096,
+    SelectG400 = 8192
 };
 struct Vec {
     float x = 0, y = 0, z = 0;
