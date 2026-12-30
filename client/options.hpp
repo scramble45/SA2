@@ -38,6 +38,7 @@ enum Action {
     BoostUp,
     Replace,
     Use,
+    GrenadeKey,
     ActionCount
 };
 constexpr int mouseKey = SDL_NUM_SCANCODES, scrollUp = mouseKey + 6, scrollDown = scrollUp + 1;
@@ -77,7 +78,8 @@ inline constexpr Binding defaults[ActionCount] = {{"FORWARD", SDL_SCANCODE_W},
                                                   {"BOOST -", 0},
                                                   {"BOOST +", 0},
                                                   {"REPLACE WEAPON", SDL_SCANCODE_N},
-                                                  {"USE", SDL_SCANCODE_E}};
+                                                  {"USE", SDL_SCANCODE_E},
+                                                  {"GRENADE", SDL_SCANCODE_4}};
 struct Controls {
     int sensitivity = 26, invert = 0, acceleration = 0, hold = 1;
     std::array<int, ActionCount> keys{};

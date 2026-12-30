@@ -197,7 +197,7 @@ struct Hud {
     }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const std::string &kill, int killWeapon,
-              bool enemy, int reticleFrame, bool killedWithAK = false) {
+              bool enemy, int reticleFrame, bool killedWithAK = false, int grenadeAmmo = -1) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -229,7 +229,11 @@ struct Hud {
             if (killWeapon == M4A1 && !killedWithAK)
                 weapon.draw(width - 220, 30);
             else
-                text(width - 176, 27, 30, killedWithAK ? "AK47" : loadout[killWeapon].name, white, .5f);
+                text(width - 176, 27, 30,
+                     killWeapon == 3 ? "G400"
+                     : killedWithAK  ? "AK47"
+                                     : loadout[killWeapon].name,
+                     white, .5f);
             text(width - 88, 27, 32, kill.substr(last + 1), white, .5);
             if (kill.find("   HEADSHOT   ") != std::string::npos)
                 text(width - 176, 62, 23, "HEADSHOT", yellow, .5);
@@ -266,7 +270,12 @@ struct Hud {
             text(93, 1013, 60, std::to_string(p.hp), p.hp < 35 ? red : white, .5);
             text(241, 1013, 60, std::to_string(p.armor), white, .5);
             float x = width - 372;
-            if (p.weapon != Gurkha) {
+            if (grenadeAmmo >= 0) {
+                ammo.draw(x, 899);
+                text(x + 245, 938, 43, "G400", white, 1);
+                text(x + 246, 988, 84, padded(grenadeAmmo), white, 1);
+                text(x + 361, 1011, 59, padded(0), 0x9dc1ce, 1);
+            } else if (p.weapon != Gurkha) {
                 ammo.draw(x, 899);
                 text(x + 245, 938, 43, p.item().name, white, 1);
                 text(x + 246, 988, 84, padded(p.ammo), p.ammo < 6 ? red : 0xf4f4f4, 1);

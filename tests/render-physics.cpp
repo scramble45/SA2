@@ -130,6 +130,13 @@ int main() {
                 if (family != 0 && family != 6 && stage != 1)
                     continue;
                 view.scene(camera, referenceAspect, 0);
+                Pawn other = shooter;
+                other.pos = {-1210, 200, 1176.9f};
+                other.yaw = 2;
+                other.id = 8;
+                view.actor(other, 1, 100, &level, stage, stage != 4);
+                if (stage == 4)
+                    view.projectile({-1350,200,1250}, .17f, 1800);
                 view.weapon(shooter, referenceAspect, 1, 100, stage, times[stage]);
                 assert(view.grenade && glGetError() == GL_NO_ERROR);
                 if (family == 0 || family == 6)

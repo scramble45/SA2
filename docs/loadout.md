@@ -158,7 +158,9 @@ Select AK47 or M4A1 in Inventory → Weapons before joining a room. The selectio
 
 ## G400 simulation
 
-The local game scripts and packages supply these game-unit values for the standard multiplayer G400. The server simulation in `server/grenade.hpp` can be exercised independently with `tests/grenade.cpp`. The match server supports one grenade per spawn through the G4 extension. The client presentation and controls still need integration.
+The local game scripts and packages supply these game-unit values for the standard multiplayer G400. The server simulation in `server/grenade.hpp` can be exercised independently with `tests/grenade.cpp`. The match server supports one grenade per spawn through the G4 extension. With the G400 files installed and a G4 server, press 4 to equip, hold Fire to pull the pin and release Fire to throw. The grenade key is rebindable. The client plays the five original hand clips, shows remaining grenades and plays the team voice line, throw, bounce and explosion sounds. Remote players currently use their existing weapon pose with a grenade attachment. Blast particles and grenade-specific third-person animation remain unfinished.
+
+Run `bash tests/grenade.sh` after rebuilding the client and server. The isolated Warehouse test equips the grenade, opens and closes the menu during the hold, releases at the floor and checks the kill feed and rifle ammo.
 
 * `SA2Weapon_G400.upk` export 37 supplies the selection (0.5146 s), pin pull (0.612 s), throw (0.625 s) and hand release (0.15 s). Export 41 is the standard projectile. Export 43 is the test projectile.
 * `SA2Game.u` ScriptText 39532 starts the projectile at the pawn's view position. An early release waits for the pin animation. Holding the pin out does not start the fuse.

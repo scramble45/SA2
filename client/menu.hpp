@@ -1045,9 +1045,10 @@ struct Lobby {
             if (button(789, 693, 490, 47, "EDIT CROSSHAIR"))
                 category = 6;
         } else if (category == 5) {
+            constexpr int pages = (ActionCount + 10) / 11;
             int plus = choice("BINDINGS   /   PROFILE " + std::to_string(d.profile + 1),
-                              std::to_string(bindPage + 1) + "  /  3");
-            bindPage = (bindPage + plus + 3) % 3;
+                              std::to_string(bindPage + 1) + "  /  " + std::to_string(pages));
+            bindPage = (bindPage + plus + pages) % pages;
             for (int i = bindPage * 11; i < std::min(int(ActionCount), bindPage * 11 + 11); ++i) {
                 auto name = defaults[i].label;
                 float by = line(name);

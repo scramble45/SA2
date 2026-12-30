@@ -820,7 +820,29 @@ struct View {
         return (heavy ? 40 : 0) + (crouch ? count : 0) + i - 1 +
                (f - keys[i - 1]) / (keys[i] - keys[i - 1]);
     }
-    void actor(const Pawn &p, float time, float shotAge = 100, const World *world = nullptr) {
+    RiggedWeapon &g400() {
+        if (!grenade)
+            grenade = std::make_unique<RiggedWeapon>("G400", 374, 9, 6834);
+        return *grenade;
+    }
+    void projectile(Vec pos, float age, float speed) {
+        if (!hasG400 || (age >= .025f && age < .1f))
+            return;
+        auto &g = g400();
+        actorLight(pos);
+        modelDetail(g.gun, g.detail);
+        glPushMatrix();
+        glTranslatef(pos.x, pos.y, pos.z);
+        glRotatef(age * speed * .1f, 0, 1, 0);
+        glTranslatef(0, 0, -4);
+        for (auto &batch : g.gun)
+            drawBatch(batch);
+        glPopMatrix();
+    }
+    void actor(const Pawn &p, float time, float shotAge = 100, const World *world = nullptr,
+               int grenadeStage = -1, bool inHand = true) {
+        if (grenadeStage >= 0)
+            shotAge = 100;
         actorLight(p.pos + Vec{0, 0, p.height() * .55f});
         glPushMatrix();
         glTranslatef(p.pos.x, p.pos.y, p.pos.z);
@@ -841,22 +863,26 @@ struct View {
         // Legacy poses include the assembled rifle. Skeletal poses carry a
         // separate weapon on the same socket for all three slots.
         bool swap = p.hp && (animated || p.weapon != M4A1);
-        bool custom = animated && p.ak47 && p.weapon == M4A1 && hasAK;
+        bool throwing = animated && grenadeStage >= 0 && hasG400;
+        bool custom = !throwing && animated && p.ak47 && p.weapon == M4A1 && hasAK;
         if (custom && !ak)
             ak = std::make_unique<RiggedWeapon>("AK47", 173, 13, 30669);
-        Model &attachment = custom              ? ak->gun
+        Model &attachment = throwing            ? g400().gun
+                            : custom            ? ak->gun
                             : p.weapon == M4A1  ? gun
                             : p.weapon == USP45 ? pistol
                                                 : knife;
         size_t batches = soldier.size() - ((!p.hp || swap) ? 4 : 0);
         size_t stride = model.bodyCount;
         if (swap) {
-            modelDetail(attachment, custom ? ak->detail : detail[p.weapon]);
+            modelDetail(attachment, throwing ? grenade->detail
+                                    : custom ? ak->detail
+                                             : detail[p.weapon]);
             stride = model.bodyOnlyCount;
             for (const auto &batch : attachment)
                 stride += batch.vertices.size();
             // Existing rifle recoil offsets follow the original M4A1 topology.
-            if (custom)
+            if (custom || throwing)
                 stride = model.bodyCount;
             if (p.weapon == M4A1 && stride != model.bodyCount)
                 throw std::runtime_error("Rifle attachment does not match firing poses");
@@ -903,7 +929,7 @@ struct View {
         float nearest = 1.e9f;
         std::vector<Vertex> temp;
         size_t offset = 0;
-        for (size_t i = 0; i < batches + (swap ? attachment.size() : 0); i++) {
+        for (size_t i = 0; i < batches + (swap && (!throwing || inHand) ? attachment.size() : 0); i++) {
             auto &part = i < batches ? soldier[i] : attachment[i - batches];
             if (standing && !firing) {
                 drawBatch(part);
@@ -979,15 +1005,13 @@ struct View {
         modelDetail(p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife, detail[p.weapon]);
         actorLight(p.eye(), &p);
         if (hasG400 && grenadeStage >= 0 && grenadeStage < 5) {
-            if (!grenade)
-                grenade = std::make_unique<RiggedWeapon>("G400", 374, 9, 6834);
             static constexpr const char *names[] = {"select", "idle", "pull", "held", "throw"};
             static constexpr float duration[] = {.5146f, 10.f, .612f, .012f, .625f};
             float phase = elapsed / duration[grenadeStage];
             if (grenadeStage == 1)
                 phase = std::fmod(phase, 1.f);
-            grenade->draw(arms(p.character), p.character, names[grenadeStage], phase,
-                          weaponFX, p, 100, grenadeStage != 4 || elapsed < .15f);
+            g400().draw(arms(p.character), p.character, names[grenadeStage], phase, weaponFX, p, 100,
+                        grenadeStage != 4 || elapsed < .15f);
             return;
         }
         const auto &spec = p.item();

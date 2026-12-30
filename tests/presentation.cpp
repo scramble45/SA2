@@ -1,4 +1,5 @@
 #include "presentation.hpp"
+#include "grenades.hpp"
 #include <cassert>
 using namespace sa;
 int main() {
@@ -14,6 +15,20 @@ int main() {
             std::istringstream input(bad);
             assert(!reticle.read(input));
         }
+    }
+    {
+        GrenadeState state;
+        std::istringstream update("87 2 1 0 4 10 2 1 -1 0 1 1 1 50 10 90 1800 0 0");
+        assert(state.read(update, 1.5f));
+        assert(state.hand(1).stage == 4 && !state.hand(1).available && state.hand(2).available);
+        assert(state.flights.size() == 1 && state.flights[0].sample(.1f).x == 140);
+        for (auto bad : {"1 0", "1 1 1 1 5 0 0", "1 1 1 1 0 1 -1", "1 1 1 1 0 1 1 2 0 0 0 0 1 2 3"}) {
+            std::istringstream input(bad);
+            assert(!state.read(input, 2) && state.received == 1.5f);
+        }
+        GrenadeState::Event event;
+        std::istringstream kill("208 4 1 2 15 50 100");
+        assert(event.read(kill) && event.owner == 1 && event.victim == 2);
     }
     World world("build/assets/warehouse.txt");
     world.boxes = {{{-500, -500, -100}, {500, 500, 0}}};

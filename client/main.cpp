@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include "grenades.hpp"
 #include "master.hpp"
 #include "match_menu.hpp"
 #include "net.hpp"
@@ -17,8 +18,10 @@ struct Game {
     std::map<int, int> feet;
     int streak = 0, award = 0, lethalFrom = -1, lethalTarget = -1, selected = 0, previous = 1,
         killWeapon = 0;
-    bool walking = false;
+    bool walking = false, grenadeSelected = false, grenadeEnabled = false, grenadePressed = false;
+    GrenadeState grenades;
     void choose(int slot) {
+        grenadeSelected = grenadePressed = false;
         if (selected == slot)
             return;
         previous = selected;
@@ -152,10 +155,128 @@ struct Game {
                    [](const std::string &line) { return line.compare(0, 13, "SA_LeaveRoom ") != 0; }))
             SDL_Delay(1);
     }
+    void killNotice(const std::string &killer, const std::string &victim, bool head, int victimID,
+                    Vec direction) {
+        // The preceding lethal hit identifies the shooter even for duplicate names.
+        bool mine = lethalTarget == victimID ? lethalFrom == id : self.name == killer;
+        view.impacts[victimID] = {direction, bool(head), lethalPoint,
+                                  locatedKill && lethalTarget == victimID};
+        if (victimID == id)
+            revengeTarget = lethalTarget == victimID && lethalFrom != id ? lethalFrom : -1;
+        killedWithAK = killWeapon == M4A1 && lethalTarget == victimID && pawns.count(lethalFrom) &&
+                       pawns.at(lethalFrom).ak47;
+        lethalTarget = -1;
+        if (victimID == id || mine) {
+            died = victimID == id;
+            opponent = died ? killer : victim;
+            markTime = clock;
+        }
+        kill = killer + "   " +
+               (head              ? "HEADSHOT"
+                : killWeapon == 3 ? "G400"
+                : killedWithAK    ? "AK47"
+                                  : loadout[killWeapon].name) +
+               "   " + victim;
+        killTime = clock;
+        if (mine && victimID != id) {
+            streak = clock - lastKill < 5 ? streak + 1 : 1;
+            lastKill = clock;
+            award = streak >= 2            ? std::min(streak, 9)
+                    : head                 ? 10
+                    : killWeapon == Gurkha ? 11
+                    : !a && !b             ? 1
+                                           : 0;
+            if (victimID == revengeTarget) {
+                revengeTarget = -1;
+                award = 12;
+                sound.call(Sound::voice(self) + "Revenge");
+            } else if (prefs.killStyle && (head || killWeapon == Gurkha || streak >= 2)) {
+                std::string voice = self.character >= 6 ? "sa1-female-" : "sa1-";
+                if (streak == 1 && head)
+                    voice += "Headshot";
+                else if (streak == 1 && killWeapon == Gurkha)
+                    voice += "Knifeshot";
+                else {
+                    voice += std::to_string(std::min(streak, 8)) + "Kill";
+                    if ((streak == 6 || streak == 7) && sound.rng() % 2)
+                        voice += "-alt";
+                }
+                sound.play(voice);
+            } else {
+                std::string line = streak >= 2            ? std::to_string(std::min(streak, 8)) + "Kill"
+                                   : head                 ? "Headshot"
+                                   : killWeapon == Gurkha ? "Knifeshot"
+                                   : !a && !b             ? "FirstBlood"
+                                                          : "";
+                if (!line.empty() && !sound.call(Sound::voice(self) + line) && sound.clips.count(line))
+                    sound.play(line);
+            }
+        }
+
+        std::cout << kill << std::endl;
+    }
+    bool grenadeMessage(std::istream &in, bool event) {
+        if (!grenadeEnabled)
+            return false;
+        if (!event) {
+            auto prev = grenades.hand(id);
+            if (!grenades.read(in, clock))
+                return false;
+            auto hand = grenades.hand(id);
+            if (!hand.available)
+                grenadeSelected = grenadePressed = false;
+            if (prev.stage != hand.stage) {
+                if (hand.stage == 0)
+                    sound.call("G400-select");
+                if (hand.stage == 2)
+                    sound.call("G400-pinout");
+            }
+            return true;
+        }
+        GrenadeState::Event e;
+        if (!e.read(in))
+            return false;
+        auto [gain, pan] = Sound::spatial(self, e.pos, 80, e.kind == 2 ? 3000 : 1300);
+        if (e.kind == 0) {
+            if (e.owner == id)
+                std::cout << "Threw G400 at tick " << e.tick << std::endl;
+            sound.call("G400-throw", gain, pan);
+            if (pawns.count(e.owner) && pawns.at(e.owner).team == self.team)
+                sound.call(Sound::voice(pawns.at(e.owner)) + "Grenade");
+        } else if (e.kind == 1) {
+            auto surface = sound.surface(e.pos);
+            for (auto &c : surface)
+                c = char(std::tolower(static_cast<unsigned char>(c)));
+            if (!sound.call("G400-grenade_drop_" + surface, gain, pan))
+                sound.call("G400-grenade_drop_stone", gain, pan);
+        } else if (e.kind == 2) {
+            sound.call("G400-explosion", gain, pan);
+        } else if (pawns.count(e.victim) && pawns.count(e.owner)) {
+            auto &victim = pawns.at(e.victim);
+            Vec center = victim.pos + Vec{0, 0, victim.height() * .5f};
+            Vec dir = (center - e.pos).unit();
+            if (e.victim == id) {
+                attackedFrom = e.pos;
+                hurt = clock;
+            } else if (e.owner == id)
+                hit = clock;
+            if (e.kind == 4) {
+                lethalFrom = e.owner;
+                lethalTarget = e.victim;
+                lethalPoint = center;
+                locatedKill = true;
+                killWeapon = 3;
+                killNotice(pawns.at(e.owner).name, victim.name, false, e.victim, dir);
+            }
+        }
+        return true;
+    }
     bool message(const std::string &line) {
         std::istringstream in(line);
         std::string kind;
         in >> kind;
+        if (kind == "G4" || kind == "G4E")
+            return grenadeMessage(in, kind == "G4E");
         if (kind == "SN_Radio") {
             int sender, code;
             if (!(in >> sender >> code) || code < 0 || code >= 24)
@@ -183,6 +304,10 @@ struct Game {
             while (in >> capability)
                 if (capability == "SP1")
                     stream.output += "CQ_Spread\n";
+                else if (capability == "G4" && view.hasG400) {
+                    grenadeEnabled = true;
+                    stream.output += "CQ_G400\n";
+                }
             return true;
         }
         if (kind == "SA_CreateRoom") {
@@ -294,63 +419,7 @@ struct Game {
                 !std::isfinite(direction.len()) || direction.len() > 1.01f || killWeapon < 0 ||
                 killWeapon > 2 || !label(killer, 16) || !label(victim, 16))
                 return false;
-            // The preceding lethal hit identifies the shooter even for duplicate names.
-            bool mine = lethalTarget == victimID ? lethalFrom == id : self.name == killer;
-            view.impacts[victimID] = {direction, bool(head), lethalPoint,
-                                      locatedKill && lethalTarget == victimID};
-            if (victimID == id)
-                revengeTarget = lethalTarget == victimID ? lethalFrom : -1;
-            killedWithAK = killWeapon == M4A1 && lethalTarget == victimID && pawns.count(lethalFrom) &&
-                           pawns.at(lethalFrom).ak47;
-            lethalTarget = -1;
-            if (victimID == id || mine) {
-                died = victimID == id;
-                opponent = died ? killer : victim;
-                markTime = clock;
-            }
-            kill = killer + "   " +
-                   (head           ? "HEADSHOT"
-                    : killedWithAK ? "AK47"
-                                   : loadout[killWeapon].name) +
-                   "   " + victim;
-            killTime = clock;
-            if (mine && victimID != id) {
-                streak = clock - lastKill < 5 ? streak + 1 : 1;
-                lastKill = clock;
-                award = streak >= 2            ? std::min(streak, 9)
-                        : head                 ? 10
-                        : killWeapon == Gurkha ? 11
-                        : !a && !b             ? 1
-                                               : 0;
-                if (victimID == revengeTarget) {
-                    revengeTarget = -1;
-                    award = 12;
-                    sound.call(Sound::voice(self) + "Revenge");
-                } else if (prefs.killStyle && (head || killWeapon == Gurkha || streak >= 2)) {
-                    std::string voice = self.character >= 6 ? "sa1-female-" : "sa1-";
-                    if (streak == 1 && head)
-                        voice += "Headshot";
-                    else if (streak == 1 && killWeapon == Gurkha)
-                        voice += "Knifeshot";
-                    else {
-                        voice += std::to_string(std::min(streak, 8)) + "Kill";
-                        if ((streak == 6 || streak == 7) && sound.rng() % 2)
-                            voice += "-alt";
-                    }
-                    sound.play(voice);
-                } else {
-                    std::string line = streak >= 2 ? std::to_string(std::min(streak, 8)) + "Kill"
-                                       : head      ? "Headshot"
-                                       : killWeapon == Gurkha ? "Knifeshot"
-                                       : !a && !b             ? "FirstBlood"
-                                                              : "";
-                    if (!line.empty() && !sound.call(Sound::voice(self) + line) &&
-                        sound.clips.count(line))
-                        sound.play(line);
-                }
-            }
-
-            std::cout << kill << std::endl;
+            killNotice(killer, victim, head, victimID, direction);
             return true;
         }
         int beforeEnd = end, beforeTime = 600 - tick / 60;
@@ -505,6 +574,7 @@ struct Game {
             sound.play("equip", .6f);
             hurt = -10;
             walking = false;
+            grenadeSelected = grenadePressed = false;
             selected = nextSlot;
             nextSlot = M4A1;
             spawned = clock;
@@ -603,15 +673,21 @@ struct Game {
             } else if (pid != id && p.hp) {
                 Pawn f = shown.at(pid).sample(p, clock - updated);
                 view.shadow(world, f.pos, 40);
-                view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100, &world);
+                auto hand = grenades.hand(pid);
+                view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100, &world,
+                           hand.stage, hand.available);
             }
+        float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
+        for (const auto &g : grenades.flights)
+            view.projectile(g.sample(elapsed), g.age * dt + elapsed, g.vel.len());
         view.blood.scene(view.level.receiver, camera, clock);
         post.apply(&view.env);
         Pawn gunner = self;
         gunner.pos = camera.pos;
         gunner.reload = std::max(0.f, self.reload - (clock - updated));
         gunner.draw = std::max(0.f, self.draw - (clock - updated));
-        view.weapon(gunner, ratio, clock, age);
+        auto hand = grenades.hand(id);
+        view.weapon(gunner, ratio, clock, age, hand.stage, hand.ticks * dt + elapsed);
         hud.begin(ratio);
         bool enemy = false;
         Vec forward = look(yaw, pitch), right = look(yaw + pi * .5f), up = cross(forward, right);
@@ -647,7 +723,8 @@ struct Game {
         Vec source = attackedFrom - self.eye();
         hud.draw(self, pawns, tick, a, b, goal, end, tab, clock - hurt,
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
-                 clock - killTime < 4 ? kill : "", killWeapon, enemy, reticle.frame(), killedWithAK);
+                 clock - killTime < 4 ? kill : "", killWeapon, enemy, reticle.frame(), killedWithAK,
+                 hand.stage >= 0 ? int(hand.available) : -1);
         if (!paused && !tab && !end && self.hp && !died)
             hud.killEvent(award, clock - lastKill);
         if (!paused && !tab && !end)
@@ -1018,6 +1095,8 @@ int main(int argc, char **argv) try {
                         attacks.press(bound(Shoot), bound(Special));
                         if (bound(Leap) && g.self.hp)
                             jump.press(g.clock);
+                        if (bound(GrenadeKey) && g.self.hp && g.grenades.hand(g.id).available)
+                            g.grenadeSelected = true;
                         if (bound(Primary))
                             g.choose(M4A1);
                         if (bound(Pistol))
@@ -1097,10 +1176,19 @@ int main(int argc, char **argv) try {
                                    : age > 1.9 && age < 2.1 ? Reload
                                                             : 0;
                         if (!paused && !g.typing) {
-                            keys |= (g.selected + 1) << 9;
+                            keys |= g.grenadeSelected ? SelectG400 : (g.selected + 1) << 9;
                             if (quickTap && !g.self.hp)
                                 keys |= Respawn;
                             quickTap = false;
+                        }
+                        if (g.grenadeSelected) {
+                            if (paused || g.typing)
+                                keys = SelectG400 | (g.grenadePressed ? Fire : 0);
+                            else {
+                                if (g.grenadePressed && ctrl.down(Shoot))
+                                    keys |= Fire;
+                                g.grenadePressed = keys & Fire;
+                            }
                         }
                         g.input(keys);
                     }
