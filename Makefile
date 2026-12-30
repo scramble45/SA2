@@ -168,6 +168,9 @@ check-render: build/test-visuals build/test-lighting
 
 .PHONY: check-bomb-sites
 check-bomb-sites: | build
+	python3 tests/test_bomb_round.py
 	python3 tools/bomb_sites.py
 	$(CXX) $(FLAGS) tests/bomb_sites.cpp -o build/test-bomb-sites
 	build/test-bomb-sites
+	$(CXX) $(FLAGS) tests/bomb_round.cpp -o build/test-bomb-round
+	build/test-bomb-round

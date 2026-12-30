@@ -36,7 +36,7 @@ struct BombSites {
 
     struct Placement {
         Site site;
-        Vec point;
+        Vec point, normal, axis, side;
     };
     // SA2WeapC4.ProjectileFireCheck. Static geometry only, on placement attempt.
     std::optional<Placement> placement(const World &world, const Pawn &p) const {
@@ -54,13 +54,21 @@ struct BombSites {
                 nearBoxes.push_back(&b);
         }
         float rank[3] = {reach + 1, reach + 1, reach + 1};
-        Vec hits[3];
+        Vec hits[3], normals[3];
         for (int h = -12; h <= 12; ++h)
             for (int v = -9; v <= 9; ++v) {
                 Vec start = origin + right * h + up * v;
                 float distance = reach + 1;
-                for (auto b : nearBoxes)
-                    distance = b->ray(start, dir, distance);
+                const Box *surface = nullptr;
+                for (auto b : nearBoxes) {
+                    float t = b->ray(start, dir, distance);
+                    if (t < distance) {
+                        surface = b;
+                        distance = t;
+                    }
+                }
+                if (!surface)
+                    continue;
                 Vec hit = start + dir * distance;
                 float r = (hit - origin).len();
                 if (distance > reach || r > reach || r >= rank[2])
@@ -69,14 +77,33 @@ struct BombSites {
                 while (i && r < rank[i - 1]) {
                     rank[i] = rank[i - 1];
                     hits[i] = hits[i - 1];
+                    normals[i] = normals[i - 1];
                     --i;
                 }
                 rank[i] = r;
                 hits[i] = hit;
+                float nearest = 1e9f;
+                auto face = [&](float d, Vec normal) {
+                    if (std::abs(d) < nearest) {
+                        nearest = std::abs(d);
+                        normals[i] = normal;
+                    }
+                };
+                face(hit.x - surface->lo.x, {-1, 0, 0});
+                face(hit.x - surface->hi.x, {1, 0, 0});
+                face(hit.y - surface->lo.y, {0, -1, 0});
+                face(hit.y - surface->hi.y, {0, 1, 0});
+                face(hit.z - surface->lo.z, {0, 0, -1});
+                face(hit.z - surface->hi.z, {0, 0, 1});
             }
         if (rank[2] > reach)
             return {};
-        return Placement{s, (hits[0] + hits[1] + hits[2]) * (1.f / 3)};
+        Vec mean = (normals[0] + normals[1] + normals[2]) * (1.f / 3);
+        Vec normal = mean.unit();
+        float yaw = std::abs(mean.z) > .9f ? std::atan2(up.y, up.x) : std::atan2(-mean.y, -mean.x);
+        Vec axis = look(yaw, std::asin(std::clamp(-normal.z, -1.f, 1.f)) + pi * .5f);
+        return Placement{s, (hits[0] + hits[1] + hits[2]) * (1.f / 3), normal, axis,
+                         look(yaw + pi * .5f)};
     }
 };
 } // namespace sa
