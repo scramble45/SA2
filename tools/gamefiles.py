@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -100,7 +101,29 @@ def inventory(root=ROOT):
     return sorted(files)
 
 
-def package(destination):
+def archive_members(archive):
+    """Return explicit folders and files separately, retaining any duplicate entries."""
+    report = subprocess.check_output(["7z", "l", "-slt", "-ba", str(archive)], text=True)
+    folders, files = [], []
+    for record in report.strip().split("\n\n"):
+        fields = dict(line.split(" = ", 1) for line in record.splitlines() if " = " in line)
+        group = folders if fields["Attributes"].startswith("D") else files
+        group.append(fields["Path"].replace("\\", "/"))
+    return folders, files
+
+
+def verify_layout(archive, files):
+    """Require real directory entries, even for extractors that don't infer parents."""
+    directories = {d.as_posix() for f in files for d in f.parents if d != Path('.')}
+    actual_dirs, actual_files = archive_members(archive)
+    if sorted(actual_files) != sorted(f.as_posix() for f in files):
+        raise ValueError("Unexpected archive files")
+    if sorted(actual_dirs) != sorted(directories):
+        raise ValueError("Missing or unexpected archive directories")
+    print(f"Verified {len(files)} files and {len(directories)} explicit folders", flush=True)
+
+
+def package(destination, *, beside_exe=False):
     paths = inventory()
     destination = destination.resolve()
     if destination.suffix != ".7z" or destination.exists():
@@ -108,14 +131,22 @@ def package(destination):
     print(f"{len(paths)} data files, {sum((ROOT / f).stat().st_size for f in paths):,} bytes", flush=True)
     with TemporaryDirectory(dir=destination.parent, prefix=".gamefiles-") as folder:
         archive = Path(folder) / "data.7z"
-        items = Path(folder) / "items.txt"
-        items.write_text("\n".join(paths) + "\n", encoding="utf-8")
+        # Archive a complete folder tree, but only stage the runtime allowlist.
+        # Recursing through the real build/ would include private config and executables.
+        prefix = ASSETS.parent if beside_exe else Path(".")
+        top_folder = ASSETS.name if beside_exe else ASSETS.parent.name
+        files = [Path(f).relative_to(prefix) for f in paths]
+        for source, relative in zip(paths, files):
+            target = Path(folder) / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(ROOT / source, target)
+            except OSError:
+                # The selected output drive may not support hard links.
+                shutil.copyfile(ROOT / source, target)
         subprocess.run(["7z", "a", "-t7z", "-mx=3", "-ms=128m", "-mmt=12", "-mtm=off", "-bsp0",
-                        str(archive), "@" + str(items)], cwd=ROOT, check=True)
-        report = subprocess.check_output(["7z", "l", "-slt", "-ba", str(archive)], text=True)
-        actual = sorted(x[7:].replace("\\", "/") for x in report.splitlines() if x.startswith("Path = "))
-        if actual != paths:
-            raise ValueError("Unexpected archive content")
+                        str(archive), top_folder], cwd=folder, check=True)
+        verify_layout(archive, files)
         subprocess.run(["7z", "t", "-bsp0", str(archive)], check=True)
         os.link(archive, destination)
     print("Verified", destination)
@@ -123,6 +154,9 @@ def package(destination):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "SA_Gamefiles.7z")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--beside-exe", action="store_true",
+                        help="Package assets/ for extraction directly beside the game executable")
     args = parser.parse_args()
-    package(args.output)
+    default = "SA_Assets.7z" if args.beside_exe else "SA_Gamefiles.7z"
+    package(args.output or ROOT / default, beside_exe=args.beside_exe)

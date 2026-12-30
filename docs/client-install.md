@@ -2,8 +2,16 @@
 
 Both clients connect directly to your server without Python. Windows 11 x64 includes the system libraries needed by the Windows client. Keep the supplied SDL2.dll next to the EXE. Linux needs SDL2, OpenGL drivers, libcurl and system CA certificates.
 
-1. Extract the separately supplied `SA_Gamefiles.7z` into an empty game folder.
-2. Extract the **entire** client ZIP or tarball into the same folder. Allow the two `build` folders to merge. When upgrading, keep your existing assets, settings and `master.cfg`. If you have older game data without `soldier-materials.bin`, extract the separate `SA_CharacterMaterials.7z` update there too.
+1. Extract the **entire** client ZIP or tarball into a game folder such as `C:\Games\SA2`. When upgrading, keep your existing assets, settings and `master.cfg`.
+2. Extract **one** of the following data archives with its directory structure intact. Both contain the same game data.
+
+   | Archive | Where to extract it |
+   | --- | --- |
+   | `SA_Gamefiles.7z` | The folder containing `play.cmd`, for example `C:\Games\SA2`. Merge the two `build` folders. |
+   | `SA_Assets.7z` | The folder containing `sa2-client.exe`, for example `C:\Games\SA2\build`. This archive starts with `assets`. |
+
+   In 7-Zip, use **Extract Here** in the chosen folder. Check that `assets\menu\lobby.rgba` exists relative to the executable. If extraction created another folder named after the archive, move the entire `assets` folder beside the executable. Older installs missing only `soldier-materials.bin` can use `SA_CharacterMaterials.7z` in the folder containing `play.cmd`.
+
 3. Copy `master.example.cfg` to `build/master.cfg` if you don't already have one. On Windows, enable file name extensions in Explorer to check for an extra `.txt` suffix.
 4. Enter the server address and choose a player name with up to 16 letters, digits, underscores or hyphens. For Fly, use the same hostname in both fields or replace only `ip` with the dedicated IPv4 address.
 
