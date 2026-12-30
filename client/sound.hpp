@@ -21,6 +21,11 @@ struct Sound {
         float inner = 0, outer = 0, gain = 0, delay = 0, next = 0;
         std::vector<std::string> waves;
     };
+    struct ShotEvent {
+        Pawn listener, shooter;
+        int tick, count;
+    };
+    std::map<int, std::vector<ShotEvent>> pendingShots;
     std::map<int, Source> ambience;
     std::map<std::string, Sample> clips;
     std::array<Voice, 64> voices{};
@@ -138,8 +143,14 @@ struct Sound {
         if (!device || gain <= .0001f)
             return;
         pan = std::clamp(pan, -1.f, 1.f);
-        Voice v{&clips.at(name), 0, gain * std::sqrt(1 - std::max(0.f, pan)),
-                gain * std::sqrt(1 + std::min(0.f, pan)), int(44100 * delay)};
+        // Negative delay starts a late sound inside its stereo waveform.
+        const auto &sample = clips.at(name);
+        int frames = int(44100 * delay);
+        size_t cursor = 2 * size_t(std::max(0, -frames));
+        if (cursor >= sample.size())
+            return;
+        Voice v{&sample, cursor, gain * std::sqrt(1 - std::max(0.f, pan)),
+                gain * std::sqrt(1 + std::min(0.f, pan)), std::max(0, frames)};
         SDL_LockAudioDevice(device);
         voices[1 + next++ % (voices.size() - 1)] = v;
         SDL_UnlockAudioDevice(device);
@@ -151,6 +162,7 @@ struct Sound {
         if (device)
             SDL_UnlockAudioDevice(device);
         ambience.clear();
+        pendingShots.clear();
     }
     static Space spatial(const Pawn &p, Vec point, float inner, float outer) {
         Vec d = point - p.eye();
@@ -233,16 +245,39 @@ struct Sound {
         return true;
     }
     static std::string voice(const Pawn &p) { return p.character >= 6 ? "F-" : "M-"; }
-    void shot(const Pawn &listener, const Pawn &p, const World &world) {
+    void queueShot(const Pawn &listener, const Pawn &p, int tick, int count) {
+        if (!device || count <= 0)
+            return;
+        auto &events = pendingShots[p.id];
+        if (events.size() >= 10)
+            events.erase(events.begin());
+        events.push_back({listener, p, tick, p.weapon == Gurkha ? 1 : std::min(10, count)});
+    }
+    // Drain once after receiving the frame's snapshots. The latest report stays
+    // immediate while earlier shots retain their elapsed tails and delayed echoes.
+    void flushShots(const World &world) {
+        for (auto &[id, events] : pendingShots) {
+            for (const auto &event : events) {
+                float age = std::max(0.f, (float(events.back().tick) - event.tick) * dt);
+                for (int i = event.count - 1; i >= 0; --i) {
+                    float elapsed = age + i * event.shooter.item().interval;
+                    if (elapsed < 1)
+                        shot(event.listener, event.shooter, world, elapsed);
+                }
+            }
+        }
+        pendingShots.clear();
+    }
+    void shot(const Pawn &listener, const Pawn &p, const World &world, float age) {
         if (p.weapon == Gurkha) {
             if (prefs.gunStyle) {
                 auto [gain, pan] = spatial(listener, p.eye(), 100, 128);
-                play(p.heavy ? "sa1-knife-stab" : "sa1-knife-slash", gain * .72f, pan);
+                play(p.heavy ? "sa1-knife-stab" : "sa1-knife-slash", gain * .72f, pan, -age);
                 return;
             }
             auto [gain, pan] = spatial(listener, p.eye(), 60, 1000);
             play(p.heavy ? "knife-stab" + std::to_string(1 + rng() % 2) : variant("knife-slash"),
-                 .72f * gain, pan);
+                 .72f * gain, pan, -age);
             return;
         }
         bool pistol = p.weapon == USP45;
@@ -251,23 +286,23 @@ struct Sound {
             bool local = listener.id == p.id;
             auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
             play(std::string(pistol ? "sa1-usp-" : "sa1-") + (local ? "shot" : "near"),
-                 gain * (local && !pistol ? .74f : .57f), pan);
+                 gain * (local && !pistol ? .74f : .57f), pan, -age);
         } else if (listener.id == p.id)
             play(pistol      ? "usp-shot"
                  : ak        ? (rng() % 2 ? "ak-shot1" : "ak-shot2")
                  : rng() % 2 ? "shot1"
                              : "shot2",
-                 .57f);
+                 .57f, 0, -age);
         else {
             auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
-            play(pistol ? "usp-near" : ak ? variant("ak-near") : "near", .58f * gain * gain, pan);
-            play(pistol ? "usp-far" : ak ? "ak-far" : "far", .4f * gain * (1 - gain), pan, .15f);
+            play(pistol ? "usp-near" : ak ? variant("ak-near") : "near", .58f * gain * gain, pan, -age);
+            play(pistol ? "usp-far" : ak ? "ak-far" : "far", .4f * gain * (1 - gain), pan, .15f - age);
         }
         auto dir = look(p.yaw, p.pitch);
-        float dist = world.trace(p.eye(), dir);
+        float dist = world.trace(p.eye(), dir, p.item().reach);
         if (dist < p.item().reach) {
             auto [gain, pan] = spatial(listener, p.eye() + dir * dist, 50, 900);
-            play(variant("impact"), .17f * gain, pan, dist / 34000);
+            play(variant("impact"), .17f * gain, pan, dist / 34000 - age);
         }
     }
 };

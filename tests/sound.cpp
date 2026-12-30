@@ -36,6 +36,71 @@ int main() {
         assert(sound.spatial(p, {0, 500, 108}, 0, 1000).pan > .99);
         assert(sound.spatial(p, {0, -500, 108}, 0, 1000).pan < -.99);
         assert(sound.spatial(p, {0, 1500, 108}, 0, 1000).gain == 0);
+        World world("assets/warehouse.txt");
+        world.boxes.clear();
+        auto reset = [&] {
+            sound.clear();
+            sound.next = 0;
+        };
+        for (bool legacy : {false, true}) {
+            prefs.gunStyle = legacy;
+            for (int slot : {M4A1, USP45}) {
+                reset();
+                p.weapon = slot;
+                p.ak47 = slot == M4A1;
+                sound.queueShot(p, p, 60, 1);
+                sound.queueShot(p, p, 69, 1);
+                sound.flushShots(world);
+                assert(sound.next == 2);
+                assert(sound.voices[1].cursor == 2 * int(44100 * (9 * dt)));
+                assert(sound.voices[2].cursor == 0);
+                reset();
+                sound.queueShot(p, p, 90, 2);
+                sound.flushShots(world);
+                assert(sound.next == 2);
+                assert(sound.voices[1].cursor == 2 * size_t(44100 * p.item().interval));
+                assert(sound.voices[2].cursor == 0);
+                std::array<float, 512> mixed;
+                Sound::mix(&sound, (Uint8 *)mixed.data(), sizeof mixed);
+                assert(sound.voices[2].cursor == mixed.size());
+            }
+        }
+        reset();
+        prefs.gunStyle = false;
+        Pawn other = p;
+        other.id = 17;
+        other.pos.y = 500;
+        sound.queueShot(p, other, 60, 1);
+        sound.queueShot(p, other, 66, 1);
+        sound.flushShots(world);
+        assert(sound.next == 4);
+        assert(sound.voices[2].delay == int(44100 * (.15f - 6 * dt)));
+        assert(sound.voices[4].delay == int(44100 * .15f));
+        assert(sound.voices[1].right > sound.voices[1].left);
+        reset();
+        // A wall at 7700 is within AK range, beyond the M4 and pistol.
+        world.boxes.push_back({{7700, -10, -100}, {7710, 10, 200}});
+        Pawn listener = p;
+        listener.pos.x = 7600;
+        listener.id = 18;
+        other.pos = {};
+        other.weapon = M4A1;
+        other.ak47 = false;
+        sound.queueShot(listener, other, 90, 1);
+        sound.flushShots(world);
+        auto reports = sound.next;
+        other.ak47 = true;
+        sound.queueShot(listener, other, 100, 1);
+        sound.flushShots(world);
+        assert(sound.next == 2 * reports + 1);
+        assert(sound.voices[sound.next].delay == int(44100 * (7700.f / 34000)));
+        reset();
+        sound.play("shot1", 1, 0, -100);
+        assert(sound.next == 0);
+        sound.queueShot(p, other, 80, 1);
+        sound.clear();
+        sound.flushShots(world);
+        assert(sound.next == 0);
         sound.scene("WareHouse");
         assert(sound.ambience.size() == 16);
         sound.update(p, 3);

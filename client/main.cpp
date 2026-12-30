@@ -402,7 +402,7 @@ struct Game {
                                    gain * .65f, pan);
                 }
                 if (p.shots > old.shots) {
-                    sound.shot(self, p, world);
+                    sound.queueShot(self, p, tick, continuous ? p.shots - old.shots : 1);
                     if (continuous)
                         view.weaponFX.record(p, clock, tick, p.shots - old.shots);
                     if (p.id != id && p.hp && old.hp && p.weapon == old.weapon)
@@ -1038,6 +1038,7 @@ int main(int argc, char **argv) try {
                         throw std::runtime_error(g.stream.error.empty()
                                                      ? "Server connection closed or timed out"
                                                      : g.stream.error);
+                    g.sound.flushShots(g.world);
                     auto &ctrl = prefs.input();
                     attacks.release(ctrl.down(Shoot), ctrl.down(Special));
                     if (!g.self.hp)
