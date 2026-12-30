@@ -16,11 +16,35 @@ static void jumping(World &w) {
         assert(near(runner.vel.len(), std::min(50.f * i, 330.f)));
         assert(near(runner.vel.x, runner.vel.y));
     }
-    for (int i = 0; i < 8; ++i)
+    w.move(runner, {0, Walk | Forward});
+    assert(near(runner.vel.len(), 180) && runner.vel.y > 0);
+    runner = {};
+    w.move(runner, {0, Forward | Walk});
+    assert(near(runner.vel.x, 50.f * 180 / 330));
+    for (int i = 0; i < 7; ++i)
         w.move(runner, {0, Walk | Forward});
     assert(near(runner.vel.x, 180));
     w.move(runner, {0, Duck | Forward});
     assert(near(runner.vel.x, 141.9f) && runner.height() == 108);
+
+    runner = {};
+    runner.vel.x = 330;
+    w.move(runner, {0, Right});
+    assert(near(runner.vel.x, 302.5f) && near(runner.vel.y, 77.5f));
+    runner.vel = {330, 0, 0};
+    w.move(runner, {0, Back});
+    assert(near(runner.vel.x, 225));
+    runner.vel.x = 330;
+    w.move(runner, {});
+    assert(near(runner.vel.x, 275));
+    for (int i = 2; i <= 19; ++i) {
+        w.move(runner, {});
+        assert(near(runner.vel.x, 330 * std::pow(5.f / 6, i)));
+    }
+    w.move(runner, {});
+    assert(runner.vel.len() == 0);
+    w.move(runner, {0, Duck | Forward | Walk});
+    assert(near(runner.vel.x, 21.5f));
 
     auto arc = [&](bool crouched) {
         Pawn p;
@@ -35,7 +59,7 @@ static void jumping(World &w) {
         for (int i = 0; i < 60 && !p.ground; ++i) {
             apex = std::max(apex, p.pos.z);
             w.move(p, {0, Back | (crouched ? 0 : Duck)});
-            assert(p.duck == crouched && near(p.vel.x, 50));
+            assert(p.duck == crouched && near(p.vel.x, crouched ? 21.5f : 50.f));
         }
         assert(p.ground && p.pos.z == 0 && p.vel.z == 0);
         w.move(p, {0, crouched ? 0 : Duck});
@@ -76,7 +100,7 @@ static void obstacles(World &w) {
     w.move(p, {0, Forward});
     assert(near(p.pos.x, 4) && p.vel.x == 0);
     w.move(p, {0, Back});
-    assert(p.vel.x == -50 && near(p.pos.x, 4 - 50 * dt));
+    assert(near(p.vel.x, -50) && near(p.pos.x, 4 - 50 * dt));
     w.boxes.back().lo.x = 24.0001f;
     p.pos.x = .0001f; // Four-decimal snapshot of the exact wall contact.
     p.vel.x = 0;
@@ -132,6 +156,20 @@ static void falling(World &w, const Navigation &nav) {
     Fighter &p = m.players.at(1);
     Fighter &other = m.players.at(2);
     other.pos = {700, 0, 0};
+    p.pos = {};
+    for (int keys : {int(Forward), int(Right), int(Back), Walk | Left, Duck | Right, 0}) {
+        p.action.keys = keys;
+        for (int i = 0; i < 22; ++i) {
+            std::stringstream wire;
+            wire << std::fixed << std::setprecision(4) << static_cast<const Pawn &>(p);
+            Pawn predicted;
+            assert(wire >> predicted);
+            w.move(predicted, p.action);
+            m.tick();
+            assert((p.pos - predicted.pos).len() < .001f && (p.vel - predicted.vel).len() < .001f);
+        }
+    }
+    assert(p.vel.len() == 0);
     auto drop = [&](float z, int keys = 0, bool shield = false) {
         m.spawn(p);
         p.shield = shield ? 4 : 0;

@@ -10,6 +10,7 @@ on:
       - 'client/dynamics.hpp'
       - 'client/ragdoll.hpp'
       - 'tests/hit-nodes.cpp'
+      - 'tests/movement.cpp'
       - 'fly.example.toml'
       - 'Dockerfile'
       - '.dockerignore'

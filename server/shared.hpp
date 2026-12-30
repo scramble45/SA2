@@ -463,6 +463,23 @@ struct World {
         }
         p.pos.z = next;
     }
+    // UE3 APawn::CalcVelocity, dry ground without root motion. At 60 Hz
+    // braking always fits in one of UE3's 30 ms integration steps.
+    static Vec walkingVelocity(Vec velocity, Vec wish, float modifier) {
+        constexpr float friction = 5.f; // Engine.u Default__PhysicsVolume
+        velocity.z = 0;
+        if (wish.dot(wish) == 0) {
+            velocity = velocity * (1 - 2 * friction * dt);
+            if (velocity.dot(velocity) < 100.f)
+                return {};
+        } else {
+            float turn = friction * dt;
+            float thrust = accelRate * modifier * dt;
+            velocity = velocity * (1 - turn) + wish * (velocity.len() * turn + thrust);
+        }
+        float limit = groundSpeed * modifier;
+        return velocity.dot(velocity) > limit * limit ? velocity.unit() * limit : velocity;
+    }
     Movement move(Pawn &p, Input input) const {
         p.yaw = input.yaw;
         p.pitch = input.pitch;
@@ -480,10 +497,8 @@ struct World {
         if (climb(p, wish, k & Jump, k & Duck))
             return Movement::Climbing;
         if (p.ground) {
-            float speed = p.duck ? groundSpeed * crouchedPct : (k & Walk) ? walkSpeed : groundSpeed;
-            Vec dv = wish * speed - p.vel;
-            Vec change = dv.unit() * std::min(accelRate * dt, dv.len());
-            p.vel = p.vel + change;
+            float modifier = p.duck ? crouchedPct : (k & Walk) ? walkSpeed / groundSpeed : 1.f;
+            p.vel = walkingVelocity(p.vel, wish, modifier);
             if (k & Jump) {
                 p.vel.z = p.jumpSpeed();
                 p.ground = false;

@@ -81,8 +81,7 @@ check: native fly.toml
 	build/map-routes > build/map-coverage.json
 	$(CXX) $(FLAGS) tests/ladders.cpp -o build/ladders
 	build/ladders
-	$(CXX) $(FLAGS) tests/movement.cpp -o build/test-movement
-	build/test-movement
+	$(MAKE) check-movement
 	$(CXX) $(FLAGS) -Iclient tests/presentation.cpp -o build/test-presentation
 	build/test-presentation
 	$(CXX) $(FLAGS) tests/lobby.cpp -o build/test-lobby
@@ -144,11 +143,14 @@ fly.toml:
 	cp -n fly.example.toml $@
 package-server: build/server-static fly.toml
 	python3 tools/package_server.py
-.PHONY: check-hosting check-hit-nodes
+.PHONY: check-hosting check-hit-nodes check-movement
+check-movement: | build
+	$(CXX) $(FLAGS) tests/movement.cpp -o build/test-movement
+	build/test-movement
 check-hit-nodes: | build
 	$(CXX) $(FLAGS) tests/hit-nodes.cpp -o build/test-hit-nodes
 	build/test-hit-nodes
-check-hosting: package-server check-hit-nodes
+check-hosting: package-server check-hit-nodes check-movement
 	python3 tests/hosting.py
 
 build/test-visuals: tests/render-physics.cpp $(CLIENT) $(SHARED) | build

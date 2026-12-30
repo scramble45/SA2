@@ -21,13 +21,17 @@ python3 tools/scripts.py work/SuddenAttack2/SA2Game/Script/Engine.u --class Pawn
 * `SA2Pawn.DoJump` computes crouched takeoff speed as `sqrt(JumpZ² - 2 × SuperJumpZ × GravityZ)`. This adds 10 units of height. The vertical integrator uses the average of the tick's starting and ending speeds. At the estimated gravity of −1500, unobstructed jumps peak about 107 and 117 units above takeoff respectively.
 * `Engine.u` export 8309 gives the default physics volume terminal speed of 4000. `SA2Game.u` export 12959 gives 1500 for the water volume. The pawn's MaxFallSpeed of 2000 is a landing threshold. `SA2Pawn.TakeFallingDamage` uses it in sound selection at lines 5230–5236.
 
+## Ground velocity
+
+The server and prediction use [UE3 build 10897 walking physics](https://github.com/CodeRedModding/UnrealEngine3/blob/601d6a1f50a0a4a67e3ee0c352333783408d1ba7/Development/Src/Engine/Src/UnPhysic.cpp#L1273-L1510) for dry ground without root motion. Engine.u export 8309 gives GroundFriction 5. At 60 Hz the entire tick fits in one braking step. Releasing input retains 5/6 of horizontal speed each tick until speed falls below 10. From 330 the pawn stops on tick 20. With input, velocity turns 1/12 toward the requested direction at the existing speed before acceleration. Walk and crouch scale both thrust and the final speed limit. Crouch takes priority.
+
 ## Collision
 
 The walking sweep uses axis-aligned collision bounds, consistent with Epic's description of PHYS_Walking and nonzero-extent tests. [UE3 Collision Technical Guide](https://docs.unrealengine.com/udk/Three/CollisionTechnicalGuide.html)
 
 Each horizontal sweep finds the first blocking box and moves to contact, removing the velocity into the wall while retaining tangent motion. A grounded pawn may clear overlapping stair pieces by raising its bounds up to 28 units and checking headroom over the entire step. Shallow descents maintain ground contact. Steeper drops enter falling physics. The vertical pass chooses the closest ceiling or highest supporting floor.
 
-Gravity and the walking speed of 180 remain estimates because the supplied build lacks the original configuration. Horizontal acceleration still uses the previous approximation. The controller calls native `SA2Pawn.GetSA1MoveAccel`, whose implementation is absent from the scripts. Existing ladder paths and speeds remain in use. Separate horizontal and vertical passes, collision boxes and the absence of moving platforms, player stacking and swimming limit parity with the original engine.
+Gravity and the walking speed of 180 remain estimates because the supplied build lacks the original configuration. We assume full directional input before applying the engine acceleration cap. The controller calls native `SA2Pawn.GetSA1MoveAccel`, whose implementation is absent from the scripts. Existing ladder paths and speeds remain in use. Separate horizontal and vertical passes, collision boxes and the absence of moving platforms, player stacking and swimming limit parity with the original engine.
 
 ## Falling damage
 
@@ -48,7 +52,7 @@ for test in movement routes map_routes ladders simulation loadout lobby; do
 done
 ```
 
-The movement test checks jump height, stance changes, wall sliding, step clearance, landing damage, armor, spawn protection, bot deaths, attacker credit, ladder and water exclusions, respawn, and replay from serialized snapshots. The route checks passed all 128 Warehouse and 1,530 additional-map traversals, with a maximum of 2,046 ticks on the additional maps. The ladder test passed all nine paths.
+The movement test checks jump height, stance changes, wall sliding, step clearance, landing damage, armor, spawn protection, bot deaths, attacker credit, ladder and water exclusions, respawn, and replay from serialized snapshots. The route checks passed all 128 Warehouse and 1,530 additional-map traversals, with a maximum of 2,308 ticks on the additional maps. The ladder test passed all nine paths.
 
 ## Uncapped rendering
 
