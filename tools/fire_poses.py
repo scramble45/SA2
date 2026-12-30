@@ -60,6 +60,10 @@ def build(archive_path, content, assets):
         path = '- weapons and components/Pistol_USP45/Pistol_USP45_000_L0.psk'
         size = sum(len(batch) for _, batch in models.mesh(archive, path))
         pistol = np.fromfile(assets / 'USP45/weapon.frames', '<f4', size * 3).reshape(size, 3)
+        with (assets / 'Magnum/weapon.bin').open('rb') as model:
+            count, width, height = models.BATCH.unpack(model.read(models.BATCH.size))
+            model.seek(width * height * 3, 1)
+            magnum = np.fromfile(model, '<f4').reshape(count, 8)[:, :3]
         for gender in ('Male', 'Female'):
             pkg = secondary.third_person(content, gender)
             clips = {pkg.properties(i)[0]['SequenceName']: i for i, e in pkg.exports.items()
@@ -72,6 +76,7 @@ def build(archive_path, content, assets):
                 for weapon, category, rigid, count in (
                     ('M4A1', 'AR', rifle, 5),
                     ('USP45', 'PT', pistol, 11),
+                    ('Magnum', 'PT', magnum, 11),
                 ):
                     export(pkg, rig, rigid, category, assets / 'firing' / weapon / filename,
                            count, clips)

@@ -524,7 +524,11 @@ void main() {
     static float lifetime(const Pawn &p) { return p.sniper() ? 1 + boltDelay : 1; }
     bool sniperEffects() const { return !systems[8][0].empty(); }
     bool installed() const { return !sheets.empty(); }
-    Vec socket(int slot, bool shell, bool ak47 = false, bool m16 = false, bool trg = false) const {
+    Vec socket(int slot, bool shell, bool ak47 = false, bool m16 = false, bool trg = false,
+               bool magnum = false) const {
+        // Pistol_Magnum L0, exports 4 and 5. No shell ejection during firing.
+        if (slot == USP45 && magnum)
+            return {33.008484f, 0, 7.75f};
         if (trg && slot == M4A1)
             return trgSockets[shell];
         if (m16 && slot == M4A1)
@@ -536,7 +540,7 @@ void main() {
         if (!installed() || p.weapon == Gurkha || !prefs.flash || prefs.lighting > 1 ||
             prefs.effect > 1 || age < 0 || age >= .1f || p.draw > 0)
             return false;
-        auto v = p.sniper() ? trgSockets[2] : p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
+        auto v = p.weapon == USP45 && p.magnum ? Vec{2.44299f, -6.042855f, 13.5f} : p.sniper() ? trgSockets[2] : p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
         float k = age / .1f, radius = 200 - 20 * k;
         float brightness = .5f + .5f * k;
         GLfloat color[] = {brightness, brightness, brightness * (1 - k * 33 / 255), 1};
@@ -576,7 +580,7 @@ void main() {
         for (auto &shot : history) {
             shot.drawn = true;
             for (bool shell : {false, true}) {
-                if (shell ? !prefs.shell : !prefs.flash)
+                if (shell ? (!prefs.shell || (p.weapon == USP45 && p.magnum)) : !prefs.flash)
                     continue;
                 // FP_Prefire_TRG #57 ejects the case during bolt travel.
                 bool sniper = shot.trg && shot.slot == M4A1;
@@ -590,7 +594,7 @@ void main() {
                     if (age >= layer.life || (smoke && prefs.effect >= 2) ||
                         (prefs.effect == 3 && !shell && layer.sheet != 2823 && layer.sheet != 2890))
                         continue;
-                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg) + layer.offset +
+                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16, shot.trg, p.magnum) + layer.offset +
                                 layer.velocity * age + layer.acceleration * (.5f * age * age);
                     Vec center = origin + x * local.x + y * local.y + z * local.z;
                     billboard(layer, center, age, scale, shell ? 2 : smoke ? 1 : 0);

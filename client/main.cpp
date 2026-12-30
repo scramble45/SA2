@@ -148,10 +148,12 @@ struct Game {
     int captain = 0;
     bool inBattle = false;
     Game(Hud &ui, Sound &audio, const Master &master, const std::string &room, const std::string &name,
-         int character, int listedID, int primary)
+         int character, int listedID, int primary, int secondary)
         : world("assets/" + ui.level.directory() + "warehouse.txt"), view(ui.level), hud(ui),
           sound(audio), stream(master) {
         stream.output = "SA2R4 " + name + "\n";
+        if (secondary == Lobby::magnumCard)
+            stream.output += "CQ_MG1\nCQ_Secondary Magnum\n";
         if (primary != M4A1)
             stream.output += std::string("CQ_Primary ") + Lobby::card(primary).name + "\n";
         if (listedID)
@@ -1003,7 +1005,7 @@ int main(int argc, char **argv) try {
     bool maximum = false, manual = false;
     float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
-    bool demo = false, quick = false, ak47 = false, m16 = false, trg = false;
+    bool demo = false, quick = false, ak47 = false, m16 = false, trg = false, magnum = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
         if (opt == "--check-server")
@@ -1036,6 +1038,10 @@ int main(int argc, char **argv) try {
                     mapId = m.id;
             if (!mapId)
                 throw std::runtime_error("Unknown map " + val);
+        } else if (opt == "--secondary") {
+            if (val != "USP45" && val != "Magnum")
+                throw std::runtime_error("Expected --secondary USP45 or Magnum");
+            magnum = val == "Magnum";
         } else if (opt == "--primary") {
             if (val != "M4A1" && val != "AK47" && val != "M16" && val != "TRG21")
                 throw std::runtime_error("Expected --primary M4A1, AK47, M16 or TRG21");
@@ -1152,6 +1158,11 @@ int main(int argc, char **argv) try {
         audio.adjust(prefs);
         Hud labels;
         Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, server);
+        if (magnum) {
+            if (!lobby.magnumAvailable)
+                throw std::runtime_error("Missing Magnum game data");
+            lobby.secondary = Lobby::magnumCard;
+        }
         if (trg) {
             if (!lobby.trgAvailable)
                 throw std::runtime_error("Missing TRG21 game data");
@@ -1185,7 +1196,7 @@ int main(int argc, char **argv) try {
                 ui.loadingScreen(float(width) / height);
                 SDL_GL_SwapWindow(win);
                 Game g(ui, audio, server, room, name, character, lobby.listedID,
-                       lobby.primary);
+                       lobby.primary, lobby.secondary);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;
                 AttackButtons attacks;
@@ -1395,6 +1406,8 @@ int main(int argc, char **argv) try {
                                    ctrl.down(Refill) * Reload +
                                    attacks.consume(g.selected, ctrl.down(Shoot), ctrl.down(Special), g.self.trg);
                         }
+                        if (demo && g.self.magnum && g.selected != USP45)
+                            g.choose(USP45);
                         if (demo && g.self.sniper())
                             keys = age < .5                 ? Forward
                                    : age > .7 && age < .9   ? Alternate

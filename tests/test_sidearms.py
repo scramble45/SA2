@@ -48,8 +48,9 @@ class SidearmTests(unittest.TestCase):
     def test_weapon_motion(self):
         magnum, = batches('Magnum/weapon')
         revolver = stream('Magnum/weapon', 146, len(magnum))
-        np.testing.assert_array_equal(magnum[:, :3], revolver[0])
-        prop = magnum[:, 0] < -40
+        prop = revolver[0, :, 0] < -40
+        np.testing.assert_array_equal(magnum[~prop, :3], revolver[0, ~prop])
+        self.assertTrue((magnum[prop, :3] == 0).all())
         self.assertTrue(prop.any())
         self.assertGreater(revolver[57:123, prop, 0].max(), -10)
         pistol, = batches('USP45/weapon')
@@ -89,9 +90,6 @@ class SidearmTests(unittest.TestCase):
                     self.assertLess(xyz[21, :n, 2].max(), 135)
                     self.assertGreater(np.abs(xyz[6, :n, 0] - xyz[16, :n, 0]).max(), 60)
                     self.assertGreater(np.abs(xyz[27, :n, 0] - xyz[43, :n, 0]).max(), 60)
-                    if weapon == 'Magnum':
-                        mesh = mesh.copy()
-                        mesh[mesh[:, 0] < -40, :3] = 0
                     for i in (0, 6, 20, 21, 27, 51):
                         np.testing.assert_allclose(radii(xyz[i, n:]), radii(mesh), atol=.0001)
 

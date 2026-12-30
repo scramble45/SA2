@@ -708,6 +708,24 @@ int main() {
                 saveScreen("burst-" + std::to_string(slot) + "-" + std::to_string(frame));
             }
         }
+        if (std::ifstream("assets/Magnum/weapon.bin")) {
+            Pawn shooter = camera, target = p;
+            shooter.weapon = target.weapon = USP45;
+            shooter.magnum = target.magnum = true;
+            shooter.shots = target.shots = 1;
+            for (int stage = 0; stage < 5; ++stage) {
+                float age = stage == 1 ? .012f : stage == 2 ? .20f : 100.f;
+                shooter.reload = target.reload = stage >= 3 ? .9f : 0;
+                shooter.emptyReload = stage == 4;
+                view.scene(camera, referenceAspect, 0);
+                view.actor(target, 4.f + stage, age, &level);
+                view.weapon(shooter, referenceAspect, 4.f + stage, age);
+                assert(view.revolverTrack && glGetError() == GL_NO_ERROR);
+                if (stage == 1)
+                    assert(view.body(target.character).revolverFire.weight > 0);
+                saveScreen("magnum-" + std::to_string(stage));
+            }
+        }
         for (int slot : {M4A1, USP45, Gurkha}) {
             Pawn strafe = q;
             strafe.weapon = slot;

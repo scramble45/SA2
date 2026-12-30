@@ -423,7 +423,7 @@ struct FirePose {
         if (!p.hp || p.draw > 0 || t < 0 || t >= keys)
             return;
         if (!checked) {
-            std::ifstream in("assets/firing/" + std::string(loadout[p.weapon].name) + "/" + base +
+            std::ifstream in("assets/firing/" + std::string(p.weapon == USP45 ? p.item().name : "M4A1") + "/" + base +
                                  "soldier.frames",
                              std::ios::binary | std::ios::ate);
             auto size = stride * 2 * keys;
@@ -505,13 +505,13 @@ struct Body {
         }
         aim.consider(p, animated && hasNodes ? &hitGeometry : nullptr, movement.current);
     }
-    FirePose fire[2];
+    FirePose fire[2], revolverFire;
     Locomotion movement;
     int detail = -1;
     Rig rig;
     Model soldier;
     std::string base;
-    std::array<std::vector<Vec>, 3> weapons;
+    std::array<std::vector<Vec>, 4> weapons;
     std::vector<Vec> walk, crouch, fall, strikes;
     size_t bodyCount = 0, bodyOnlyCount = 0;
     explicit Body(const std::string &prefix) : soldier(load(prefix + "soldier")), base(prefix) {
@@ -531,7 +531,7 @@ struct Body {
 struct Hands {
     int detail = -1;
     Model arms;
-    std::array<std::vector<Vec>, 3> hands;
+    std::array<std::vector<Vec>, 4> hands;
     size_t count = 0;
     std::string prefix;
     explicit Hands(const std::string &prefix) : arms(load(prefix + "arms")), prefix(prefix) {
@@ -541,8 +541,8 @@ struct Hands {
     const std::vector<Vec> &poses(int slot) {
         // Current rifles share skeletal sleeve bindings. Only legacy M4A1
         // data and the two sidearms need per-vertex frame streams.
-        static constexpr int samples[] = {506, 175, 164};
-        static constexpr const char *folders[] = {"", "USP45/", "Gurkha/"};
+        static constexpr int samples[] = {506, 175, 164, 146};
+        static constexpr const char *folders[] = {"", "USP45/", "Gurkha/", "Magnum/"};
         auto &data = hands.at(slot);
         if (data.empty())
             frames(data, folders[slot] + prefix + "arms", count * samples[slot]);
@@ -722,7 +722,15 @@ struct View {
     }
     Environment env;
     bool lobbyPreview;
-    std::array<int, 3> detail = {-1, -1, -1};
+    std::array<int, 4> detail = {-1, -1, -1, -1};
+    Model revolver;
+    std::optional<Track> revolverTrack;
+    std::vector<Vec> cylinder;
+    Model &magnumModel() {
+        if (revolver.empty())
+            revolver = load("Magnum/weapon");
+        return revolver;
+    }
     Model gun = load("rifle"), pistol = load("USP45/weapon"), knife = load("Gurkha/weapon");
     std::vector<Vec> slide;
     Track usp{"USP45/motion", 175}, kukri{"Gurkha/motion", 164};
@@ -739,6 +747,7 @@ struct View {
     ~View() {
         freeModel(gun);
         freeModel(pistol);
+        freeModel(revolver);
         freeModel(knife);
     }
     Body &body(int family) {
@@ -1035,9 +1044,12 @@ struct View {
         bool throwing = animated && grenadeStage >= 0 && hasG400;
         bool custom = !throwing && animated && p.weapon == M4A1 &&
                       ((p.ak47 && hasAK) || (p.m16 && hasM16) || (p.trg && hasTRG));
+        bool mag = p.weapon == USP45 && p.magnum;
+        int meshSlot = mag ? 3 : p.weapon;
         Model &attachment = throwing            ? g400().gun
                             : custom            ? rifleRig(p).gun
                             : p.weapon == M4A1  ? gun
+                            : mag               ? magnumModel()
                             : p.weapon == USP45 ? pistol
                                                 : knife;
         size_t batches = soldier.size() - ((!p.hp || swap) ? 4 : 0);
@@ -1045,7 +1057,7 @@ struct View {
         if (swap) {
             modelDetail(attachment, throwing ? grenade->detail
                                     : custom ? rifleRig(p).detail
-                                             : detail[p.weapon]);
+                                             : detail[meshSlot]);
             stride = model.bodyOnlyCount;
             for (const auto &batch : attachment)
                 stride += batch.vertices.size();
@@ -1063,9 +1075,9 @@ struct View {
             poses = &model.strikes;
             frame = knifeFrame(p.heavy, p.duck, shotAge);
         } else if (!animated && swap) {
-            auto &track = model.weapons[p.weapon];
+            auto &track = model.weapons[meshSlot];
             if (track.empty())
-                frames(track, std::string(loadout[p.weapon].name) + "/" + model.base + "soldier",
+                frames(track, std::string(p.item().name) + "/" + model.base + "soldier",
                        stride * 52);
             poses = &track;
             frame = p.duck ? 21 : 0;
@@ -1078,7 +1090,7 @@ struct View {
         size_t a = size_t(frame) * stride;
         size_t b = animated ? 0 : std::min(a + stride, poses->size() - stride);
         float k = prefs.character == 2 ? 0 : frame - int(frame);
-        auto *fire = p.weapon == Gurkha ? nullptr : &model.fire[p.weapon];
+        auto *fire = p.weapon == Gurkha ? nullptr : mag ? &model.revolverFire : &model.fire[p.weapon];
         bool rifleKick = fire && !(animated && p.sniper() && model.movement.hasSniper());
         if (rifleKick)
             fire->sample(p, shotAge, stride, model.base);
@@ -1126,7 +1138,7 @@ struct View {
                         vertex.pos = vertex.pos + kick;
                         if (burst && !custom && i >= batches) {
                             auto local = part.vertices[index - offset - 1].pos;
-                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16, p.trg);
+                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16, p.trg, mag);
                             if (d.dot(d) < nearest) {
                                 nearest = d.dot(d);
                                 barrelKick = kick;
@@ -1172,7 +1184,10 @@ struct View {
         lens(75, aspect, .5f);
         if (prefs.hand)
             glScalef(1, -1, 1);
-        modelDetail(p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife, detail[p.weapon]);
+        bool mag = p.weapon == USP45 && p.magnum;
+        int meshSlot = mag ? 3 : p.weapon;
+        Model &held = mag ? magnumModel() : p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife;
+        modelDetail(held, detail[meshSlot]);
         actorLight(p.eye(), &p);
         ActorFlashes flashes(level.baked, p.eye(), &p);
         if (hasG400 && grenadeStage >= 0 && grenadeStage < 5) {
@@ -1211,22 +1226,34 @@ struct View {
                 weaponFX.draw(p, time, shotAge, true);
             return;
         }
-        auto &track = p.weapon == USP45 ? usp : p.weapon == Gurkha ? kukri : motion;
-        float idle = p.weapon == M4A1 ? 8.f : p.weapon == USP45 ? 10.666667f : 28.f;
-        float fireLength = p.weapon == USP45 ? .624f : p.heavy ? 1.08f : spec.interval;
+        if (mag && !revolverTrack) {
+            size_t total = 0;
+            for (const auto &batch : held)
+                total += batch.vertices.size();
+            frames(cylinder, "Magnum/weapon", total * 146);
+            revolverTrack.emplace("Magnum/motion", 146);
+        }
+        auto &track = mag ? *revolverTrack : p.weapon == USP45 ? usp : p.weapon == Gurkha ? kukri : motion;
+        float idle = mag ? 10.f : p.weapon == M4A1 ? 8.f : p.weapon == USP45 ? 10.666667f : 28.f;
+        float fireLength = mag ? .828f : p.weapon == USP45 ? .624f : p.heavy ? 1.08f : spec.interval;
         std::string action = "idle";
         float t = std::fmod(time, idle) / idle;
         if (p.draw > 0) {
             action = "select";
             t = 1 - p.draw / spec.swap;
         } else if (p.reload > 0) {
-            action = p.emptyReload ? "reload" : "reload1";
+            action = mag || p.emptyReload ? "reload" : "reload1";
             t = 1 - p.reload / spec.reload;
         } else if (shotAge < fireLength) {
             action = p.heavy ? "fire2" : "fire";
             t = shotAge / fireLength;
         }
         auto &clip = track.clips.at(action);
+        if (mag && action == "fire") {
+            // Six prefire intervals and nineteen recovery intervals share one key.
+            t = shotAge < spec.interval ? 6.f * shotAge / spec.interval / 25.f
+                                       : (6.f + 19.f * (shotAge - spec.interval) / .624f) / 25.f;
+        }
         float frame = std::clamp(t, 0.f, 1.f) * (clip.size() - 1);
         int a = clip[int(frame)], b = clip[std::min(clip.size() - 1, size_t(frame) + 1)];
         float k = prefs.character == 2 ? 0 : frame - int(frame);
@@ -1236,7 +1263,7 @@ struct View {
         bool lit = weaponFX.illuminate(p, shotAge);
         auto &team = arms(p.character);
         modelDetail(team.arms, team.detail);
-        const auto &hands = team.poses(p.weapon);
+        const auto &hands = team.poses(meshSlot);
         size_t count = team.count;
         size_t j = 0;
         for (auto &batch : team.arms) {
@@ -1252,11 +1279,12 @@ struct View {
             return;
         }
         if (p.weapon == USP45) {
-            size_t base = slide.size() / 175, vertex = 0;
-            for (auto &batch : pistol) {
+            const auto &parts = mag ? cylinder : slide;
+            size_t base = parts.size() / (mag ? 146 : 175), vertex = 0;
+            for (auto &batch : held) {
                 auto copy = batch.vertices;
                 for (auto &v : copy) {
-                    v.pos = slide[base * a + vertex] * (1 - k) + slide[base * b + vertex] * k;
+                    v.pos = parts[base * a + vertex] * (1 - k) + parts[base * b + vertex] * k;
                     ++vertex;
                 }
                 drawBatch(batch, copy.data());
@@ -1275,7 +1303,7 @@ struct View {
             weaponFX.draw(p, time, shotAge, true);
             return;
         }
-        if (prefs.shell && shotAge >= 0 && shotAge < .34f && !p.draw) {
+        if (!mag && prefs.shell && shotAge >= 0 && shotAge < .34f && !p.draw) {
             glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT);
             glDisable(GL_TEXTURE_2D);
             glDisable(GL_LIGHTING);
@@ -1296,7 +1324,7 @@ struct View {
         }
         if (prefs.flash && shotAge < .045f && !p.draw) {
             if (p.weapon == USP45)
-                glTranslatef(12.6383f, 0, 4.75138f);
+                glTranslatef(mag ? 33.00848f : 12.6383f, 0, mag ? 7.75f : 4.75138f);
             else
                 glTranslatef(49, 0, 5.66f);
             muzzleFlash(p.shots);

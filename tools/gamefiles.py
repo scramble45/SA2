@@ -56,7 +56,7 @@ def inventory(root=ROOT):
         sprite("menu/" + name)
     for name in ("toolbar toolbar-storage toolbar-shop panel tab tab-first tab-first-on tab-on tab-hover "
                  "use use-hover delete info info-blue info-red info-side info-tab info-tab-on equipped "
-                 "filter-on filter-line weapon weapon-hover weapon-ak47 weapon-m16 weapon-trg21 weapon-m4a1 weapon-usp45 weapon-gurkha "
+                 "filter-on filter-line weapon weapon-hover weapon-ak47 weapon-m16 weapon-trg21 weapon-m4a1 weapon-usp45 weapon-magnum weapon-gurkha "
                  "slots-open slots-open-hover slots-close slots slot slot-empty slot-on slot-hover").split():
         sprite("inventory/" + name)
     for name in ("esc-bg esc-dialog esc-fill esc-hover esc-leave-hover esc-thumb esc-track close close-hover "
@@ -119,7 +119,7 @@ def inventory(root=ROOT):
                        "soldier.rig", "arms.bin"):
             add(prefix + suffix)
         add(f"secondary/{prefix}soldier.frames")
-        for weapon in ("M4A1", "USP45"):
+        for weapon in ("M4A1", "USP45", "Magnum"):
             add(f"firing/{weapon}/{prefix}soldier.frames")
         add(f"firing/M4A1/{prefix}soldier.socket")
         for weapon in ("Gurkha", "USP45", "Magnum"):

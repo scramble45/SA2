@@ -331,7 +331,13 @@ struct Lobby {
     };
     std::optional<Scenery> scenery;
     Preview heroModel;
-    static constexpr int akCard = 3, m16Card = 4, trgCard = 5;
+    static constexpr int akCard = 3, m16Card = 4, trgCard = 5, magnumCard = 6;
+    static int weaponCategory(int id) {
+        return id == magnumCard ? USP45 : id >= akCard ? M4A1 : id;
+    }
+    bool magnumAvailable = std::ifstream("assets/Magnum/weapon.frames").good() &&
+                           std::ifstream("assets/inventory/weapon-magnum.rgba").good() &&
+                           std::ifstream("assets/audio/magnum-shot.wav").good();
     bool trgAvailable = std::ifstream("assets/TRG21/weapon.bin").good() &&
                         std::ifstream("assets/TRG21/scope.rgba").good() &&
                         std::ifstream("assets/inventory/weapon-trg21.rgba").good() &&
@@ -340,8 +346,8 @@ struct Lobby {
                         std::ifstream("assets/inventory/weapon-m16.rgba").good();
     bool akAvailable = std::ifstream("assets/AK47/weapon.bin").good() &&
                        std::ifstream("assets/inventory/weapon-ak47.rgba").good();
-    int primary = M4A1;
-    static const Tuning &card(int id) { return id == trgCard ? trgTuning : id == m16Card ? m16Tuning : id == akCard ? ak47Tuning : loadout[id]; }
+    int primary = M4A1, secondary = USP45;
+    static const Tuning &card(int id) { return id == magnumCard ? magnumTuning : id == trgCard ? trgTuning : id == m16Card ? m16Tuning : id == akCard ? ak47Tuning : loadout[id]; }
     int viewed = 0, inventoryTab = 1, filter = 0, firstRow = 0, previewWeapon = -1;
     int equipped[2] = {0, 1};
     bool slots = false, description = false;
@@ -402,6 +408,7 @@ struct Lobby {
         // Preview 3 is the separate cinematic prop for the lobby intro.
         heroModel.draw(storage ? viewed : character,
                        intro            ? 3
+                       : item == magnumCard ? 7
                        : item == trgCard ? 6
                        : item == m16Card ? 5
                        : item == akCard ? 4
@@ -430,7 +437,11 @@ struct Lobby {
     }
     bool catalog = false;
     void equip() {
-        if (!inventoryTab && !catalog && (previewWeapon == M4A1 || previewWeapon >= akCard)) {
+        if (!inventoryTab && !catalog && weaponCategory(previewWeapon) == USP45) {
+            secondary = previewWeapon;
+            sound.play(secondary == magnumCard ? "magnum-equip" : "usp-equip", .45f);
+        }
+        if (!inventoryTab && !catalog && weaponCategory(previewWeapon) == M4A1) {
             primary = previewWeapon;
             sound.play(primary == trgCard ? "trg-equip" : primary == m16Card ? "m16-equip" : primary == akCard && sound.clips.count("ak-equip") ? "ak-equip" : "equip", .45f);
         }
@@ -612,17 +623,17 @@ struct Lobby {
                 if (!filter || families[id].team == filter - 1)
                     list.push_back(id);
         } else if (!inventoryTab) {
-            for (int id : {int(M4A1), akCard, m16Card, trgCard, int(USP45), int(Gurkha)}) {
+            for (int id : {int(M4A1), akCard, m16Card, trgCard, int(USP45), magnumCard, int(Gurkha)}) {
                 if ((id == akCard && !akAvailable) || (id == m16Card && !m16Available) ||
-                    (id == trgCard && !trgAvailable))
+                    (id == trgCard && !trgAvailable) || (id == magnumCard && !magnumAvailable))
                     continue;
-                if (!filter || filter == (id >= akCard ? 1 : id + 1))
+                if (!filter || filter == weaponCategory(id) + 1)
                     list.push_back(id);
             }
             if (std::find(list.begin(), list.end(), previewWeapon) == list.end())
                 previewWeapon = list.empty() ? -1 : list.front();
         }
-        const char *thumbs[] = {"weapon-m4a1", "weapon-usp45", "weapon-gurkha", "weapon-ak47", "weapon-m16", "weapon-trg21"};
+        const char *thumbs[] = {"weapon-m4a1", "weapon-usp45", "weapon-gurkha", "weapon-ak47", "weapon-m16", "weapon-trg21", "weapon-magnum"};
         int scroll = std::max(0, (int(list.size()) + 2) / 3 - 3);
         if (scroll) {
             ui.rect(1701, 217, 7, 481, 0x10151a);
@@ -650,7 +661,7 @@ struct Lobby {
             if (chosen)
                 image("card-selected").draw(x - 4, y - 4);
             if (people ? equipped[families[id].team] == id
-                       : id == primary || id == USP45 || id == Gurkha) {
+                       : id == primary || id == secondary || id == Gurkha) {
                 inv("equipped").draw(x + 183, y + 120);
                 labelAt(x + 220, y + 127, 15, "Equipped", gold);
             }
@@ -665,7 +676,7 @@ struct Lobby {
             labelAt(1260, 424, 28, "No items", muted, .5f);
         bool canEquip = !catalog && !list.empty() &&
                         (people || (!inventoryTab && previewWeapon != primary &&
-                                    (previewWeapon == M4A1 || previewWeapon >= akCard)));
+                                    previewWeapon != secondary && previewWeapon != Gurkha && previewWeapon >= 0));
         inv(canEquip && inside(1384, 706, 165, 64) ? "use-hover" : "use")
             .draw(1384, 706, canEquip ? 1 : .5);
         labelAt(1475, 725, 20, catalog ? "Owned" : "Equip", canEquip ? paper : muted, .5);
@@ -695,7 +706,7 @@ struct Lobby {
                 inv(thumbs[previewWeapon]).fit(877, 780, 519, 259);
                 labelAt(846, 779, 29, item.name, gold);
                 if (description)
-                    labelAt(1460, 830, 24, filters[0][previewWeapon >= akCard ? 1 : previewWeapon + 1]);
+                    labelAt(1460, 830, 24, filters[0][weaponCategory(previewWeapon) + 1]);
                 else {
                     labelAt(1460, 822, 21, "Damage       " + std::to_string(int(item.damage)));
                     labelAt(1460, 865, 21, "Range          " + std::to_string(int(item.reach)));
@@ -718,7 +729,7 @@ struct Lobby {
                 inv("slots").draw(389, 199);
                 for (int i = 0; i < 10; i++) {
                     int x = 412 + 205 * (i / 5), y = 200 + 117 * (i % 5);
-                    int entry = i ? i : primary;
+                    int entry = i == USP45 ? secondary : i ? i : primary;
                     inv(entry == previewWeapon   ? "slot-on"
                         : inside(x, y, 204, 114) ? "slot-hover"
                                                  : "slot")

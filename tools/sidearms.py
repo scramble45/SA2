@@ -150,8 +150,7 @@ def weapon_model(archive, pkg, category, name, out):
             moved = pose(table, points, bind, r, t, rotation, location)
             if len(transform) == 1:
                 selection = {}
-                mesh = models.mesh(archive, path, posed=moved, selection=selection)
-                models.write(archive, out / 'weapon.bin', [mesh])
+                mesh = list(models.mesh(archive, path, posed=moved, selection=selection))
                 indices = vertex_order(selection)
                 rigid = moved[indices]
                 if name == 'Magnum':
@@ -163,6 +162,10 @@ def weapon_model(archive, pkg, category, name, out):
                     if not hidden.any() or np.any(hidden.reshape(-1, 3) != hidden[::3, None]):
                         raise ValueError('Expected separate Magnum reload geometry')
                     rigid[hidden] = 0
+                    # Keep the reload prop only in the first-person animation stream.
+                    (_, batch), = mesh
+                    batch[:, :3] = rigid
+                models.write(archive, out / 'weapon.bin', [mesh])
             if category == 'Pistol':
                 frames.append(moved[indices].astype('<f4'))
     if frames:

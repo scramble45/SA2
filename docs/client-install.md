@@ -56,6 +56,8 @@ If the client fails to start, check `build/sa2-client.log`. To test the configur
 
 Open **Inventory → Weapons**, select **AK47**, **M4A1**, **M16** or **TRG21** and click **Equip** before joining. The selection lasts for this session. The default remains M4A1. A command-line selection such as `--primary TRG21` works with the same files.
 
+With the updated game data, choose **Secondary** and equip **Magnum** or **USP45** independently of the primary. Press **2** in a match to draw it. You can also launch with `--primary TRG21 --secondary Magnum`. The default sidearm is USP45. Magnum requires a server that advertises MG1.
+
 For the TRG21, use v0.1.27 game data and a server advertising SR1. Merge the updated `build/assets` folder, keeping your settings and server configuration. Right-click cycles between 20° zoom, 7° zoom and the normal view. Stop moving for a steady scoped shot. Left-click once per shot. The bolt cycles automatically and returns you to the selected zoom.
 
 ## Graphics and upgrades
