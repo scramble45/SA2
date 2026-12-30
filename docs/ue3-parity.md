@@ -1,6 +1,6 @@
 # Aftershock Engine compatibility with UE3
 
-We use [UE3 build 10897](https://github.com/CodeRedModding/UnrealEngine3/tree/601d6a1f50a0a4a67e3ee0c352333783408d1ba7) as a native implementation reference. Check the supplied SA2 classes and map overrides before applying stock engine defaults. The [lighting comparison](lighting.md#lighting-moving-meshes) records the first verified matches and differences.
+We use UE3 build 10897 as a native implementation reference. Check the supplied SA2 classes and map overrides before applying stock engine defaults. The [lighting comparison](lighting.md#lighting-moving-meshes) records the first verified matches and differences.
 
 The Linux and Windows clients use C++17, SDL2 and OpenGL. The server runs a separate authoritative simulation. The supplied game's scripts, packages and measured outputs are the primary reference for SA2. Epic describes native C++ source access separately from UDK distribution in the [UDK FAQ](https://docs.unrealengine.com/udk/Three/DevelopmentKitFAQ.html). Engine documentation describes intended behavior. Matching a documented feature alone does not establish an exact match to this build.
 
@@ -20,7 +20,7 @@ The Linux and Windows clients use C++17, SDL2 and OpenGL. The server runs a sepa
 
 ## How to measure the remaining differences
 
-* **Body physics.** Check the same turn, landing, mid-stride hit and fall against a wall on each skeleton. Compare joint angles, foot sliding, contact positions and settling time. UE3's [physics asset code](https://github.com/CodeRedModding/UnrealEngine3/blob/601d6a1f50a0a4a67e3ee0c352333783408d1ba7/Development/Src/Engine/Src/UnPhysAsset.cpp#L1869-L1904) applies rotational inertia to rigid bodies. Aftershock uses weighted points and distance constraints. Matching the starting pose leaves joint twist, angular limits and contact response to verify.
+* **Body physics.** Check the same turn, landing, mid-stride hit and fall against a wall on each skeleton. Compare joint angles, foot sliding, contact positions and settling time. UE3's physics asset code applies rotational inertia to rigid bodies. Aftershock uses weighted points and distance constraints. Matching the starting pose leaves joint twist, angular limits and contact response to verify.
 * **Shot paths and movement.** Test a shot through a visible gap separately from walking or jumping past it. The [cover converter](../tools/penetration.py) replaces 302 collision boxes with 75,839 triangles for selected Cross Counter shot paths. The other 12 maps still use box tests. The [running jump test](map-collision.md) covers 647,565 approaches, including repeated landings. It cannot establish that every accessible ledge matches the original.
 * **Rendering and presentation.** Compare fixed cameras at matched field of view, exposure and time of day. Include a player crossing sunlight, a moving reflection, hair against a bright sky and smoke over water. Compare the start and end of each menu transition and sound cue against a recording of the same event.
 
@@ -34,7 +34,7 @@ The tests below measure Aftershock against its own behavior and the supplied ass
 
 ## Reproduce the checks
 
-Run from a local checkout with the [supplied game content extracted](archives.md). The private assets stay on the machine. Rebuild the data first when changing converters. Render tests use software OpenGL on an isolated X display. Set `PROTON_DIR` to a Proton installation if the default GE-Proton path is unavailable.
+Run from a local checkout with [local game data](archives.md) available. The assets stay on the machine. Rebuild the data first when changing converters. Render tests use software OpenGL on an isolated X display. Set `PROTON_DIR` to a Proton installation if the default GE-Proton path is unavailable.
 
 ```sh
 make data

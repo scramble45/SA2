@@ -1,6 +1,6 @@
 # Original graphics settings and death physics
 
-This inventory covers the supplied revision 100701. The [archive](archives.md) contains the menu movie, UnrealScript source buffers and serialized settings commands. It does not include a saved GameOption configuration. The native graphics benchmark, exact gamma formula and the values inside the engine quality buckets remain unknown.
+This inventory covers the supplied revision 100701. A [local game directory](archives.md) contains the menu movie, UnrealScript source buffers and serialized settings commands. It does not include a saved GameOption configuration. The native graphics benchmark, exact gamma formula and the values inside the engine quality buckets remain unknown.
 
 ## Reproduce
 

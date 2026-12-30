@@ -26,7 +26,7 @@ The converter writes 18 files, about 26 MiB total, alongside the corresponding s
 
 ### Input and pose
 
-The converter uses the supplied third-person body, hair and bag PSKs from `SuddenAttack2Assets.zip`. It applies the first sample of `D_Head_B` from `Anim_PC_Third_Male.upk` export 2194 and `Anim_PC_Third_Female.upk` export 1853. The PSKs each use an 81-bone male or 117-bone female skeleton. The converter reuses the model builder’s texture grouping and face filtering so the rig's rest positions exactly match the body's first `soldier-death.frames` row. The four rifle batches and all weapon vertices are excluded.
+The converter uses the supplied third-person body, hair and bag PSKs from the local mesh archive. It applies the first sample of `D_Head_B` from `Anim_PC_Third_Male.upk` export 2194 and `Anim_PC_Third_Female.upk` export 1853. The PSKs each use an 81-bone male or 117-bone female skeleton. The converter reuses the model builder’s texture grouping and face filtering so the rig's rest positions exactly match the body's first `soldier-death.frames` row. The four rifle batches and all weapon vertices are excluded.
 
 The reduced rig has 18 points. All except the head use animated joint origins. The authored head pivots sit at the base of the skull. The converter places joint 3 at the center of the original physics shape by transforming its local center with the head bone's world transform. The male shape is a sphere of radius 11.14 and the female shape is a capsule of radius 8.66 and length 5.15. Their centers in local bone space are (9.295, −0.591, 0) and (10.005, −1.376, 0), respectively.
 
@@ -71,12 +71,12 @@ The converter maps the pelvis and lower lumbar region to segment 1, upper torso 
 
 ### Physics evidence and limits
 
-The source packages under `Character/CH_Original/PC_Original/PC_Third_Person` include a male physics asset with 20 body setups and 19 constraint setups, and a female asset with 32 bodies and 31 constraints, including hair. The two files are identified below.
+The source packages under `Character/CH_Original/PC_Original/PC_Third_Person` include a male physics asset with 20 body setups and 19 constraint setups, and a female asset with 32 bodies and 31 constraints, including hair.
 
-| Package | Head body export | SHA-256 |
-| --- | ---: | --- |
-| PC_TP_Male/PC_TP_Male_PhysicsAsset.upk | 31 | `e17526cfb7fc603dcc767c1a76422d9fc2b92b51acebe9989228e3309b2ae794` |
-| PC_TP_Female/PC_TP_Female_PhysicsAsset.upk | 46 | `17dfe49446f545caf77d5ec6f053aa39d7bfbfc6ff1bc7d2e520aade1b4cc6cf` |
+| Package | Head body export |
+| --- | ---: |
+| PC_TP_Male/PC_TP_Male_PhysicsAsset.upk | 31 |
+| PC_TP_Female/PC_TP_Female_PhysicsAsset.upk | 46 |
 
 Selected right-side collision radii and first swing limits are listed for reference. The joint limits are in the original constraint frames, which differ from the simplified segment axes. They cannot be used directly as absolute bend angles.
 
@@ -107,7 +107,7 @@ Fast joints now sweep against expanded boxes during both integration and constra
 
 ### Mass, contacts and timing
 
-The solver uses relative masses from the male and female physics assets. Run `python3 tests/test_rig.py` with the original content installed to check the values in the client. The converter sums the volumes of each body's boxes, spheres and capsules. It applies the 0.75 exponent and body scale from [UE3 UpdateMassProperties](https://github.com/CodeRedModding/UnrealEngine3/blob/601d6a1f50a0a4a67e3ee0c352333783408d1ba7/Development/Src/Engine/Src/UnPhysAsset.cpp#L1868-L1886) before splitting each long body between its endpoints. This assumes uniform density and default instance scales. Normalizing to the pelvis removes the common unit conversion. The original rig file layout remains unchanged.
+The solver uses relative masses from the male and female physics assets. Run `python3 tests/test_rig.py` with the original content installed to check the values in the client. The converter sums the volumes of each body's boxes, spheres and capsules. It applies the 0.75 exponent and body scale from UE3 `UpdateMassProperties` before splitting each long body between its endpoints. This assumes uniform density and default instance scales. Normalizing to the pelvis removes the common unit conversion. The original rig file layout remains unchanged.
 
 The solver sweeps overlapping spheres between shoulders, elbows, wrists, hips, knees and ankles. Each contact distributes displacement by leverage and inverse mass. It removes inward speed and preserves sliding. Extra constraints separate nonadjacent joints when they get too close. They cannot prevent all overlaps between rotating limbs. The 864 contact checks cover thin rails and vertical strips across all families at high speed, at low speed and from shallow penetration. They check for tunneling and for increases in kinetic energy.
 

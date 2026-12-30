@@ -4,7 +4,7 @@ The original Esc menu has **six text buttons and no visible key legends**. A dea
 
 ## Reproduce the extraction
 
-After [extracting the client](archives.md), run these commands from the project root with Python and Pillow available.
+With a [local game directory](archives.md) available, run these commands from the project root with Python and Pillow available.
 
 ```sh
 python3 tools/menu_details.py

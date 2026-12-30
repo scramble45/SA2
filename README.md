@@ -13,7 +13,7 @@ You need the replacement client and game data converted from build 00052. Only t
 ## Join a match
 
 1. Download the [Windows ZIP](https://github.com/scramble45/SA2/releases/latest/download/SA2-Windows-x86_64.zip) or [Linux tarball](https://github.com/scramble45/SA2/releases/latest/download/SA2-Linux-x86_64.tar.gz) from [Releases](https://github.com/scramble45/SA2/releases). GitHub’s “Source code” archives contain the repository. Neither client needs Python. Linux requires SDL2, OpenGL, libcurl and system CA certificates.
-2. Extract the separately supplied `SA_Gamefiles.7z`, then extract the client into the same folder. The executable belongs in `build/` beside `assets/`. See the [install guide](docs/client-install.md) for updates.
+2. Extract the separately supplied game data, then extract the client into the same folder. The executable belongs in `build/` beside `assets/`. See the [install guide](docs/client-install.md) for updates.
 3. Copy [master.example.cfg](master.example.cfg) to **`build/master.cfg`**. Replace the sample address, TLS hostname and player name below with your own.
 
 ```ini
@@ -70,6 +70,6 @@ The [hosting guide](docs/hosting.md) covers Docker, Fly, GitHub Actions and live
 
 ## Build from source
 
-On Linux, install GCC, Make, SDL2, OpenGL and libcurl development libraries. Extract the game data into the repository or [prepare the original archives](docs/archives.md) and run `make data`. Use `make native` for Linux or `make windows` with a MinGW-w64 toolchain, SDL2, curl and unzip. The Windows build fetches checksum-verified libcurl and CA files. Run `make package-server` to build the server-only Fly bundle.
+On Linux, install GCC, Make, SDL2, OpenGL and libcurl development libraries. Point the converters at a [local game directory](docs/archives.md) and run `make data`. Use `make native` for Linux or `make windows` with a MinGW-w64 toolchain, SDL2, curl and unzip. The Windows build fetches checksum-verified libcurl and CA files. Run `make package-server` to build the server-only Fly bundle.
 
 For implementation details, see [map conversion](docs/level.md), [character models](docs/models.md), [animation](docs/preview-poses.md), [sound](docs/audio.md) and [graphics settings](docs/settings-evidence.md).

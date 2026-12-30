@@ -7,7 +7,7 @@ python3 tools/sidearms.py
 python3 tests/test_sidearms.py
 ```
 
-The builder reads the local PSKs, materials and UE3 animation packages. It writes about 2.83 GiB to `build/assets/USP45` and `build/assets/Gurkha` for both weapons and all 18 player families. Files are staged in the output directory before publication. Use `--archive` for the original outer ZIP or extracted `SuddenAttack2Assets.zip`, `--content` for the `SA-RE` directory and `--out` to change the output root. Repeat `--weapon` and `--family` to restrict a build. The tests expect the full local set.
+The builder reads the local PSKs, materials and UE3 animation packages. It writes about 2.83 GiB to `build/assets/USP45` and `build/assets/Gurkha` for both weapons and all 18 player families. Files are staged in the output directory before publication. Use `--archive` for a local mesh archive, `--content` for the `SA-RE` directory and `--out` to change the output root. Repeat `--weapon` and `--family` to restrict a build. The tests expect the full local set.
 
 ## First-person animation
 
@@ -63,14 +63,11 @@ The last four columns are local exports from `Anim_PC_Third_Male.upk` and `Anim_
 
 The tests check action times, frame widths, finite coordinates, idle loop continuity, slide and magazine travel, stance heights, stride changes and rigid weapon placement across all 18 families. Sampled software renders showed the pistol and knife in the hands of both male and female bodies and verified first-person idle, recoil, reload and attack poses. These checks cover the local conversion. They do not measure in-game camera offsets, transitions, arm clipping or timing in a running original client. Third-person firing, reloading, slashes, additional movement directions and first-person death and gesture tracks remain outside this export.
 
-| Source | SHA-256 |
-| --- | --- |
-| Anim_PC_FP_Pistol/Anim_PC_FP_USP45.upk | `f220fa509250d1878ca25be209c5ee791b978e44b9a2116b76be97819a2e6eed` |
-| Anim_PC_FP_Knife/Anim_PC_FP_Gurkha.upk | `b2ae358b0dfc4f21fcc09ebfdedd02ebbf0590974b57a8f41558ab5c334e86ab` |
+The checked first-person packages are `Anim_PC_FP_USP45.upk` and `Anim_PC_FP_Gurkha.upk`.
 
 ## Compact pistol rigs
 
-Run `python3 tools/pistols.py` after extracting the original assets. The output in `build/assets/pistols` uses the shared sleeve rigs built by `tools/ak47.py`. It includes the held mesh, first-person mesh, poses, five radio gestures and seven sound effects per pistol. The Desert Eagle uses the production animation set. The parallel TEST set is excluded. Anaconda reload props are hidden in the held mesh.
+Run `python3 tools/pistols.py` with the local game data available. The output in `build/assets/pistols` uses the shared sleeve rigs built by `tools/ak47.py`. It includes the held mesh, first-person mesh, poses, five radio gestures and seven sound effects per pistol. The Desert Eagle uses the production animation set. The parallel TEST set is excluded. Anaconda reload props are hidden in the held mesh.
 
 | Weapon | Source mesh | Archetype export | Samples | Joints | Partial / empty transfer (seconds) |
 | --- | --- | ---: | ---: | ---: | ---: |

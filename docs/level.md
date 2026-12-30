@@ -4,7 +4,7 @@ The Warehouse match uses mesh placements, spawn points and collision shapes read
 
 ## Rebuild and verify
 
-After [extracting the client](archives.md), run these commands from the repository root. The package reader uses Python's standard library. Navigation also needs NumPy. The route test uses C++17.
+With a [local game directory](archives.md) available, run these commands from the repository root. The package reader uses Python's standard library. Navigation also needs NumPy. The route test uses C++17.
 
 ```sh
 python3 tools/level.py --collision build/assets/warehouse.txt --json work/level/placements.json
@@ -22,7 +22,7 @@ The generator checks spawn clearance and graph connectivity. The route test then
 
 ## Package evidence
 
-[Archive identities and REA evidence](archives.md) cover the containers. The following observations come from directly reading the extracted UE3 version 870/109 packages. Export numbers are one-based and specific to this build.
+[Local game data](archives.md) stays on the machine. The following observations come from directly reading UE3 version 870/109 packages. Export numbers are one-based and specific to this build.
 
 | Package | Observed contents |
 | --- | --- |

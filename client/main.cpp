@@ -1513,7 +1513,7 @@ int main(int argc, char **argv) try {
             throw std::runtime_error("Rename master.cfg.txt to master.cfg beside the game executable.");
     }
     if (!smoke && !check && !std::filesystem::is_regular_file("assets/menu/lobby.rgba"))
-        throw std::runtime_error("Game data missing. Extract SA_Gamefiles.7z and the client into "
+        throw std::runtime_error("Game data missing. Extract the game data and the client into "
                                  "the same folder. The assets folder belongs beside the executable.");
     if (!smoke && !explicitHost && server.ip.empty()) {
         if (!std::filesystem::exists("sa2-server.exe") && !std::filesystem::exists("sa2-server"))

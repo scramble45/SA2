@@ -1,6 +1,6 @@
 # Rifle and pistol effects
 
-Run `python3 tools/weapon_fx.py` after extracting the game and `python3 tests/test_weapon_fx.py` to compare the effect graph, muzzle light and texture bindings against the local packages. The nine sheets and the WF01 table go in `build/assets/weapon-fx`. Older packs without the table retain the procedural flash and casing.
+Run `python3 tools/weapon_fx.py` with the local game data available and `python3 tests/test_weapon_fx.py` to compare the effect graph, muzzle light and texture bindings against the local packages. The nine sheets and the WF01 table go in `build/assets/weapon-fx`. Older packs without the table retain the procedural flash and casing.
 
 In Weapon_FX_01, exports 21550 and 21551 are the shared M4A1 and AK47 first-person and third-person flashes. Exports 21557 and 21558 are the USP45 first-person and third-person effects. The B93R uses 21557 locally and 21560 remotely. The Desert Eagle, Anaconda and Magnum use 21560 in both views. Its flash lasts 80 ms with 500 ms of smoke. The optional PistolBig section extends WF01, preserving the older table as a byte-for-byte prefix. Clients without that section fall back to the USP45 flashes. Exports 21566–21569 supply the four ejection systems. The first LOD's enabled sprite layers refer to nine textures through the material graph. The converter samples eight repeatable variations of each burst, including lifetime, location, velocity, acceleration, spin, size, color, opacity and SubUV frame. The renderer keeps births for a second per shooter, so firing again can leave earlier casings and smoke visible.
 
@@ -58,7 +58,7 @@ The renderer checks wall and floor projection, water exclusion, fading with bloo
 
 ## Firearm bullet holes
 
-Run `python3 tools/bullet_decals.py` after extracting the original content. ImpactInfos exports 2 and 9 specify the same 29 constant material instances in Weapon_FX_01. The projector uses the authored square widths of 7 units for metal, 8 for wood, clay, fabric, rubber and plastic, 9 for stone and 30 for glass. Water, snow and ice have no bullet decal. Glass uses the red channel for opacity and rubber modulates the existing surface. Material brightness and masked edges approximate the original shaders.
+Run `python3 tools/bullet_decals.py` with the local game data available. ImpactInfos exports 2 and 9 specify the same 29 constant material instances in Weapon_FX_01. The projector uses the authored square widths of 7 units for metal, 8 for wood, clay, fabric, rubber and plastic, 9 for stone and 30 for glass. Water, snow and ice have no bullet decal. Glass uses the red channel for opacity and rubber modulates the existing surface. Material brightness and masked edges approximate the original shaders.
 
 SA2WeaponAttachment.PlayImpactEffects uses a squared range of 16,000,000 and clamps grazing projections at a normal dot product of 0.7. The client uses the server's shot travel distance and the local rendered triangle to orient the mark. A plane check limits bleed through walls. The renderer retains at most 256 marks for 30 seconds and clears them between rounds. These limits are local estimates. The original DecalManager global lifetime was unavailable. DurationOfDecal only sets a dissolve start for time-varying instances, which these 29 are not.
 

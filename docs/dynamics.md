@@ -4,17 +4,17 @@ The full-body clips contain the original secondary motion. The client also estim
 
 ## Build and inspect
 
-Use the [extracted game](archives.md) and original character mesh archive. These commands run from the repository root.
+Use a [local game directory](archives.md) and a local character mesh archive. These commands run from the repository root.
 
 ```sh
 python3 tools/dynamics.py
 python3 tools/scripts.py --class SA2LobbyPlayerController --lines 285:345
 python3 tools/scripts.py --class SA2LobbyPawn --lines 438:462
 python3 tools/scripts.py --class SA2Pawn --lines 727:744
-python3 tools/scripts.py work/SuddenAttack2/SA2Game/Script/Engine.u --class RB_BodySetup --lines 41:46
+python3 tools/scripts.py /path/to/Script/Engine.u --class RB_BodySetup --lines 41:46
 ```
 
-Use `--archive` for an alternate mesh archive, `--content` for the extracted `SA-RE` folder and `--out` for the output asset directory. The converter uses `work/second/SuddenAttack2Assets.zip` if present, otherwise the nested archive in `Sudden Attack 2.zip`. Repeat `--family` to select particular characters.
+Use `--archive` for a mesh archive, `--content` for the `SA-RE` folder and `--out` for the output asset directory. Repeat `--family` to select particular characters.
 
 ## Evidence for the motion
 

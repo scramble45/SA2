@@ -4,7 +4,7 @@ The inventory is the `SA2_Storage` movie in `SA2Item.upk` export 2. Its controls
 
 ## Build
 
-Run after [extracting the client](archives.md). The first tool supplies shared [menu artwork](menu.md) and full-size portraits. The second reads the original item, character, weapon and lobby packages and writes 62 [RGBA images](ui.md) under `build/assets/inventory`.
+Run with a [local game directory](archives.md) available. The first tool supplies shared [menu artwork](menu.md) and full-size portraits. The second reads the original item, character, weapon and lobby packages and writes 62 [RGBA images](ui.md) under `build/assets/inventory`.
 
 ```sh
 python3 tools/menu.py

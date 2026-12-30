@@ -10,7 +10,7 @@ python3 tools/secondary.py
 python3 tests/test_secondary.py
 ```
 
-The first command prints JSON for 70 weapon configurations, their class-default chains, sight profiles, reticles, rifle parts and Gurkha clips. It reads local packages without executing the client. The second builds only third-person Gurkha attack data. The tests also need the [base character models](models.md) and [Gurkha model](sidearms.md). Use `--game` for an extracted `SA2Game` root, `--archive` for the original ZIP or nested assets ZIP, `--out` to change the output directory, and repeat `--family` to limit conversion.
+The first command prints JSON for 70 weapon configurations, their class-default chains, sight profiles, reticles, rifle parts and Gurkha clips. It reads local packages without executing the client. The second builds only third-person Gurkha attack data. The tests also need the [base character models](models.md) and [Gurkha model](sidearms.md). Use `--game` for a local `SA2Game` root, `--archive` for a local mesh archive, `--out` to change the output directory, and repeat `--family` to limit conversion.
 
 ## Input path
 
@@ -26,7 +26,7 @@ The [controls table](controls-evidence.md) links `KeyCombat4` to `KEY UI_FSpecia
 
 ## Optics and variants
 
-The stock rifle can accept sights. Body1 export 69 has a `PartType_Sight` override that changes `AR_M4A1_Upper_000_L0` to `AR_M4A1_Upper_000_Rail_L0_Flip`. The replacement has `DotSight_socket`. Sight parts 91–95 attach there. `Weapon/Weapon_Original/Parts_Asset/DotSight/DotSight_00.upk` contains five matching LOD0/LOD1 mesh pairs at 55–64, crosshair sockets 65–69 and diffuse textures 70, 81, 90, 99 and 106. These optics are available in the UE3 package. I found no matching DotSight PSKs in the supplied assets ZIP.
+The stock rifle can accept sights. Body1 export 69 has a `PartType_Sight` override that changes `AR_M4A1_Upper_000_L0` to `AR_M4A1_Upper_000_Rail_L0_Flip`. The replacement has `DotSight_socket`. Sight parts 91–95 attach there. `Weapon/Weapon_Original/Parts_Asset/DotSight/DotSight_00.upk` contains five matching LOD0/LOD1 mesh pairs at 55–64, crosshair sockets 65–69 and diffuse textures 70, 81, 90, 99 and 106. These optics are available in the UE3 package. I found no matching DotSight PSKs in the supplied mesh archive.
 
 The separate M4A1C at export 130 includes sight 91, a silenced barrel, foregrip and side accessory. Its one precision profile specifies a 0.2 s transition and 50° world, 20° weapon and 18° firing FOVs. The stock archetype's four **optional** profiles have the following values. The equipment system can modify the profile index separately through `SA2WeapIntStatModComponent` lines 76–79, so the table does not assign each profile to a particular optic.
 

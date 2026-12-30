@@ -1,6 +1,6 @@
 # Level art from the supplied client
 
-Run these commands from the project root after [extracting the client](archives.md). The builders need Python 3, NumPy and Pillow. The first command handles [WareHouse](lighting.md), which keeps its original output path. The next two build and check all 15 other directories under `SA-RE/Umap`.
+Run these commands from the project root with a [local game directory](archives.md) available. The builders need Python 3, NumPy and Pillow. The first command handles [WareHouse](lighting.md), which keeps its original output path. The next two build and check all 15 other directories under `SA-RE/Umap`.
 
 ```sh
 python3 tools/warehouse.py

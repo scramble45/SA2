@@ -1,6 +1,6 @@
 # Warehouse HUD and loading art
 
-After [extracting the client](archives.md), run the following from the repository root with Python 3 and Pillow. The first command writes the original game's HUD artwork and font atlas to `build/assets`. The remaining commands show how the game chooses, rotates and populates its HUD.
+With a [local game directory](archives.md) available, run the following from the repository root with Python 3 and Pillow. The first command writes the original game's HUD artwork and font atlas to `build/assets`. The remaining commands show how the game chooses, rotates and populates its HUD.
 
 ```sh
 python3 tools/ui.py
@@ -67,11 +67,7 @@ Each team has eight rows at 45 px intervals. The first red row begins at (4,107)
 
 `agency.bin` contains 96 single-byte advances followed by a 1024×384 single-channel alpha atlas. Each glyph occupies a 64×64 cell in a 16-column grid, starting at ASCII 32. The final slot is blank. The baseline sits at Y 47 with a 3 px left inset. `agency.rgba` carries the same atlas as white pixels with alpha. The other fonts and non-ASCII glyphs remain in the supplied packages.
 
-| Local source in `SA2Game/Content/SA-RE/UI` | SHA-256 |
-| --- | --- |
-| `MapLoading.upk` | `0fce1aa01fd0fd72e78a75de3dd92e8e2b536a30d43c9fb468124eb06e540495` |
-| `SA2HUD.upk` | `d4f4e5f0c731fa0b08dafde1f09c8a54afbab34dea0fc1f15197b4d2e3d56fbe` |
-| `SA2Fonts.upk` | `a55b556f22103d93f1513a51461feec939bb1de86d2a3ee46057d8aa85c4b322` |
+The HUD, loading and font packages read for this pass are `MapLoading.upk`, `SA2HUD.upk` and `SA2Fonts.upk` under `SA2Game/Content/SA-RE/UI`.
 
 I checked the round radar, top scores, bottom portraits and ammunition, and respawn progress against [a 2016 Warehouse recording](https://www.youtube.com/watch?v=opUf8ACVqbo&t=197s). Its 120-point match differs from the scripted 100-point test preset. The playback reference informs layout only. The art comes from the supplied build.
 

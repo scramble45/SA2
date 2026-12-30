@@ -4,7 +4,7 @@ The original control menu exposes **43 actions across two profiles**. A 44th fie
 
 ## Inspect the original data
 
-Run from the project root after [extracting the supplied client](archives.md).
+Run from the project root with a [local game directory](archives.md) available.
 
 ```sh
 python3 tools/controls_evidence.py
