@@ -60,7 +60,7 @@ async def test():
                                 return reply.split()
                         raise AssertionError(f'Connection lost at {prefix}')
 
-                    uid = (await exchange(b'SA2R3 Native', b'W '))[1]
+                    uid = (await exchange(b'SA2R4 Native', b'W '))[1]
                     created = await exchange(b'CQ_CreateRoom Trial 2 7', b'SA_CreateRoom ')
                     assert created[3] == b'2'
                     joined = await exchange(b'CQ_JoinRoom '+created[1], b'SA_JoinRoom ')

@@ -1,0 +1,26 @@
+# Footstep surfaces
+
+Run these commands after building [map art](map-art.md), collision and navigation. The exporter requires the extracted PC client, Python 3, NumPy, Pillow and FFmpeg. For a smaller run, append one or more directory names such as `WareHouse MGarden` to either command.
+
+```sh
+python3 tools/surfaces.py
+python3 tools/surfaces.py --check
+```
+
+Each map with two teams has a `build/assets/audio/<Map>.surfaces` table. Every row gives a rectangle and the sampled floor elevation in UE units. The fields in order are `minX minY maxX maxY z Surface`. For example, the first row in the WareHouse build is
+
+```text
+-1624 -904 -1608 -872 1468 Metal
+```
+
+Include the lower X/Y bounds and exclude the upper bounds. At the player's feet, use the matching rectangle with the nearest Z within 24 units. The height check separates stacked floors. Fall back to Stone when there is no nearby sample.
+
+The companion `surfaces.txt` uses the [sound bank](audio.md) format with columns for playback key, source package and wave export. The package `SA2_Char_Footstep.upk` contains four PC sound effects each for Clay, Fabric, Glass, Metal, Plastic, Rubber, Snow, StagWater, Stone and Wood. The keys use the exact spelling of each surface. For example, `stepWood0` and `stepWood2` are left steps and `stepWood1` and `stepWood3` are right steps. The Stone samples matched the existing four default footstep WAVs byte for byte. Snow is available in the sound bank but does not occur in the 13 exported tables.
+
+## Evidence and confidence
+
+The source for each surface is an actual physical material reference. Component overrides take priority. The exporter follows section materials, material instances and parents to their physical material or mask. In `FX_PhysicsMaterial.upk` the 26 PhysicalMaterial exports point to SA2PhysicalMaterialProperty records. Their `MaterialType` fields preserve surface names even for variants such as the 3Supply door material. Water and StagnantWater share StagWater in this reconstruction. There is no separate ordinary water footstep recording in this bank.
+
+For masked sections the exporter reads the specified UV channel from the first LOD. It interpolates UVs across each triangle and samples the one-bit PF_A1 texture in `SystemMemoryData`. Mask decoding was checked independently against `WH_Architec_WindowA_OfficeWindow01_MIT01`. Its black material is Glass and white material is Metal. Reading the high bit first and mapping set bits to Glass agreed with the diffuse texture's transparent pixels at 99.34% of the 128 × 128 mask texels. This also places small water patches on the WareHouse concrete floor.
+
+The table uses upward-facing render triangles on inclines under 45 degrees, sampled on a 16-unit XY grid and rounded to four units vertically. It merges adjacent samples with the same height and material. The checker found a surface at all 202 team starts and at 80,472 of 82,129 navigation points across the 13 maps. Those counts measure coverage. They cannot establish exact equivalence to UE3's runtime collision traces. Narrow props, overlapping surfaces, water boundaries, material transitions and routes outside the navigation bounds can differ. The sound files are original PC samples. Selection and timing remain playback approximations.

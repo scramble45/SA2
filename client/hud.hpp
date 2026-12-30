@@ -199,7 +199,7 @@ struct Hud {
         }
     }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
-              bool tab, float hurt, float hit, const std::string &kill, bool paused) {
+              bool tab, float hurt, float hit, const std::string &kill, bool paused, int killWeapon) {
         float cx = width / 2;
         if (hurt > 0) {
             damage.draw(cx - damage.w * .5f, 300, hurt * 1.5f);
@@ -224,7 +224,10 @@ struct Hud {
         if (!kill.empty()) {
             auto first = kill.find(' '), last = kill.rfind(' ');
             text(width - 234, 27, 32, kill.substr(0, first), white, 1);
-            weapon.draw(width - 220, 30);
+            if (killWeapon == M4A1)
+                weapon.draw(width - 220, 30);
+            else
+                text(width - 176, 27, 30, loadout[killWeapon].name, white, .5f);
             text(width - 88, 27, 32, kill.substr(last + 1), white, .5);
             if (kill.find("   HEADSHOT   ") != std::string::npos)
                 text(width - 176, 62, 23, "HEADSHOT", yellow, .5);
@@ -247,7 +250,7 @@ struct Hud {
             if (p.reload > 0) {
                 text(cx, 673, 25, "RELOADING", white, .5);
                 rect(cx - 98, 708, 196, 5, dark);
-                rect(cx - 98, 708, 196 * (1 - p.reload / reloadTime), 5, yellow);
+                rect(cx - 98, 708, 196 * (1 - p.reload / loadout[p.weapon].reload), 5, yellow);
             }
         }
         if (p.character < 2)
@@ -258,10 +261,13 @@ struct Hud {
         text(93, 1013, 60, std::to_string(p.hp), p.hp < 35 ? red : white, .5);
         text(241, 1013, 60, std::to_string(p.armor), white, .5);
         float x = width - 372;
-        ammo.draw(x, 899);
-        text(x + 245, 938, 43, "M4A1", white, 1);
-        text(x + 246, 988, 84, padded(p.ammo), p.ammo < 6 ? red : 0xf4f4f4, 1);
-        text(x + 361, 1011, 59, padded(p.reserve), 0x9dc1ce, 1);
+        if (p.weapon != Gurkha) {
+            ammo.draw(x, 899);
+            text(x + 245, 938, 43, loadout[p.weapon].name, white, 1);
+            text(x + 246, 988, 84, padded(p.ammo), p.ammo < 6 ? red : 0xf4f4f4, 1);
+            text(x + 361, 1011, 59, padded(p.reserve), 0x9dc1ce, 1);
+        } else
+            text(width - 38, 984, 48, "Gurkha", white, 1);
         if (!p.hp && !end) {
             text(cx, 724, 40, "RESPAWN", white, .5);
             rect(cx - 258, 774, 516, 24, dark, .9);
@@ -271,6 +277,9 @@ struct Hud {
             scoreboard(p, all, a, b, end);
         if (paused) {
             rect(0, 0, width, 1080, dark, .74);
+            text(cx, 676, 29,
+                 "1  M4A1      2  USP45      3  GURKHA      Q  LAST WEAPON      ENTER  CHAT", white,
+                 .5);
             text(cx, 346, 65, level.title, white, .5);
             text(cx, 426, 27, "MATCH STILL IN PROGRESS", grey, .5);
             text(cx, 493, 38, "ESC OR CLICK TO RESUME     /     Q TO LEAVE", yellow, .5);

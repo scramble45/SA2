@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start the local server and game, or join an existing SA2R3 server."""
+"""Start the local server and game, or join an existing SA2R4 server."""
 import argparse
 import asyncio
 from contextlib import asynccontextmanager, AsyncExitStack

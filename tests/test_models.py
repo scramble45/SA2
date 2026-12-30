@@ -64,10 +64,10 @@ class ModelTests(unittest.TestCase):
         for file in ('motion.txt', 'magazine.txt'):
             rows = (OUT / file).read_text().splitlines()
             self.assertEqual([row.split()[0] for row in rows],
-                             ['idle']*241 + ['fire']*11 + ['reload']*110)
+                             ['idle']*241 + ['fire']*11 + ['reload']*110+['reload1']*110+['select']*34)
             values = np.loadtxt(OUT / file, usecols=range(1, 8))
             self.assertTrue(np.isfinite(values).all())
-            for start, count in ((0, 241), (241, 11), (252, 110)):
+            for start, count in ((0, 241), (241, 11), (252, 110), (362, 110)):
                 np.testing.assert_allclose(values[start:start+count, 0],
                                            np.arange(count)/30., atol=1.e-6)
 
@@ -75,10 +75,10 @@ class ModelTests(unittest.TestCase):
         for name, count in [('arms', 22212), ('red-arms', 20694)]:
             arms = np.concatenate(list(batches(name)))
             self.assertEqual(len(arms), count)
-            frames = stream(name, 362, count)
+            frames = stream(name, 506, count)
             self.assertTrue(np.isfinite(frames).all())
             np.testing.assert_array_equal(arms[:, :3], frames[0])
-            np.testing.assert_allclose(frames[-1], frames[0], atol=.001)
+            np.testing.assert_allclose(frames[361], frames[0], atol=.001)
             self.assertGreater(np.max(np.abs(frames[280] - frames[0])), 20)
 
 

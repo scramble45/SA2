@@ -10,7 +10,14 @@ struct Game {
     Sound &sound;
     std::map<int, float> footsteps;
     std::map<int, int> feet;
-    int streak = 0;
+    int streak = 0, selected = 0, previous = 1, killWeapon = 0;
+    float wheel = -1;
+    void choose(int slot) {
+        if (selected == slot)
+            return;
+        previous = selected;
+        selected = slot;
+    }
     float lastKill = -20;
     bool newRound = true;
 
@@ -40,7 +47,7 @@ struct Game {
          const std::string &room, const std::string &name, int character)
         : world("assets/" + ui.level.directory() + "warehouse.txt"), view(ui.level), hud(ui),
           sound(audio), stream(net::dial(host, port)) {
-        stream.output = "SA2R3 " + name + "\nCQ_CreateRoom " + room + " " +
+        stream.output = "SA2R4 " + name + "\nCQ_CreateRoom " + room + " " +
                         std::to_string(ui.level.id) + " " + std::to_string(character) + "\n";
     }
     ~Game() {
@@ -135,9 +142,10 @@ struct Game {
         if (kind == "K") {
             std::string killer, victim;
             int head;
-            if (!(in >> killer >> victim >> head) || !label(killer, 16) || !label(victim, 16))
+            if (!(in >> killer >> victim >> head >> killWeapon) || killWeapon < 0 || killWeapon > 2 ||
+                !label(killer, 16) || !label(victim, 16))
                 return false;
-            kill = killer + (head ? "   HEADSHOT   " : "   M4A1   ") + victim;
+            kill = killer + "   " + (head ? "HEADSHOT" : loadout[killWeapon].name) + "   " + victim;
             killTime = clock;
             if (self.name == killer) {
                 streak = clock - lastKill < 5 ? streak + 1 : 1;
@@ -163,6 +171,7 @@ struct Game {
             if (!(in >> p) || !label(p.name, 16) || p.team < 0 || p.team > 1 ||
                 !std::isfinite(p.pos.len()) || p.pos.len() > 100000 || p.character < 0 ||
                 p.character >= int(families.size()) || families[p.character].team != p.team ||
+                p.weapon < 0 || p.weapon > 2 || !std::isfinite(p.draw) || p.draw < 0 || p.draw > 1.2f ||
                 !std::isfinite(p.reload) || p.reload < 0 || p.reload > reloadTime || p.hp < 0 ||
                 p.hp > 100)
                 return false;
@@ -170,13 +179,28 @@ struct Game {
                 auto &old = pawns.at(p.id);
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
+                if (p.weapon != old.weapon) {
+                    if (p.id == id) {
+                        shot = -10;
+                        std::cout << "Equipped " << loadout[p.weapon].name << std::endl;
+                    }
+                    if (p.draw > 0)
+                        sound.play(p.weapon == Gurkha  ? "knife-equip"
+                                   : p.weapon == USP45 ? "usp-equip"
+                                                       : "equip",
+                                   gain * .65f, pan);
+                }
                 if (p.shots > old.shots) {
                     sound.shot(self, p, world);
                     if (p.id == id)
                         shot = clock;
                 }
-                if (p.reload > 0 && old.reload <= 0)
-                    sound.play("reload", .6f * gain, pan);
+                if (p.reload > 0 && (old.reload <= 0 || old.weapon != p.weapon)) {
+                    const char *cue = p.weapon == USP45
+                                          ? (p.emptyReload ? "usp-empty-reload" : "usp-reload")
+                                          : (p.emptyReload ? "reload" : "tactical");
+                    sound.play(cue, .65f * gain, pan);
+                }
                 if (old.hp > 0 && !p.hp)
                     sound.play(sound.variant("fall"), .65f * gain, pan, .38f);
                 if (p.hp && old.hp) {
@@ -184,7 +208,7 @@ struct Game {
                         sound.play(sound.variant(p.character >= 6 ? "femaleJump" : "jump"), .42f * gain,
                                    pan);
                     if (!old.ground && p.ground && old.vel.z < -140)
-                        sound.foot(feet[p.id]++, gain, pan);
+                        sound.foot(p.pos, feet[p.id]++, gain, pan);
                     auto delta = p.pos - old.pos;
                     float dist = std::hypot(delta.x, delta.y);
                     if (p.ground && !p.duck && dist < 85) {
@@ -192,7 +216,7 @@ struct Game {
                         progress += dist;
                         if (progress >= 104) {
                             progress = std::fmod(progress, 104.f);
-                            sound.foot(feet[p.id]++, gain * (dist < 12 ? .33f : 1.f), pan);
+                            sound.foot(p.pos, feet[p.id]++, gain * (dist < 12 ? .33f : 1.f), pan);
                         }
                     }
                 }
@@ -202,8 +226,11 @@ struct Game {
                         sound.play(sound.variant("hurt"), .52f);
                         sound.play(sound.variant(p.character >= 6 ? "femalePain" : "pain"), .4f);
                     }
-                    if (p.hits > old.hits)
+                    if (p.hits > old.hits) {
                         hit = clock;
+                        if (p.weapon == Gurkha)
+                            sound.play("knife-hit" + std::to_string(1 + sound.rng() % 4));
+                    }
                 }
             }
             state[p.id] = p;
@@ -227,6 +254,9 @@ struct Game {
                 newRound = false;
             }
             sound.play("equip", .6f);
+            selected = M4A1;
+            previous = USP45;
+            shot = -10;
             lastKill = -20;
             if (started >= 0)
                 std::cout << "Spawned " << self.name << " at " << self.pos << std::endl;
@@ -268,7 +298,7 @@ struct Game {
         self.yaw = yaw;
         self.pitch = pitch;
         float age = clock - shot;
-        view.scene(self, ratio, std::max(0.f, .12f - age) * .12f, aim);
+        view.scene(self, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f, aim);
         for (auto &[pid, p] : pawns)
             if (pid != id && (p.hp || p.dead >= 8.5f)) {
                 auto &xyz = shown[pid];
@@ -280,10 +310,11 @@ struct Game {
             }
         Pawn gunner = self;
         gunner.reload = std::max(0.f, self.reload - (clock - updated));
+        gunner.draw = std::max(0.f, self.draw - (clock - updated));
         view.weapon(gunner, ratio, clock, age, aim);
         hud.begin(ratio);
         hud.draw(self, pawns, tick, a, b, goal, end, tab, .65f - (clock - hurt) * 2,
-                 .2f - (clock - hit), clock - killTime < 4 ? kill : "", paused);
+                 .2f - (clock - hit), clock - killTime < 4 ? kill : "", paused, killWeapon);
         if (!paused && !tab) {
             float y = 790;
             for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
@@ -441,7 +472,17 @@ int main(int argc, char **argv) try {
                             if (ev.type != SDL_WINDOWEVENT)
                                 continue;
                         }
+                        if (!paused && ev.type == SDL_MOUSEWHEEL && g.clock - g.wheel > .05f &&
+                            ev.wheel.y) {
+                            g.choose((g.selected + (ev.wheel.y > 0 ? 2 : 1)) % 3);
+                            g.wheel = g.clock;
+                        }
                         if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
+                            auto key = ev.key.keysym.sym;
+                            if (!paused && key >= SDLK_1 && key <= SDLK_3)
+                                g.choose(key - SDLK_1);
+                            if (!paused && key == SDLK_q)
+                                g.choose(g.previous);
                             if (ev.key.keysym.sym == SDLK_q && paused)
                                 playing = false;
                             if (ev.key.keysym.sym == SDLK_F11) {
@@ -475,7 +516,8 @@ int main(int argc, char **argv) try {
                     auto mouse = SDL_GetMouseState(nullptr, nullptr);
                     if (!(mouse & SDL_BUTTON_LMASK))
                         waitRelease = false;
-                    bool aim = !paused && !g.typing && (mouse & SDL_BUTTON_RMASK);
+                    bool aim =
+                        !paused && !g.typing && g.self.weapon != Gurkha && (mouse & SDL_BUTTON_RMASK);
                     float age = g.started < 0 ? 0 : g.clock - g.started;
                     if (g.started >= 0 && g.inBattle)
                         accum += delta;
@@ -495,6 +537,11 @@ int main(int argc, char **argv) try {
                                    : age > 1 && age < 1.6   ? Fire
                                    : age > 1.9 && age < 2.1 ? Reload
                                                             : 0;
+                        if (!paused && !g.typing) {
+                            keys |= (g.selected + 1) << 9;
+                            if (mouse & SDL_BUTTON_RMASK)
+                                keys |= Alternate;
+                        }
                         g.input(keys);
                     }
                     if (!g.stream.flush())

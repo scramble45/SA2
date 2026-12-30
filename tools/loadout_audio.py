@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Extract the supplied USP45 and Gurkha effects and inspect the original weapon settings."""
+import argparse
+from functools import lru_cache
+import json
+from pathlib import Path
+from struct import unpack_from
+
+import numpy as np
+
+if __package__:
+    from . import level, sfx
+else:
+    import level
+    import sfx
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def tagged(package, index, key, *, array=False):
+    """Read a tagged struct or array inside the named export property."""
+    entry = package.exports[index]
+    payload = package.properties(index)[0][key]
+    pos = package.data.index(payload, entry.offset, entry.offset + entry.size)
+    end = pos + len(payload)
+    count = 1
+    if array:
+        count, = unpack_from('<I', payload)
+        pos += 4
+    items = []
+    for _ in range(count):
+        fields, pos = package.tags(pos, end)
+        items.append(fields)
+    if pos != end:
+        raise ValueError(f'Unexpected {key} layout in {package.path(index)}')
+    return items if array else items[0]
+
+
+def settings(p, index):
+    props, _ = p.properties(index)
+
+    def animation(data):
+        out = dict(sequence=data['ArmAnimName'], seconds=data['Duration'])
+        if data.get('Sound'):
+            out['cue'] = p.path(data['Sound'])
+        return out
+
+    def animations(key):
+        return [animation(d) for d in tagged(p, index, key, array=True)]
+
+    def floats(key):
+        return [v for v, in level._array(props[key], 'f')]
+
+    result = dict(source=p.path(index), export=index, range=unpack_from('<f', props['WeaponRange'], 4)[0],
+                  damage=floats('InstantHitDamage'), fire=animations('FireAnimData'),
+                  equip=animation(tagged(p, index, 'EquipAnimData')), put_down=props['PutDownTime'])
+    if 'ReloadAnimData' in props:
+        result.update(reload=animations('ReloadAnimData'), post=animation(tagged(p, index, 'PostFireAnimData')),
+                      fire_modes=[p.names[n] for n, _ in level._array(props['FireModeTypes'], 'ii')],
+                      magazine=unpack_from('<i', props['MaxMagazineSize'], 4)[0],
+                      capacity=unpack_from('<i', props['MaxAmmoCount'], 4)[0],
+                      dry=p.path(props['EmptyClipSound']))
+    else:
+        result.update(contact=floats('ProcessIntantFireTimes'), second_delay=props['SecondFireInterval'])
+    return result
+
+
+def cue_waves(bank, path):
+    """Walk the original cue graph. Retain distinct wave exports, including random variants."""
+    source, name = path.split('.', 1)
+    if bank.stem.casefold() != source.casefold():
+        raise ValueError(f'{path} not in {bank.stem}')
+    cue, = [i for i, obj in bank.exports.items() if obj.kind == 'SoundCue' and obj.name == name]
+
+    def visit(index, depth):
+        if not index:
+            return
+        if depth > 16:
+            raise ValueError(f'Unexpected sound graph depth in {name}')
+        node = bank.exports[index]
+        if node.kind == 'SoundNodeWave':
+            yield node.name
+        else:
+            children = bank.properties(index)[0]['ChildNodes']
+            for child, in level._array(children, 'i'):
+                yield from visit(child, depth+1)
+
+    root = bank.properties(cue)[0]['FirstNode']
+    return sorted(set(visit(root, 0)))
+
+
+def timed_clip(anim, bank, action):
+    """Place USP45 arm animation cues on the weapon clock. Keep overlapping tails."""
+    sequence = action['sequence']
+    index, = [i for i, obj in anim.exports.items()
+              if obj.kind == 'AnimSequence' and anim.properties(i)[0]['SequenceName'] == sequence
+              and 'Notifies' in anim.properties(i)[0]]
+    length = anim.properties(index)[0]['SequenceLength']
+    duration = action['seconds']
+    parts = []
+    frames = round(duration * sfx.RATE)
+    for item in tagged(anim, index, 'Notifies', array=True):
+        notify = item['Notify']
+        when = item['Time'] * duration / length
+        if anim.exports[notify].kind == 'SA2AnimNotify_Reloaded':
+            print(f'{sequence} reload notification at {when:.6f} s')
+            continue
+        cue = anim.path(anim.properties(notify)[0]['SoundCue'])
+        wave, = cue_waves(bank, cue)
+        decoded = np.frombuffer(sfx.sound(bank, wave), '<i2').reshape(-1, 2)
+        start = round(when * sfx.RATE)
+        frames = max(frames, start + len(decoded))
+        parts.append((start, decoded))
+    if not parts:
+        raise ValueError(f'Missing sound notifications for {sequence}')
+    pcm = np.zeros((frames, 2), dtype=np.int32)
+    for start, decoded in parts:
+        pcm[start:start+len(decoded)] += decoded
+    peak = np.abs(pcm).max()
+    if peak > 32767:
+        pcm = np.rint(pcm * (32767 / peak))
+    return pcm.astype('<i2').tobytes()
+
+
+def build(content, output, inspect=False):
+    root = content / 'SA-RE'
+    weapons = root / 'Archetypes/AT_Original/Weapons'
+    usp = settings(level.Package(weapons / 'SA2Weapon_USP45.upk'), 25)
+    knife = settings(level.Package(weapons / 'SA2Weapon_Gurkha.upk'), 23)
+    if inspect:
+        print(json.dumps([usp, knife], indent=2))
+        return
+
+    files = {p.stem.casefold(): p for p in (root / 'SA2_Snd/Snd_Original').rglob('*.upk')}
+
+    @lru_cache(maxsize=4)
+    def bank(key):
+        return level.Package(files[key.casefold()])
+
+    out = output / 'audio'
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = []
+
+    def write(key, package, name, pcm):
+        sfx.save(out / (key+'.wav'), pcm)
+        manifest.append(f'{key} {package.stem} {name}')
+
+    def emit(keys, cue):
+        package = bank(cue.split('.')[0])
+        waves = cue_waves(package, cue)
+        if len(keys) != len(waves):
+            raise ValueError(f'Unexpected wave count for {cue}')
+        for key, name in zip(keys, waves):
+            write(key, package, name, sfx.sound(package, name))
+
+    emit(['usp-shot'], usp['fire'][0]['cue'])
+    emit(['usp-dry'], usp['dry'])
+    pistol = bank('sa2_weapon_usp45')
+    for name in cue_waves(pistol, 'SA2_Weapon_USP45.SA2_Weapon_PT_USP45_Fire_3p_Cue'):
+        key = 'usp-far' if '_far_' in name else 'usp-near'
+        write(key, pistol, name, sfx.sound(pistol, name))
+    anim = level.Package(next((root / 'Animation/Anim_Original').rglob('Anim_PC_FP_USP45.upk')))
+    for key, action in [('usp-equip', usp['equip']), ('usp-reload', usp['reload'][0]),
+                        ('usp-empty-reload', usp['reload'][1])]:
+        write(key, pistol, action['sequence'], timed_clip(anim, pistol, action))
+
+    emit(['knife-equip'], knife['equip']['cue'])
+    emit(['knife-slash1', 'knife-slash2', 'knife-slash3'], knife['fire'][0]['cue'])
+    emit(['knife-stab1', 'knife-stab2'], knife['fire'][1]['cue'])
+    for key, suffix, count in [('hit', 'hit', 4), ('hurt', 'Damaged', 3), ('head', 'HeadShot', 2)]:
+        emit([f'knife-{key}{i+1}' for i in range(count)], f'SA2_Char_Hit.SA2_Char_Hit_Knife_{suffix}_Random_Cue')
+    if len(manifest) != 22 or len({row.split()[0] for row in manifest}) != len(manifest):
+        raise ValueError('Unexpected loadout clip set')
+    (out / 'loadout.txt').write_text('\n'.join(manifest)+'\n', encoding='ascii')
+    print(f'Exported {len(manifest)} stereo effects to {out}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--content', type=Path, default=level.DEFAULT_MAP.parents[2])
+    parser.add_argument('--output', type=Path, default=ROOT / 'build/assets')
+    parser.add_argument('--inspect', action='store_true', help='print original settings without decoding audio')
+    args = parser.parse_args()
+    build(args.content, args.output, args.inspect)

@@ -7,6 +7,7 @@ from functools import lru_cache
 import struct
 import subprocess
 import wave
+import numpy as np
 
 if __package__:
     from .level import Package
@@ -49,21 +50,19 @@ def sound(package, name):
     return pcm
 
 
-def reload_sound(rifle):
-    # FP_Reload2_M4A1 in Anim_PC_FP_M4A1.upk, export 100. Rescale its four
-    # SoundCue notifications from sequence time to the weapon's reload time.
-    pcm = bytearray(4 * round(RELOAD_SECONDS * RATE))
-    previous_end = 0
-    for when, suffix in [(0, 'Clipout_01_01'), (1.75, 'Clipin_02_01'),
-                         (2.7, 'Clipin_02_02'), (3.325, 'Rattle_02_01')]:
-        part = sound(rifle, f'SA2_Weapon_AR_M4A1_{suffix}_Wav')
-        offset = 4 * round(when * RELOAD_SECONDS / 3.63333344 * RATE)
-        end = offset + len(part)
-        if previous_end > offset or end > len(pcm):
-            raise ValueError('Reload notification audio exceeds its slot')
-        pcm[offset:end] = part
-        previous_end = end
-    return pcm
+def rifle_sequence(rifle, actions, duration, source_duration):
+    # The tactical reload and draw have overlapping notifies. Mix in float first.
+    parts = []
+    size = round(duration * RATE)
+    for when, suffix in actions:
+        part = np.frombuffer(sound(rifle, f'SA2_Weapon_AR_M4A1_{suffix}_Wav'), '<i2').reshape(-1, 2)
+        start = round(when * duration / source_duration * RATE)
+        parts.append((start, part))
+        size = max(size, start + len(part))
+    pcm = np.zeros((size, 2), dtype='f4')
+    for start, part in parts:
+        pcm[start:start+len(part)] += part
+    return np.clip(pcm, -32768, 32767).astype('<i2').tobytes()
 
 
 def save(path, pcm):
@@ -159,10 +158,19 @@ def build(content, output):
         save(out / (key + '.wav'), sound(bank(source), 'SA2_' + name + '_Wav'))
         exports.append(f'{key} {source} SA2_{name}_Wav')
     for key, suffix in [('shot1', 'fire_01'), ('shot2', 'fire_02'), ('near', 'fire_3p'),
-                        ('far', 'fire_3p_far'), ('equip', 'Select_Boltup')]:
+                        ('far', 'fire_3p_far')]:
         emit(key, 'SA2_Weapon_M4A1', 'Weapon_AR_M4A1_' + suffix)
-    save(out / 'reload.wav', reload_sound(bank('SA2_Weapon_M4A1')))
-    exports.append('reload SA2_Weapon_M4A1 FP_Reload2_M4A1')
+    sequences = {
+        'reload': (RELOAD_SECONDS, 3.63333344, [(0, 'Clipout_01_01'), (1.75, 'Clipin_02_01'),
+                    (2.7, 'Clipin_02_02'), (3.325, 'Rattle_02_01')]),
+        'tactical': (RELOAD_SECONDS, 3.63333344, [(.058, 'Clipout_01_01'), (1.76, 'Clipin_01_01'),
+                    (1.9815, 'Clipin_01_02'), (2.95, 'Rattle_02_01')]),
+        'equip': (1.161, 1.1666666, [(.01, 'Select_Rattle_01'), (.4, 'Select_Boltup'),
+                    (.84, 'Select_Rattle_02')]),
+    }
+    for key, (duration, source, events) in sequences.items():
+        save(out / (key + '.wav'), rifle_sequence(bank('SA2_Weapon_M4A1'), events, duration, source))
+        exports.append(f'{key} SA2_Weapon_M4A1 {key}')
     for key, suffix in [('lobby', ''), ('room', '_gameroom_01'), ('win', '_Resultpage_Winbgm'),
                         ('lose', '_Resultpage_Losebgm'), ('draw', '_Resultpage_Drawbgm')]:
         emit(key, 'BGM', 'Music_Lobby_BGM' + suffix)

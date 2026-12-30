@@ -72,6 +72,9 @@ struct Fighter : Pawn {
     bool bot = false, active = true;
     Input action;
     int seen = 0;
+    std::array<int, 3> magazines{}, spares{};
+    bool trigger = false, transferred = false;
+    int contacts = 0;
     std::vector<Vec> route;
 };
 struct Match {
@@ -110,8 +113,16 @@ struct Match {
         p.vel = {};
         p.ground = true;
         p.duck = false;
-        p.ammo = 30;
-        p.reserve = 150;
+        p.weapon = M4A1;
+        p.draw = 0;
+        p.contacts = 0;
+        p.trigger = p.heavy = p.emptyReload = p.transferred = false;
+        for (int i = 0; i < 3; i++) {
+            p.magazines[i] = loadout[i].capacity;
+            p.spares[i] = loadout[i].reserve;
+        }
+        p.ammo = p.magazines[M4A1];
+        p.reserve = p.spares[M4A1];
         p.hp = p.armor = 100;
         p.dead = p.reload = p.cool = 0;
         p.shield = 4.f;
@@ -242,10 +253,13 @@ struct Match {
     void fire(Fighter &p) {
         p.ammo--;
         p.shots++;
-        p.cool += interval;
+        p.cool += loadout[p.weapon].interval;
         p.shield = 0;
-        Vec o = p.eye(), dir = look(p.yaw, p.pitch);
-        float best = world.trace(o, dir);
+        hit(p, look(p.yaw, p.pitch));
+    }
+    bool hit(Fighter &p, Vec dir) {
+        Vec o = p.eye();
+        float best = world.trace(o, dir, loadout[p.weapon].reach);
         Fighter *victim = nullptr;
         float weight = 0;
         for (auto &[id, t] : players) {
@@ -266,9 +280,10 @@ struct Match {
             zone(16, 0, h * .43f, .3f);
         }
         if (!victim)
-            return;
+            return false;
         auto &t = *victim;
-        int damage = std::lround(71 * weight * std::uniform_real_distribution<float>(.8f, 1.2f)(rng));
+        float base = p.heavy ? 250 : loadout[p.weapon].damage;
+        int damage = std::lround(base * weight * std::uniform_real_distribution<float>(.8f, 1.2f)(rng));
         if (weight == 1) {
             int absorbed =
                 std::min(t.armor, int(damage * std::uniform_real_distribution<float>(.60f, .70f)(rng)));
@@ -282,10 +297,82 @@ struct Match {
             t.deaths++;
             p.kills++;
             scores[p.team]++;
-            events += "K " + p.name + " " + t.name + " " + (weight > 1 ? "1" : "0") + "\n";
+            events += "K " + p.name + " " + t.name + " " + (weight > 1 ? "1" : "0") + " " +
+                      std::to_string(p.weapon) + "\n";
             if (scores[p.team] >= limit)
                 intermission = 360;
         }
+        return true;
+    }
+    void select(Fighter &p, int slot) {
+        p.magazines[p.weapon] = p.ammo;
+        p.spares[p.weapon] = p.reserve;
+        p.weapon = slot;
+        p.ammo = p.magazines[slot];
+        p.reserve = p.spares[slot];
+        p.cool = p.reload = 0;
+        p.contacts = 0;
+        p.heavy = p.transferred = p.emptyReload = p.trigger = false;
+        p.draw = loadout[slot].swap;
+        if (!p.ammo && p.reserve) {
+            p.draw = 0;
+            p.emptyReload = true;
+            p.reload = loadout[slot].reload;
+        }
+    }
+    void attack(Fighter &p) {
+        int keys = p.action.keys;
+        int want = ((keys & SelectMask) >> 9) - 1;
+        if (want >= 0 && want != p.weapon) {
+            select(p, want);
+            return;
+        }
+        if (p.draw > 0) {
+            p.draw = std::max(0.f, p.draw - dt);
+            return;
+        }
+        auto &item = loadout[p.weapon];
+        p.cool = std::max(-dt + .00001f, p.cool - dt);
+        if (p.weapon == Gurkha) {
+            if (p.contacts > 0) {
+                float elapsed = (p.heavy ? 1.08f : item.interval) - p.cool;
+                float contact = p.heavy ? .45f : p.contacts == 2 ? .25996f : .85996f;
+                if (elapsed >= contact) {
+                    p.contacts--;
+                    for (float angle : {0.f, -12.5f, -2.5f, 2.5f}) {
+                        float shift = angle * pi / 180;
+                        if (hit(p,
+                                look(p.yaw + (p.heavy ? 0 : shift), p.pitch - (p.heavy ? shift : 0))))
+                            break;
+                    }
+                }
+            }
+            if (p.cool <= 0 && (keys & (Fire | Alternate))) {
+                p.heavy = keys & Alternate;
+                p.contacts = p.heavy ? 1 : 2;
+                p.cool = p.heavy ? 1.08f : item.interval;
+                p.shots++;
+                p.shield = 0;
+            }
+            return;
+        }
+        bool pressed = (keys & Fire) && (!p.trigger || p.weapon == M4A1);
+        p.trigger = keys & Fire;
+        if (p.reload > 0) {
+            p.reload = std::max(0.f, p.reload - dt);
+            float mark = p.emptyReload ? item.emptyNotify : item.partialNotify;
+            if (!p.transferred && item.reload - p.reload >= mark) {
+                int n = std::min(item.capacity - p.ammo, p.reserve);
+                p.ammo += n;
+                p.reserve -= n;
+                p.transferred = true;
+            }
+        } else if (((keys & Reload) || !p.ammo) && p.ammo < item.capacity && p.reserve) {
+            p.reload = item.reload;
+            p.emptyReload = !p.ammo;
+            p.transferred = false;
+        } else if (pressed && p.ammo && p.cool <= 0)
+            fire(p);
     }
     void tick() {
         ticks++;
@@ -316,19 +403,7 @@ struct Match {
                 continue;
             }
             p.shield = std::max(0.f, p.shield - dt);
-            p.cool = std::max(-dt + .00001f, p.cool - dt);
-            if (p.reload > 0) {
-                p.reload -= dt;
-                if (p.reload <= 0) {
-                    int n = std::min(30 - p.ammo, p.reserve);
-                    p.ammo += n;
-                    p.reserve -= n;
-                    p.reload = 0;
-                }
-            } else if (((p.action.keys & Reload) || !p.ammo) && p.ammo < 30 && p.reserve)
-                p.reload = reloadTime;
-            else if ((p.action.keys & Fire) && p.ammo && p.cool <= 0)
-                fire(p);
+            attack(p);
             if (intermission)
                 break;
         }

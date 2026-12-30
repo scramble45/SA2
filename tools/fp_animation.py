@@ -11,7 +11,9 @@ else:
 # Export numbers are local to Anim_PC_FP_M4A1.upk in revision 100701.
 CLIPS = [('idle', 'FP_Idle_M4A1', 95, 125),
          ('fire', 'FP_Fire_M4A1', 92, 117),
-         ('reload', 'FP_Reload2_M4A1', 100, 118)]
+         ('reload', 'FP_Reload2_M4A1', 100, 118),
+         ('reload1', 'FP_Reload1_M4A1', 99, 130),
+         ('select', 'FP_Select_M4A1', 101, 119)]
 
 
 def raw_tracks(pkg, index, sequence, bones):

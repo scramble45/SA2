@@ -11,7 +11,7 @@ python3 tools/models.py
 python3 tests/test_models.py
 ```
 
-The builder checks for `work/second/SuddenAttack2Assets.zip` first and falls back to the outer ZIP. That fallback uses about 1.1 GB of transient disk space. The generated model and animation files occupy about 371 MB under `build/assets/`. Use `--archive` for an alternative ZIP, `--content` to point at another extracted `SA-RE` directory, `--animation` for an M4A1 first-person package override and `--out` for the output directory. On Windows, use a Python interpreter with the same dependencies.
+The builder checks for `work/second/SuddenAttack2Assets.zip` first and falls back to the outer ZIP. That fallback uses about 1.1 GB of transient disk space. The generated model and animation files occupy about 444 MB under `build/assets/`. Use `--archive` for an alternative ZIP, `--content` to point at another extracted `SA-RE` directory, `--animation` for an M4A1 first-person package override and `--out` for the output directory. On Windows, use a Python interpreter with the same dependencies.
 
 A local check rebuilt all 15 outputs using each ZIP source and compared them byte for byte. The generated-model tests check batch widths, normals, walk topology, weapon attachment and first-person sample alignment. A separate software render verified both teams’ soldiers and sampled walking, crouching, falling, idle, recoil and magazine motion. These checks do not establish network or original game compatibility.
 
@@ -60,8 +60,10 @@ The rifle consists of the M4A1 upper, barrel, stock and magazine meshes at LOD0 
 | idle | `FP_Idle_M4A1` | 95, 125 | 0–240 | 8.0000 s |
 | fire | `FP_Fire_M4A1` | 92, 117 | 241–251 | 0.3333 s |
 | reload | `FP_Reload2_M4A1` | 100, 118 | 252–361 | 3.6333 s |
+| reload1 | `FP_Reload1_M4A1` | 99, 130 | 362–471 | 3.6333 s |
+| select | `FP_Select_M4A1` | 101, 119 | 472–505 | 1.1667 s |
 
-Both `motion.txt` and `magazine.txt` have 362 space-separated rows in `action seconds x y z pitch yaw roll` order, without headers. Each action restarts at zero and includes the final frame. Angles are degrees. For column vectors, the matrix is `T × Rz(yaw) × Ry(−pitch) × Rx(roll)`. Positive pitch raises the muzzle.
+Both `motion.txt` and `magazine.txt` have 506 space-separated rows in `action seconds x y z pitch yaw roll` order, without headers. Each action restarts at zero and includes the final frame. Angles are degrees. For column vectors, the matrix is `T × Rz(yaw) × Ry(−pitch) × Rx(roll)`. Positive pitch raises the muzzle.
 
 * Apply the motion transform to the rifle and both arms. The first idle sample places the rifle at approximately `(26.778, 7.763, −13.229)` with angles `(0.388, −0.473, −0.023)`. The position accounts for the small offset of Bone001 in the bind pose.
 * Apply the corresponding magazine transform to the rifle's fourth batch before the rifle transform. It represents `B_Magazine` relative to the rifle. Interpolate rotations using the shortest arc to avoid angle wrapping.
@@ -69,8 +71,8 @@ Both `motion.txt` and `magazine.txt` have 362 space-separated rows in `action se
 
 | Stream | Model | Frames | Vertices per frame | Bytes per frame | Total bytes |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `arms.frames` | `arms.bin` | 362 | 22,212 | 266,544 | 96,488,928 |
-| `red-arms.frames` | `red-arms.bin` | 362 | 20,694 | 248,328 | 89,894,736 |
+| `arms.frames` | `arms.bin` | 506 | 22,212 | 266,544 | 134,871,264 |
+| `red-arms.frames` | `red-arms.bin` | 506 | 20,694 | 248,328 | 125,653,968 |
 
 ## Source identity
 

@@ -74,11 +74,22 @@ struct Sound {
             clip[i] = src[i] / 32768.f;
         SDL_FreeWAV(buf);
     }
-    Sound() {
-        std::ifstream bank("assets/audio/clips.txt");
+    struct Surface {
+        float x, y, x1, y1, z;
+        std::string type;
+    };
+    std::vector<Surface> surfaces;
+    void readBank(std::string name) {
+        std::ifstream bank("assets/audio/" + name + ".txt");
+        if (!bank)
+            throw std::runtime_error("Missing audio bank " + name);
         std::string key, source, wave;
         while (bank >> key >> source >> wave)
             load(key);
+    }
+    Sound() {
+        for (auto name : {"clips", "surfaces", "loadout"})
+            readBank(name);
         if (!clips.count("lobby"))
             throw std::runtime_error("Rebuild audio with tools/sfx.py");
         SDL_AudioSpec s{};
@@ -143,6 +154,11 @@ struct Sound {
     }
     void scene(const std::string &name) {
         clear();
+        surfaces.clear();
+        std::ifstream geom("assets/audio/" + name + ".surfaces");
+        Surface f;
+        while (geom >> f.x >> f.y >> f.x1 >> f.y1 >> f.z >> f.type)
+            surfaces.push_back(f);
         std::ifstream in("assets/audio/" + name + ".txt");
         int i;
         while (in >> i) {
@@ -170,19 +186,37 @@ struct Sound {
         }
     }
     std::string variant(const std::string &key) { return key + std::to_string(1 + rng() % 3); }
-    void foot(int step, float gain = 1, float pan = 0) {
+    std::string surface(Vec point) const {
+        std::string type = "Stone";
+        float closest = 24.001f;
+        for (auto &s : surfaces)
+            if (point.x >= s.x && point.x < s.x1 && point.y >= s.y && point.y < s.y1 &&
+                std::abs(s.z - point.z) < closest) {
+                closest = std::abs(s.z - point.z);
+                type = s.type;
+            }
+        return type;
+    }
+    void foot(Vec point, int step, float gain = 1, float pan = 0) {
         auto n = std::to_string((step % 2) + 2 * (rng() % 2));
-        play("step" + n, gain * .42f, pan);
+        play("step" + surface(point) + n, gain * .42f, pan);
         play("cloth" + n, gain * .19f, pan);
         play("gear" + n, gain * .12f, pan);
     }
     void shot(const Pawn &listener, const Pawn &p, const World &world) {
+        if (p.weapon == Gurkha) {
+            auto [gain, pan] = spatial(listener, p.eye(), 60, 1000);
+            play(p.heavy ? "knife-stab" + std::to_string(1 + rng() % 2) : variant("knife-slash"),
+                 .72f * gain, pan);
+            return;
+        }
+        bool pistol = p.weapon == USP45;
         if (listener.id == p.id)
-            play(rng() % 2 ? "shot1" : "shot2", .57f);
+            play(pistol ? "usp-shot" : rng() % 2 ? "shot1" : "shot2", .57f);
         else {
             auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
-            play("near", .58f * gain * gain, pan);
-            play("far", .4f * gain * (1 - gain), pan, .15f);
+            play(pistol ? "usp-near" : "near", .58f * gain * gain, pan);
+            play(pistol ? "usp-far" : "far", .4f * gain * (1 - gain), pan, .15f);
         }
         auto dir = look(p.yaw, p.pitch);
         float dist = world.trace(p.eye(), dir);

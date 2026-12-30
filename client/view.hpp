@@ -76,7 +76,7 @@ struct Transform {
 struct Track {
     std::vector<Transform> samples;
     std::map<std::string, std::vector<int>> clips;
-    explicit Track(std::string file) {
+    explicit Track(std::string file, size_t rows = 506) {
         std::ifstream in("assets/" + file + ".txt");
         std::string name;
         float t;
@@ -85,7 +85,7 @@ struct Track {
             clips[name].push_back(int(samples.size()));
             samples.push_back(tr);
         }
-        if (samples.size() != 362)
+        if (samples.size() != rows)
             throw std::runtime_error("Missing or invalid " + file + " animation");
     }
     Transform at(int a, int b, float k) const {
@@ -216,9 +216,11 @@ inline void frames(std::vector<Vec> &out, const std::string &clip, size_t total)
 }
 struct Body {
     Model soldier;
+    std::string base;
+    std::array<std::vector<Vec>, 3> weapons;
     std::vector<Vec> walk, crouch, fall;
     size_t bodyCount = 0;
-    explicit Body(const std::string &prefix) : soldier(load(prefix + "soldier")) {
+    explicit Body(const std::string &prefix) : soldier(load(prefix + "soldier")), base(prefix) {
         for (auto &b : soldier)
             bodyCount += b.vertices.size();
         frames(walk, prefix + "soldier", bodyCount * 20);
@@ -229,23 +231,36 @@ struct Body {
 };
 struct Hands {
     Model arms;
-    std::vector<Vec> hands;
+    std::array<std::vector<Vec>, 3> hands;
     size_t count = 0;
     explicit Hands(const std::string &prefix) : arms(load(prefix + "arms")) {
         for (auto &b : arms)
             count += b.vertices.size();
-        frames(hands, prefix + "arms", count * 362);
+        frames(hands[0], prefix + "arms", count * 506);
+        frames(hands[1], "USP45/" + prefix + "arms", count * 175);
+        frames(hands[2], "Gurkha/" + prefix + "arms", count * 164);
     }
     ~Hands() { freeModel(arms); }
 };
 struct View {
     LevelView level;
-    Model gun = load("rifle");
+    Model gun = load("rifle"), pistol = load("USP45/weapon"), knife = load("Gurkha/weapon");
+    std::vector<Vec> slide;
+    Track usp{"USP45/motion", 175}, kukri{"Gurkha/motion", 164};
     Track motion{"motion"}, magazine{"magazine"};
     std::map<int, Body> bodies;
     std::map<int, Hands> sleeves;
-    explicit View(const Arena &map) : level("assets/" + map.directory()) {}
-    ~View() { freeModel(gun); }
+    explicit View(const Arena &map) : level("assets/" + map.directory()) {
+        size_t total = 0;
+        for (auto &b : pistol)
+            total += b.vertices.size();
+        frames(slide, "USP45/weapon", total * 175);
+    }
+    ~View() {
+        freeModel(gun);
+        freeModel(pistol);
+        freeModel(knife);
+    }
     Body &body(int family) {
         auto it = bodies.find(family);
         if (it != bodies.end())
@@ -316,27 +331,43 @@ struct View {
         auto &soldier = model.soldier;
         light(.92f, .73f);
         bool moving = std::hypot(p.vel.x, p.vel.y) > 5;
-        const auto &clip = !p.hp ? model.fall : p.duck ? model.crouch : model.walk;
+        bool swap = p.hp && p.weapon != M4A1;
+        Model &attachment = p.weapon == USP45 ? pistol : knife;
+        size_t batches = soldier.size() - ((!p.hp || swap) ? 4 : 0);
+        size_t stride = model.bodyCount;
+        const auto *poses = !p.hp ? &model.fall : p.duck ? &model.crouch : &model.walk;
         float frame = 0;
-        if (!p.hp)
+        if (swap) {
+            auto &track = model.weapons[p.weapon];
+            stride = 0;
+            for (size_t i = 0; i < batches; ++i)
+                stride += soldier[i].vertices.size();
+            for (const auto &batch : attachment)
+                stride += batch.vertices.size();
+            if (track.empty())
+                frames(track, std::string(loadout[p.weapon].name) + "/" + model.base + "soldier",
+                       stride * 52);
+            poses = &track;
+            frame = p.duck ? 21 : 0;
+            if (moving)
+                frame += 1 + std::fmod(time * 30, p.duck ? 29.f : 19.f);
+        } else if (!p.hp)
             frame = std::clamp((10.f - p.dead) * 6, 0.f, 9.f);
         else if (moving)
             frame = p.duck ? 1 + std::fmod(time * 30, 29.f) : std::fmod(time * 30, 19.f);
-        size_t a = size_t(frame) * model.bodyCount;
-        size_t b = std::min(a + model.bodyCount, clip.size() - model.bodyCount);
+        size_t a = size_t(frame) * stride;
+        size_t b = std::min(a + stride, poses->size() - stride);
         float k = frame - int(frame);
-        // The rifle occupies the last four batches and is released in D_Head_B.
-        size_t batches = soldier.size() - (p.hp ? 0 : 4);
         std::vector<Vertex> temp;
-        for (size_t i = 0; i < batches; i++) {
-            auto &part = soldier[i];
-            if (p.hp && !moving && !p.duck) {
+        for (size_t i = 0; i < batches + (swap ? attachment.size() : 0); i++) {
+            auto &part = i < batches ? soldier[i] : attachment[i - batches];
+            if (!swap && p.hp && !moving && !p.duck) {
                 drawBatch(part);
                 continue;
             }
             temp = part.vertices;
             for (auto &vertex : temp)
-                vertex.pos = clip[a++] * (1 - k) + clip[b++] * k;
+                vertex.pos = (*poses)[a++] * (1 - k) + (*poses)[b++] * k;
             drawBatch(part, temp.data());
         }
         glPopMatrix();
@@ -350,19 +381,32 @@ struct View {
         GLfloat direction[] = {-.4f, -.54f, 1, 0};
         glLightfv(GL_LIGHT0, GL_POSITION, direction);
         light(.91f, .75f);
-        auto &clip = motion.clips[p.reload > 0 ? "reload" : shotAge < interval ? "fire" : "idle"];
-        float t = p.reload > 0         ? 1 - p.reload / reloadTime
-                  : shotAge < interval ? shotAge / interval
-                                       : std::fmod(time, 8.f) / 8;
+        const auto &spec = loadout[p.weapon];
+        auto &track = p.weapon == USP45 ? usp : p.weapon == Gurkha ? kukri : motion;
+        float idle = p.weapon == M4A1 ? 8.f : p.weapon == USP45 ? 10.666667f : 28.f;
+        float fireLength = p.weapon == USP45 ? .624f : p.heavy ? 1.08f : spec.interval;
+        std::string action = "idle";
+        float t = std::fmod(time, idle) / idle;
+        if (p.draw > 0) {
+            action = "select";
+            t = 1 - p.draw / spec.swap;
+        } else if (p.reload > 0) {
+            action = p.emptyReload ? "reload" : "reload1";
+            t = 1 - p.reload / spec.reload;
+        } else if (shotAge < fireLength) {
+            action = p.heavy ? "fire2" : "fire";
+            t = shotAge / fireLength;
+        }
+        auto &clip = track.clips.at(action);
         float frame = std::clamp(t, 0.f, 1.f) * (clip.size() - 1);
         int a = clip[int(frame)], b = clip[std::min(clip.size() - 1, size_t(frame) + 1)];
         float k = frame - int(frame);
         float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
         glTranslatef(0, (aim ? -5.f : 0.f) + sway * .35f * std::cos(time * 8),
                      (aim ? 3.f : 0.f) + sway * .36f * std::sin(time * 16));
-        motion.at(a, b, k).apply();
+        track.at(a, b, k).apply();
         auto &team = arms(p.character);
-        auto &hands = team.hands;
+        auto &hands = team.hands[p.weapon];
         size_t count = team.count;
         size_t j = 0;
         for (auto &batch : team.arms) {
@@ -372,18 +416,38 @@ struct View {
             }
             drawBatch(batch);
         }
-        for (size_t i = 0; i + 1 < gun.size(); i++)
-            drawBatch(gun[i]);
-        glPushMatrix();
-        magazine.at(a, b, k).apply();
-        drawBatch(gun.back());
-        glPopMatrix();
-        if (shotAge < .045f) {
+        if (p.weapon == Gurkha) {
+            for (auto &b : knife)
+                drawBatch(b);
+            return;
+        }
+        if (p.weapon == USP45) {
+            size_t base = slide.size() / 175, vertex = 0;
+            for (auto &batch : pistol) {
+                auto copy = batch.vertices;
+                for (auto &v : copy) {
+                    v.pos = slide[base * a + vertex] * (1 - k) + slide[base * b + vertex] * k;
+                    ++vertex;
+                }
+                drawBatch(batch, copy.data());
+            }
+        } else {
+            for (size_t i = 0; i + 1 < gun.size(); i++)
+                drawBatch(gun[i]);
+            glPushMatrix();
+            magazine.at(a, b, k).apply();
+            drawBatch(gun.back());
+            glPopMatrix();
+        }
+        if (shotAge < .045f && !p.draw) {
             glDisable(GL_LIGHTING);
             glDisable(GL_TEXTURE_2D);
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            glTranslatef(49, 0, 5.66f);
+            if (p.weapon == USP45)
+                glTranslatef(12.6383f, 0, 4.75138f);
+            else
+                glTranslatef(49, 0, 5.66f);
             glRotatef(123 * p.shots, 1, 0, 0);
             glBegin(GL_TRIANGLE_FAN);
             glColor4f(1, 1, .72, 1);

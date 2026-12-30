@@ -7,7 +7,7 @@ fi
 cd "$(dirname "$0")/../build"
 mkdir -p captures
 export SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1
-./sa2-server --port 28614 > captures/menu-server.log &
+./sa2-server --fill 0 --port 28614 > captures/menu-server.log &
 server=$!
 ./sa2-client --port 28614 > captures/menu.log 2>&1 &
 game=$!
@@ -48,6 +48,29 @@ for i in $(seq 1 100); do
 done
 grep 'Joined Cross Counter.*Leona' captures/menu.log
 snap selected
+xdotool key 2
+sleep 1.2
+snap pistol
+xdotool click 1
+sleep .25
+xdotool keydown r
+sleep .14
+xdotool keyup r
+snap reload
+xdotool key 3
+sleep 1
+snap knife
+xdotool click 1
+snap slash
+xdotool key 1
+sleep 1.5
+xdotool key Return
+sleep .2
+xdotool type 'Hello team'
+xdotool key Return
+snap chat
+grep -q 'Equipped USP45' captures/menu.log
+grep -q 'Equipped Gurkha' captures/menu.log
 xdotool key Escape
 snap pause
 kill -0 "$game"

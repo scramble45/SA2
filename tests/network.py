@@ -36,7 +36,7 @@ with ExitStack() as stack:
                     return row
             raise AssertionError(tag)
 
-        sock.sendall(f'SA2R3 {name}\nCQ_CreateRoom {room} 1 -1\n'.encode())
+        sock.sendall(f'SA2R4 {name}\nCQ_CreateRoom {room} 1 -1\n'.encode())
         pid = expect(b'W')[1]
         created = expect(b'SA_CreateRoom')
         assert created[2:]==[b'0', b'1']
@@ -66,7 +66,7 @@ with ExitStack() as stack:
     assert b'AI-1' not in snap and b'Alice' in snap and b'Claire' not in snap
     assert b'Alice' not in until(c, lambda line: b'Claire' in line)
     observer = stack.enter_context(socket.create_connection(address, 2))
-    observer.sendall(b'SA2R3 Observer\nCQ_RoomList test\n')
+    observer.sendall(b'SA2R4 Observer\nCQ_RoomList test\n')
     listing = stack.enter_context(observer.makefile('rb'))
     assert listing.readline().startswith(b'W ')
     roster = listing.readline().split()

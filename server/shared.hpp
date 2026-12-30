@@ -13,6 +13,16 @@
 
 namespace sa {
 constexpr float dt = 1.f / 60, pi = 3.14159265f, reloadTime = 2.916f, interval = .10805f;
+enum Weapon { M4A1, USP45, Gurkha };
+struct Tuning {
+    const char *name;
+    int capacity, reserve;
+    float damage, reach, interval, reload, swap, partialNotify, emptyNotify;
+};
+inline constexpr Tuning loadout[] = {
+    {"M4A1", 30, 150, 71, 7600, interval, reloadTime, 1.161f, 2.522340f, 2.207064f},
+    {"USP45", 12, 36, 38, 5730, .108f, 2.472f, .778f, 1.768856f, 1.903441f},
+    {"Gurkha", 0, 0, 70, 120, 1.16384f, 0, .681f, 0, 0}};
 constexpr int maxPlayers = 16;
 enum Key {
     Forward = 1,
@@ -23,7 +33,9 @@ enum Key {
     Duck = 32,
     Fire = 64,
     Reload = 128,
-    Walk = 256
+    Walk = 256,
+    SelectMask = 1536,
+    Alternate = 2048
 };
 struct Vec {
     float x = 0, y = 0, z = 0;
@@ -48,7 +60,9 @@ struct Input {
     float yaw = 0, pitch = 0;
 };
 struct Pawn {
-    int character = 0;
+    int character = 0, weapon = M4A1;
+    float draw = 0;
+    bool heavy = false, emptyReload = false;
     int id = 0, team = 0, hp = 100, armor = 100, ammo = 30, reserve = 150, kills = 0, deaths = 0,
         shots = 0, hits = 0, seq = 0;
     std::string name;
@@ -63,12 +77,14 @@ inline std::ostream &operator<<(std::ostream &o, const Pawn &p) {
              << ' ' << p.yaw << ' ' << p.pitch << ' ' << p.hp << ' ' << p.armor << ' ' << p.ammo << ' '
              << p.reserve << ' ' << p.kills << ' ' << p.deaths << ' ' << p.shots << ' ' << p.hits << ' '
              << p.duck << ' ' << p.ground << ' ' << p.reload << ' ' << p.dead << ' ' << p.shield << ' '
-             << p.character;
+             << p.character << ' ' << p.weapon << ' ' << p.draw << ' ' << p.heavy << ' '
+             << p.emptyReload;
 }
 inline std::istream &operator>>(std::istream &i, Pawn &p) {
     return i >> p.id >> p.team >> p.name >> p.seq >> p.pos >> p.vel >> p.yaw >> p.pitch >> p.hp >>
            p.armor >> p.ammo >> p.reserve >> p.kills >> p.deaths >> p.shots >> p.hits >> p.duck >>
-           p.ground >> p.reload >> p.dead >> p.shield >> p.character;
+           p.ground >> p.reload >> p.dead >> p.shield >> p.character >> p.weapon >> p.draw >> p.heavy >>
+           p.emptyReload;
 }
 struct Box {
     Vec lo, hi;

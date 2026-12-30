@@ -118,7 +118,7 @@ int main(int argc, char **argv) try {
                 if (tag != "I" && ++c.requests > 64)
                     return false;
                 if (c.name.empty()) {
-                    if (tag != "SA2R3" || !(in >> c.name) || in >> extra || !label(c.name, 16))
+                    if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
                     c.output += "W " + std::to_string(c.id) + "\n";
                     return true;
@@ -209,7 +209,7 @@ int main(int argc, char **argv) try {
                     return true;
                 Input a;
                 if (tag != "I" || !(in >> a.seq >> a.keys >> a.yaw >> a.pitch) || in >> extra ||
-                    a.seq <= c.sequence || a.keys < 0 || a.keys > 511 || !std::isfinite(a.yaw) ||
+                    a.seq <= c.sequence || a.keys < 0 || a.keys > 4095 || !std::isfinite(a.yaw) ||
                     !std::isfinite(a.pitch) || std::abs(a.pitch) > 1.56f || std::abs(a.yaw) > 6.29f ||
                     c.queue.size() >= 80)
                     return false;

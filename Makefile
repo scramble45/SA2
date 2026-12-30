@@ -29,10 +29,13 @@ data:
 	python3 tools/ui.py
 	python3 tools/menu.py
 	python3 tools/characters.py
+	python3 tools/sidearms.py
+	python3 tools/loadout_audio.py
 	python3 tools/radar.py
 	python3 tools/preview_cameras.py
 	python3 tools/map_art.py
 	python3 tools/map_collision.py
+	python3 tools/surfaces.py
 check: native
 	python3 tools/server_contract.py
 	python3 tests/test_lighting.py
@@ -43,11 +46,15 @@ check: native
 	build/map-routes > build/map-coverage.json
 	$(CXX) $(FLAGS) tests/lobby.cpp -o build/test-lobby
 	build/test-lobby
+	$(CXX) $(FLAGS) tests/loadout.cpp -o build/test-loadout
+	build/test-loadout
 	$(CXX) $(FLAGS) tests/routes.cpp -o build/routes
 	build/routes
 	$(CXX) $(FLAGS) tests/simulation.cpp -o build/test-match
 	build/test-match
 	python3 tests/test_models.py
+	python3 tests/test_sidearms.py
+	python3 tools/surfaces.py --check
 	$(CXX) $(FLAGS) -Iclient tests/sound.cpp -o build/test-sound $$(sdl2-config --cflags --libs)
 	cd build && ./test-sound
 	python3 tests/network.py
