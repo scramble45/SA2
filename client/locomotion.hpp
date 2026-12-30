@@ -19,22 +19,30 @@ struct Locomotion : PoseBank {
         uint32_t parent, upper;
         Vec pivot;
     };
-    struct Aim {
+    struct Offset {
         Vec axis;
         float w;
         Vec offset;
     };
-    static_assert(sizeof(Joint) == 20 && sizeof(Aim) == 28);
+    struct Action {
+        uint32_t count = 0;
+        float seconds = 0, blend = 0;
+        std::vector<Offset> keys;
+    };
+    static_assert(sizeof(Joint) == 20 && sizeof(Offset) == 28);
     struct State {
         float lastTime = 0, phase = 0, angle = 0, airborne = 0, landed = -1;
         int mode = -1, weapon = -1, jump = 0;
+        int action = -1, shots = 0;
+        float actionStart = 0;
         float changed = 0, duration = 0;
         Matrices previous, from;
         Dynamics hair;
     };
     std::map<int, State> players;
     std::vector<Joint> joints;
-    std::vector<Aim> aim;
+    std::vector<Offset> aim, interpolated;
+    std::array<Action, 10> actions;
     Dynamics initialHair;
     Matrices extra, correction;
     unsigned spine = 0, helper = 0;
@@ -50,6 +58,38 @@ struct Locomotion : PoseBank {
     }
     static std::string ready(int type, bool duck) {
         return std::string(duck ? "W_Sit_Ready_" : "W_Ready_") + types[type];
+    }
+
+    static void offsets(std::istream &file, std::vector<Offset> &values, size_t count) {
+        values.resize(count);
+        readBytes(file, values.data(), count * sizeof(Offset));
+        for (const auto &v : values)
+            if (!(std::abs(v.axis.dot(v.axis) + v.w * v.w - 1) < .003f && v.offset.len() < 1000))
+                throw std::runtime_error("Invalid movement offset");
+    }
+
+    void loadActions(const std::string &path) {
+        std::ifstream file(path + ".actions", std::ios::binary);
+        if (!file)
+            return;
+        uint32_t header[3];
+        readBytes(file, header, sizeof header);
+        if (header[0] != 0x31544341 || header[1] != joints.size() || header[2] != actions.size())
+            throw std::runtime_error("Mismatched action set " + path);
+        for (size_t index = 0; index < actions.size(); ++index) {
+            Action &clip = actions[index];
+            uint32_t slot;
+            readBytes(file, &slot, 4);
+            readBytes(file, &clip.count, 4);
+            readBytes(file, &clip.seconds, 4);
+            readBytes(file, &clip.blend, 4);
+            if (slot != index || clip.count < 2 || clip.count > 128 ||
+                !(clip.seconds > 0 && clip.seconds < 10 && clip.blend > 0 && clip.blend < clip.seconds))
+                throw std::runtime_error("Invalid action timing " + path);
+            offsets(file, clip.keys, clip.count * joints.size());
+        }
+        if (file.peek() != EOF)
+            throw std::runtime_error("Unexpected action data " + path);
     }
 
     void load(const std::string &base, size_t count) {
@@ -89,13 +129,10 @@ struct Locomotion : PoseBank {
             if (j.parent >= (i ? i : 1) || j.upper > 1 || !(j.pivot.len() < 10000))
                 throw std::runtime_error("Invalid movement joint");
         }
-        aim.resize(6 * joints.size());
-        readBytes(data, aim.data(), aim.size() * sizeof(Aim));
-        for (const auto &v : aim)
-            if (!(std::abs(v.axis.dot(v.axis) + v.w * v.w - 1) < .003f && v.offset.len() < 1000))
-                throw std::runtime_error("Invalid movement aim");
+        offsets(data, aim, 6 * joints.size());
         if (data.peek() != EOF)
             throw std::runtime_error("Unexpected movement data");
+        loadActions(path);
         // The preview uses the same PSK in the same bone order. Reuse any
         // authored hair chains, with no dependency on the preview pack.
         if (std::ifstream("assets/preview/" + base + "soldier.dyn"))
@@ -129,13 +166,11 @@ struct Locomotion : PoseBank {
         }
     }
 
-    void aimAt(int weapon, float pitch) {
-        float k = std::min(1.f, std::abs(pitch) * 2 / pi);
+    // Aim uses mesh axes. Action deltas are relative to an already posed
+    // parent. Both kinds of offset propagate to children and WeaponPoint.
+    void adjust(const Offset *profile, float k, bool parentSpace) {
         if (k < .0001f)
             return;
-        // CU/CD store mesh-space deltas on the parent-adjusted bone. A bone
-        // with no local offset still inherits the correction of its parent.
-        const Aim *profile = aim.data() + (2 * weapon + (pitch < 0)) * joints.size();
         correction.resize(joints.size());
         for (size_t i = 0; i < joints.size(); ++i) {
             auto &change = correction[i];
@@ -143,7 +178,12 @@ struct Locomotion : PoseBank {
                 change = correction[joints[i].parent];
             else
                 change = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-            const auto &a = profile[i];
+            auto a = profile[i];
+            if (i && parentSpace) {
+                const auto &parent = current[joints[i].parent];
+                a.axis = transform(parent, a.axis, 0);
+                a.offset = transform(parent, a.offset, 0);
+            }
             Segment turn;
             turn.axis = a.axis * (a.w < 0 ? -k : k);
             turn.w = 1 + (std::abs(a.w) - 1) * k;
@@ -157,6 +197,64 @@ struct Locomotion : PoseBank {
             compose(current[i], change);
         }
         compose(current.back(), correction[helper]);
+    }
+
+    void equipment(State &state, const Pawn &p, float time) {
+        if (actions.front().keys.empty())
+            return;
+        bool reload = p.reload > 0 && p.weapon != Gurkha;
+        float left = reload ? p.reload : p.draw;
+        // The weapon timer identifies the onset. SA2Pawn uses Rate 1 for
+        // both actions and lets the clip finish after EACTION_NONE.
+        if (left > 0) {
+            const auto &weapon = loadout[p.weapon];
+            float length = reload ? weapon.reload : weapon.swap;
+            float began = time - std::clamp(length - left, 0.f, length);
+            int pair = (reload ? 3 : 0) + p.weapon;
+            if (state.action < 0 || state.action / 2 != pair ||
+                std::abs(state.actionStart - began) > .10f) {
+                state.action = pair * 2 + p.duck;
+                state.actionStart = began;
+                state.shots = p.shots;
+            }
+        } else if (state.shots != p.shots || (state.action / 2) % 3 != p.weapon)
+            state.action = -1;
+        if (state.action < 0)
+            return;
+        const auto &clip = actions[state.action];
+        constexpr float fade = .25f; // Default__SA2WeaponAttachment.ActionBlendOutTime
+        float elapsed = time - state.actionStart;
+        if (elapsed >= clip.seconds + fade) {
+            state.action = -1;
+            return;
+        }
+        float frame = std::clamp(elapsed / clip.seconds, 0.f, 1.f) * (clip.count - 1);
+        auto a = std::min(clip.count - 2, uint32_t(frame));
+        float mix = frame - a;
+        interpolated.resize(joints.size());
+        for (size_t i = 0; i < joints.size(); ++i) {
+            const auto &start = clip.keys[a * joints.size() + i];
+            const auto &end = clip.keys[(a + 1) * joints.size() + i];
+            float sign = start.axis.dot(end.axis) + start.w * end.w < 0 ? -1 : 1;
+            auto &out = interpolated[i];
+            out.axis = start.axis * (1 - mix) + end.axis * (mix * sign);
+            out.w = start.w * (1 - mix) + end.w * mix * sign;
+            out.offset = start.offset * (1 - mix) + end.offset * mix;
+        }
+        float weight = std::min({1.f, elapsed / clip.blend, (clip.seconds + fade - elapsed) / fade});
+        adjust(interpolated.data(), weight, true);
+    }
+
+    static bool onLadder(const Pawn &p, const World *world, float horizontal) {
+        if (!world || p.ground || horizontal > .1f || std::abs(p.vel.z) > 211)
+            return false;
+        // Replication has no ladder flag. World::climb constrains the pawn
+        // to the vertical line above the foot until it reaches the top.
+        for (const auto &ladder : world->ladders)
+            if (p.pos.z >= ladder.foot.z - 1 && p.pos.z <= ladder.top.z + 1 &&
+                std::hypot(p.pos.x - ladder.foot.x, p.pos.y - ladder.foot.y) < 2)
+                return true;
+        return false;
     }
 
     void blend(const Matrices &other, float alpha) {
@@ -258,8 +356,14 @@ struct Locomotion : PoseBank {
         }
         float speed = std::hypot(p.vel.x, p.vel.y);
         float angle = std::remainder(std::atan2(p.vel.y, p.vel.x) - p.yaw, 2 * pi);
+        bool ladder = onLadder(p, world, speed);
+        if (ladder) {
+            speed = std::abs(p.vel.z);
+            angle = p.vel.z < 0 ? pi : 0;
+            s.landed = -1;
+        }
         Gait mode = speed > (walkSpeed + groundSpeed) * .5f ? Running : Walking;
-        if (!p.ground)
+        if (!p.ground && !ladder)
             mode = Airborne;
         else if (speed <= 5)
             mode = p.duck ? Sitting : Standing;
@@ -280,15 +384,15 @@ struct Locomotion : PoseBank {
         if (mode == Airborne && s.mode != Airborne) {
             s.airborne = time - std::clamp((p.jumpSpeed() - p.vel.z) / -gravityZ, 0.f, .7f);
             s.jump = speed <= 5 ? 0 : 1 + (int(std::round(angle * 2 / pi)) + 4) % 4;
-        } else if (mode != Airborne && s.mode == Airborne)
+        } else if (p.ground && s.mode == Airborne)
             s.landed = time;
         s.mode = mode;
         s.weapon = p.weapon;
         s.lastTime = time;
         s.angle = angle;
-        if (p.ground)
+        if (p.ground || ladder)
             ground(s, p.weapon, mode, speed, delta);
-        if (!p.ground || (s.landed >= 0 && time - s.landed < .3f))
+        if (mode == Airborne || (s.landed >= 0 && time - s.landed < .3f))
             jump(s, p, time, world);
         if (!s.from.empty()) {
             float remaining = 1 - (time - s.changed) / s.duration;
@@ -299,7 +403,9 @@ struct Locomotion : PoseBank {
         }
         normalize();
         s.previous = current;
-        aimAt(p.weapon, p.pitch);
+        equipment(s, p, time);
+        const auto *profile = aim.data() + (2 * p.weapon + (p.pitch < 0)) * joints.size();
+        adjust(profile, std::min(1.f, std::abs(p.pitch) * 2 / pi), false);
         s.hair.update(current, time, p.yaw);
         return true;
     }

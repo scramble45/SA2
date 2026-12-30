@@ -14,7 +14,7 @@ g++ -std=c++17 -O2 -Wall -Wextra -Iclient -Iserver tests/locomotion.cpp -o build
 (cd build && ./test-locomotion)
 ```
 
-The converter accepts the same `--archive`, `--content`, `--out` and repeatable `--family` arguments as `tools/preview_poses.py`. Its default output is about 183 MiB in `build/assets/movement`. The three output files for each family use the same prefix as its gameplay model, such as `soldier`, `red-soldier` or `characters/f_red02/soldier`. Missing movement files select the existing baked animations. The optional hair response uses the existing `preview/<prefix>soldier.dyn` when available.
+The converter accepts the same `--archive`, `--content`, `--out` and repeatable `--family` arguments as `tools/preview_poses.py`. Its default output is about 209 MiB in `build/assets/movement`. The four output files for each family use the same prefix as its gameplay model, such as `soldier`, `red-soldier` or `characters/f_red02/soldier`. Missing movement files select the existing baked animations. Older movement packs without the 26 MiB action layer still play all 98 base clips. The optional hair response uses the existing `preview/<prefix>soldier.dyn` when available.
 
 ## Original data
 
@@ -50,10 +50,33 @@ Jump blending retains the equipped weapon above the `Point001` or `Spine-Point00
 
 These are reconstructed playback rules. The network snapshot gives velocity and stance, so the sampler infers walking versus running at the midpoint of the two simulation speeds. It treats speeds up to five units per second as stationary. It interpolates mesh transforms and restores the axes around each pivot. Weapon changes and jumps use a 0.15 s transition. Pitch maps linearly to the vertical profile over ±90°. Full hand IK, the native turn-in-place graph, horizontal aim lag and specialized ladder animation remain outside this sampler. Firing, knife strikes and death use the existing separate action paths.
 
+## Drawing and reloading
+
+The supplied M4A1, USP45 and Gurkha packages import `WAProp_Rifle_M4A1`, `WAProp_Pistol` and `WAProp_Melee_Gurkha`. Their exports in `WeaponAttachmentProperties.upk` are 210, 78 and 204. The converter follows each `AnimationInfos` entry to its stance-specific sequence, including inherited properties. The following clip numbers are exports in the corresponding third-person animation packages, with standing first and crouching second.
+
+| Action | Attachment data export | Male clips | Female clips | Original time |
+| --- | ---: | --- | --- | --- |
+| Draw M4A1 | 101 | 2024, 2012 | 1711, 1719 | 1 s, except 1.267 s for the crouching female |
+| Draw USP45 | 72 | 2424, 2428 | 2117, 2126 | 1 s |
+| Draw Gurkha | 26 | 2295, 2299 | 2022, 2002 | 0.833 s |
+| Reload M4A1 | 130 | 2063, 2064 | 1761, 1762 | 3.333 s |
+| Reload USP45 | 71 | 2423, 2427 | 2116, 2125 | 2.167 s |
+
+All ten tracks are additive. The builder checks every local key against the referenced base and target poses. It expresses the rotation axis and translation in the parent bind frame so the client can apply them to the moving skeleton before vertical aim. Each crouched track originally used its weapon's crouching movement ready pose as its base. The runtime applies the deltas to the current stance. The magazine remains part of the rigid third-person gun, so the hand motion does not independently detach it.
+
+`SA2Weapon` lines 3651–3659, 3882 and 4045 start these actions without forcing a playback duration. `SA2Pawn` lines 3711–3716, 3784–3801 and 3821–3865 select the rate-based action slot and let the sequence finish after a return to the neutral action. The sampler infers the start from the replicated draw or reload timer, runs at the original rate of 1 and blends in over 0.15 s. It fades out over the 0.25 s default from `SA2Game.u` export 35628. A subsequent weapon change or shot can interrupt playback. The third-person action is independent of the ammunition transfer and first-person timer.
+
+## Ladder movement
+
+`Engine.u` Actor lines 91–102 assign index 9 to `PHYS_Ladder`. The third-person physics nodes 478 and 481 map index 9 to child 1, which leads to the ordinary idle and movement branches at 232 and 236. These use 3D velocity. Ground movement takes the parallel 2D branches at 234 and 238. Searching 4,734 animation sequence names in 54 supplied Animation packages yielded no specific player ladder clips. The two named mid-cover climbs are NPC animations.
+
+The client infers contact from a nearly stationary horizontal position on the ladder axis, airborne status and vertical speed within the simulation's climbing range. It drives the ordinary movement branch with vertical speed. Forward ascent, backward descent and the two-unit axis tolerance are estimates. A stopped player uses the equipped weapon's ready posture.
+
 ## File format and checks
 
 * `.pose` is the same little-endian PSE1 layout as the lobby. Its header supplies vertex, matrix and clip counts. Each vertex stores an XYZ bind point, four byte joint indices and four float weights. Each clip stores a 16-byte name, uint32 sample count, float duration and frame-major row-major 3×4 float transforms. The last transform in each frame is the rigid weapon socket.
 * `.bones` lists matrix names in order for inspection. The runtime reads the binary files.
 * `.motion` starts with MOT1 and uint32 values for the skeletal bone count, spine pivot index and helper index. Next come 72 float speeds ordered by AR/PT/KN, Walk/Run/Sit and the eight directions above. Each bone stores a uint32 parent index, uint32 upper-body flag and float XYZ bind pivot. The final array is weapon × up/down × bone. Each element is an XYZW quaternion and XYZ translation as seven floats.
+* `.actions` starts with ACT1, uint32 skeletal bone count and uint32 clip count. The ten clips follow the table order, standing before crouching. Each stores uint32 index and key count, float duration and blend time, then one seven-float XYZW and XYZ offset per key and bone. The weapon inherits its helper's offset.
 
-The source comparison checks four poses per weapon and family, including the moving crouch. All body and weapon coordinates agree with the independent baked geometry within 0.0001 mesh units. The native sampler test exercises 1,296 directional selections, 90 jump trajectories, aim, player isolation, weapon rigidity and fallback. The supplied preview data activate extra hair motion on Leona and Viper.
+The source comparison checks four poses per weapon and family, including the moving crouch. All body and weapon coordinates agree with the independent baked geometry within 0.0001 mesh units. The native sampler test exercises 1,296 directional selections, 90 jump trajectories, 180 action socket positions, climbing, aim, player isolation, weapon rigidity and fallback. The supplied preview data activate extra hair motion on Leona and Viper.

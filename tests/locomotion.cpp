@@ -23,12 +23,36 @@ static void checkFrame(const Locomotion &m, const std::string &name, int frame) 
             assert(std::abs(m.current[j][k] - clip.rows[frame * m.bones + j][k]) < .001f);
 }
 
+// Independent reference points from the raw parent-local additive tracks
+// composed onto each ready pose. Even-length clips use the earlier middle key.
+static constexpr Vec actionSocket[2][10] = {{{41.24134f, 17.11533f, 142.67370f},
+                                             {43.54735f, 7.94488f, 104.42722f},
+                                             {57.26636f, 12.08454f, 119.34620f},
+                                             {64.38834f, 26.87665f, 83.53946f},
+                                             {-3.16490f, 46.17525f, 93.85523f},
+                                             {7.36077f, 37.09614f, 51.84163f},
+                                             {41.40515f, 14.50271f, 132.53987f},
+                                             {43.53304f, 12.05167f, 98.07972f},
+                                             {47.66823f, 10.98541f, 136.57973f},
+                                             {57.09740f, 14.91146f, 101.43373f}},
+                                            {{48.86631f, 15.93783f, 150.16748f},
+                                             {42.92860f, 14.29607f, 90.99126f},
+                                             {57.45252f, 22.68571f, 104.92104f},
+                                             {67.84457f, 7.78381f, 69.90746f},
+                                             {-4.80062f, 31.23411f, 102.09502f},
+                                             {-6.27451f, 38.45854f, 59.21704f},
+                                             {40.90618f, 15.12717f, 131.31585f},
+                                             {43.37747f, 14.05679f, 87.44808f},
+                                             {53.29443f, 9.54159f, 132.18427f},
+                                             {70.23527f, 5.21345f, 78.68337f}}};
+
 int main() {
     Pawn p;
     Locomotion absent;
     assert(!absent.sample(p, 0, "uninstalled/", 20000));
     World world("assets/warehouse.txt");
     world.boxes = {{{-1000, -1000, -10}, {1000, 1000, 0}}};
+    world.ladders = {{{400, 400, 0}, {410, 400, 220}}};
     int banks = 0, headings = 0, hair = 0;
     for (const auto &family : families) {
         std::string base = family.prefix();
@@ -129,6 +153,59 @@ int main() {
         p.id = 1;
         apply(13.05f);
         assert(m.current == original);
+
+        for (int key = 0; key < 10; ++key) {
+            p = {};
+            p.weapon = key / 2 % 3;
+            p.duck = key % 2;
+            constexpr int frames[] = {15, 15, 15, 15, 12, 12, 50, 50, 32, 32};
+            float elapsed = (frames[key] + (key == 1 && family.key.front() == 'f' ? 4 : 0)) / 30.f;
+            if (key < 6)
+                p.draw = loadout[p.weapon].swap - elapsed;
+            else
+                p.reload = loadout[p.weapon].reload - elapsed;
+            apply(14 + key);
+            Vec socket = m.position(n, {});
+            assert((socket - actionSocket[family.key.front() == 'f'][key]).len() < .001f);
+        }
+        // The same bank must retain the player's stride through the action.
+        p = {};
+        p.vel = {0, groundSpeed, 0};
+        p.reload = 1.4f;
+        p.pitch = .5f;
+        apply(25);
+        auto first = m.current;
+        p.reload -= .1f;
+        apply(25.1f);
+        assert(m.current != first);
+
+        // PHYS_Ladder in the original tree uses the ground motion branch.
+        p = {};
+        p.pos = {400, 400, 85};
+        p.ground = false;
+        p.vel.z = 210;
+        apply(26);
+        checkFrame(m, "M_AR_Walk_F", 0);
+        p.vel.z = -210;
+        apply(27);
+        checkFrame(m, "M_AR_Walk_B", 0);
+        p.vel.z = 0;
+        apply(28);
+        checkFrame(m, "W_Ready_AR", 0);
+
+        // The USP45 is usable before its one-second select clip finishes.
+        // Keep playing until a new action, then relinquish the slot.
+        p = {};
+        p.weapon = USP45;
+        p.draw = .078f;
+        apply(29);
+        p.draw = 0;
+        apply(29.1f);
+        auto finishing = m.current;
+        ++p.shots;
+        apply(29.2f);
+        checkFrame(m, "W_Ready_PT", 0);
+        assert(m.current != finishing);
         ++banks;
     }
     std::cout << banks << " movement banks, " << headings << " direction checks, " << hair

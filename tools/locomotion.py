@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export directional SA2 movement, jump masks and vertical aim profiles."""
+"""Export directional SA2 movement, jumping, vertical aim, drawing and reloading."""
 import argparse
 from pathlib import Path
 from struct import pack, unpack, unpack_from
@@ -146,9 +146,92 @@ def write_motion(output, rig, settings):
         stream.write(aim.tobytes())
 
 
+def action_names(content):
+    """Resolve each weapon's original attachment archetype and stance overrides."""
+    source = content / secondary.ARCH
+    props = models.Package(source / 'WeaponAttachmentProperties/WeaponAttachmentProperties.upk')
+    actions = {}
+    for slot, weapon in enumerate(('M4A1', 'USP45', 'Gurkha')):
+        pkg = models.Package(source / 'Weapons' / f'SA2Weapon_{weapon}.upk')
+        attachment, = [e.name for e in pkg.imports.values() if e.name.startswith('WAProp_')]
+        index, = [i for i, e in props.exports.items() if e.name == attachment]
+        for entry, in level._array(props.properties(index)[0]['AnimationInfos'], 'i'):
+            parent = props.exports[entry].archetype
+            values = props.properties(entry)[0]
+            mode = values.get('Mode') or props.properties(parent)[0]['Mode']
+            if mode not in ('EACTION_SELECT', 'EACTION_RELOADING'):
+                continue
+            node = entry if 'StateInfos' in values else parent
+            for row in loadout_audio.tagged(props, node, 'StateInfos', array=True):
+                info = secondary.substruct(props, node, row['Info'])
+                crouch = ('EAStateStand', 'EAStateCrouched').index(row['State'])
+                key = (6 if mode == 'EACTION_RELOADING' else 0) + slot*2 + crouch
+                if key in actions or info['bLooping'] or info['Rate'] != 1:
+                    raise ValueError(f'Unexpected {attachment} action {mode}')
+                actions[key] = info['AnimName'], info['BlendTime']
+    if set(actions) != set(range(10)):
+        raise ValueError('Missing attachment action')
+    return actions
+
+
+def action_deltas(pkg, index, bones, inverse):
+    """Express the authored local additive rotation and shift in the parent bind axes."""
+    values = pkg.properties(index)[0]
+    (base,), = level._array(values['AdditiveBasePoseAnimSeq'], 'i')
+    (target,), = level._array(values['AdditiveTargetPoseAnimSeq'], 'i')
+    dr, dt = secondary.local_tracks(pkg, index, bones)
+    br, bt = secondary.local_tracks(pkg, base, bones)
+    tr, tt = secondary.local_tracks(pkg, target, bones)
+    if (not values['bIsAdditive'] or not np.allclose(dr @ br[0], tr, rtol=0, atol=2e-6)
+            or not np.allclose(dt + bt[0], tt, rtol=0, atol=1e-5)):
+        raise ValueError(f'Invalid additive target for {values["SequenceName"]}')
+    # These ten source clips have no exact half-turns. Recover the shortest
+    # quaternion from the skew part of the validated rotation matrix.
+    w = .5 * np.sqrt(np.maximum(0, 1 + np.trace(dr, axis1=2, axis2=3)))
+    if w.min() < .001:
+        raise ValueError('Unsupported half-turn in action clip')
+    skew = dr - dr.transpose(0, 1, 3, 2)
+    axis = skew[..., [2, 0, 1], [1, 2, 0]] / (4 * w[..., None])
+    # Each skin matrix is animated_rotation @ inverse. Pre-multiplying
+    # vectors by inverse.T cancels that bind correction during playback.
+    basis = inverse[bones['f3']].transpose(0, 2, 1)
+    basis[0] = np.eye(3)
+    rows = np.empty((*w.shape, 7), '<f4')
+    rows[..., :3] = (basis @ axis[..., None])[..., 0]
+    rows[..., 3] = w
+    rows[..., 4:] = (basis @ dt[..., None])[..., 0]
+    if not np.isfinite(rows).all():
+        raise ValueError('Invalid action data')
+    return rows
+
+
+def write_actions(output, pkg, rig, actions):
+    bones, _, _, parts, _ = rig
+    inverse = next(iter(parts.values()))[2]
+    wanted = {name for name, _ in actions.values()}
+    clips = {}
+    for i, entry in pkg.exports.items():
+        if entry.kind != 'AnimSequence' or '.AnimSets.' not in pkg.path(entry.outer):
+            continue
+        name = pkg.properties(i)[0]['SequenceName']
+        if name in wanted:
+            if name in clips:
+                raise ValueError(f'Ambiguous clip {name}')
+            clips[name] = i
+    with output.open('wb') as stream:
+        stream.write(pack('<4sII', b'ACT1', len(bones), len(actions)))
+        for slot, (name, blend) in sorted(actions.items()):
+            index = clips[name]
+            rows = action_deltas(pkg, index, bones, inverse)
+            seconds = pkg.properties(index)[0]['SequenceLength']
+            stream.write(pack('<IIff', slot, len(rows), seconds, blend))
+            stream.write(rows.tobytes())
+
+
 def build(archive_path, content, target, families=None):
     target.mkdir(parents=True, exist_ok=True)
     tree = models.Package(content / TREE)
+    actions = action_names(content)
     with models.source(archive_path) as archive, TemporaryDirectory(dir=target) as temp:
         for gender in ('Male', 'Female'):
             selected = [k for k in dict.fromkeys(families or sidearms.FAMILIES)
@@ -168,7 +251,8 @@ def build(archive_path, content, target, families=None):
                 output = Path(temp) / sidearms.family_path(key, 'soldier').with_suffix('.pose')
                 preview_poses.write(output, rig, (list(bones['f0']), clips), None)
                 write_motion(output.with_suffix('.motion'), rig, settings)
-                print(key, len(clips), 'movement and stance clips', flush=True)
+                write_actions(output.with_suffix('.actions'), pkg, rig, actions)
+                print(key, len(clips), 'movement and stance clips,', len(actions), 'actions', flush=True)
         for file in Path(temp).rglob('*'):
             if file.is_file():
                 destination = target / file.relative_to(temp)

@@ -101,6 +101,25 @@ class Locomotion(unittest.TestCase):
                 self.assertGreater(np.max(np.abs(aim[:, 0] - aim[:, 1])), .1)
                 self.assertEqual(f.read(), b'')
 
+    def test_equipment(self):
+        for prefix in FAMILIES:
+            name = prefix + 'soldier'
+            female = '/f_' in prefix
+            with self.subTest(model=name), (ROOT / (name + '.actions')).open('rb') as f:
+                magic, count, total = unpack('<4sII', f.read(12))
+                self.assertEqual((magic, count, total), (b'ACT1', 117 if female else 81, 10))
+                counts = [31, 39 if female else 31, 31, 31, 26, 26, 101, 101, 66, 66]
+                for index, expected in enumerate(counts):
+                    key, frames, seconds, blend = unpack('<IIff', f.read(16))
+                    self.assertEqual((key, frames), (index, expected))
+                    self.assertAlmostEqual(seconds, (frames-1) / 30, delta=1.e-6)
+                    self.assertAlmostEqual(blend, .15)
+                    data = np.fromfile(f, '<f4', frames*count*7).reshape(frames, count, 7)
+                    self.assertTrue(np.isfinite(data).all())
+                    np.testing.assert_allclose(np.linalg.norm(data[..., :4], axis=-1), 1, atol=1.e-5)
+                    self.assertGreater(np.ptp(data[..., :3], axis=0).max(), .1)
+                self.assertEqual(f.read(), b'')
+
     def test_source_alignment(self):
         gear = [np.concatenate(list(batches(w)))[:, :3]
                 for w in ('rifle', 'USP45/weapon', 'Gurkha/weapon')]
