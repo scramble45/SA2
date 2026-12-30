@@ -12,6 +12,7 @@ import wave
 import numpy as np
 
 from level import Package
+from map_art import pass_for
 from warehouse import Library, geometry
 import sfx
 
@@ -207,7 +208,11 @@ def build_map(materials, directory, source, output):
         key = actor['source'], actor.get('component', actor['actor'])
         override = overrides.get(key)
         for section in actor['sections']:
-            if section['layer'] != 1:
+            # A cutout material changes the render pass of a solid walkway.
+            # Its collision and physical material still span the mesh section.
+            structural = (section['layer'] == 2 and
+                          pass_for(actor['mesh'], section['material']) == 1)
+            if section['layer'] != 1 and not structural:
                 continue
             mat = override if override is not None else materials.material(section['material'])
             if not mat:
