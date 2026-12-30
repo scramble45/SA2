@@ -511,7 +511,7 @@ struct Match {
             events += "K " + p.name + " " + t.name + " " + (head ? "1" : "0") + " " +
                       std::to_string(p.weapon) + " " + std::to_string(t.id) + " " +
                       std::to_string(dir.x) + " " + std::to_string(dir.y) + " " +
-                      std::to_string(dir.z) + "\n";
+                      std::to_string(dir.z) + (impact.through ? " Wall\n" : "\n");
         }
         return true;
     }

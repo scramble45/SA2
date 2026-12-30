@@ -90,6 +90,7 @@ static void penetration(World world, const Navigation &nav) {
     t.hp = 1;
     t.shield = 0;
     assert(m.applyHit(s, along, hit));
+    assert(m.events.find(" Wall\n") != std::string::npos);
     assert((s.killFlags & KillAwards::wall) && t.awards.revenge == s.id);
     t.hp = 100;
     assert(m.worldImpacts.size() == 1 && m.worldImpacts.front().distance == 22);
