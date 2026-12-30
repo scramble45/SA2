@@ -34,9 +34,19 @@ if [[ -n ${SA2_RENDER_NODE:-} ]]; then
     graphics=(--ro-bind /sys /sys --dev-bind "$SA2_RENDER_NODE" "$SA2_RENDER_NODE"
               --setenv DXVK_LOG_LEVEL info --setenv DXVK_LOG_PATH /local)
 fi
-run=$(mktemp -d "$PWD/work/probe-$1-XXXXXX")
 mode=$1
 shift
+if [[ $mode == local-lobby* ]]; then
+    # Preserve game options but keep the measured endpoint unambiguous.
+    for option in "$@"; do
+        case "${option,,}" in
+            -lobbyserverip=*|-lobbyserverport=*|-messengerserverdomain=*)
+                echo "The local lobby test supplies its own loopback endpoints." >&2
+                exit 2 ;;
+        esac
+    done
+fi
+run=$(mktemp -d "$PWD/work/probe-$mode-XXXXXX")
 if [[ $mode == local-lobby* ]]; then
     test -x build/server-static || { echo "Build the static server first"; exit 1; }
     # Use the same Windows network stack to verify the listener in this prefix.
@@ -45,7 +55,7 @@ if [[ $mode == local-lobby* ]]; then
     cp build/server-static "$run/server"
     mkdir -p "$run/assets"
     cp build/assets/{warehouse,navigation}.txt "$run/assets/"
-    set -- -LobbyServerIP=127.0.0.1 -LobbyServerPort=7450 -MessengerServerDomain=127.0.0.1
+    set -- -LobbyServerIP=127.0.0.1 -LobbyServerPort=7450 -MessengerServerDomain=127.0.0.1 "$@"
 fi
 printf 'Test artifacts in %s\n' "$run"
 mkdir -p "$run"/{pfx,home,steam,game/SA2Game/Logs}

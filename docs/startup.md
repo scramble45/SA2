@@ -42,6 +42,15 @@ The probe passes the launcher's lobby arguments to the original executable and c
 
 These tests leave open whether the native argument parser used those settings or how startup behaves with native Windows or external services. The original files remain unchanged.
 
+The two lobby tests now preserve extra game arguments. Previously they replaced all arguments with the three endpoint settings. To repeat the video and audio comparison with DXVK on this machine, run
+
+```sh
+SA2_RENDER_NODE=/dev/dri/renderD128 tools/proton-check.sh local-lobby -nosound -windowed -ResX=1280 -ResY=720
+SA2_RENDER_NODE=/dev/dri/renderD128 tools/proton-check.sh local-lobby32 -nosound -windowed -ResX=1280 -ResY=720
+```
+
+Both Proton logs recorded all seven arguments. The game files matched the respective originals byte for byte. Both controls read the directory, and both games displayed the same CodeMon error and made zero additional connections. Proton exited with 5 for Win64 and 1 for Win32. The command lines confirm delivery of the options. Whether UE3 got far enough to apply them is unknown.
+
 There is also a protocol gap. SA2Server #39428 declares separate lobby and messenger endpoints. RestoreLobbyServerConfig calls the native GetFirstLobbyServerIP and GetFirstLobbyServerPort functions. SA2RoomSystem.StartAsClient subsequently starts a separate game connection with map, mode, battle and room data. Our [SA2R4 server](protocol.md) expects a text greeting from the replacement client. The stock transport and handshake remain unverified.
 
 ## Windows comparison
