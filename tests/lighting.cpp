@@ -1,5 +1,6 @@
 // Render a black plane at known depths to isolate the actual GLSL scattering result.
 #include "particles.hpp"
+#include "water.hpp"
 #include <cassert>
 using namespace sa;
 
@@ -66,6 +67,84 @@ static void testFireLights() {
     std::istringstream mismatch("FL01 1 1619 0 0 0 250 2 1 .2 .1 0 0 1 1 1 4 3 0");
     lights.load(mismatch, "assets/maps/Mansion/");
     assert(lights.lights.empty());
+}
+static void testWater() {
+    Water empty;
+    empty.load("assets/maps/Salvatore/");
+    assert(empty.surfaces.empty() && !empty.shader.program);
+    for (auto [map, count] : std::map<std::string, size_t>{{"Mansion", 7},
+                                                           {"StormVill", 3},
+                                                           {"NigerDelta", 5},
+                                                           {"CastleTown", 7},
+                                                           {"First_5min", 1},
+                                                           {"Waterfall", 9},
+                                                           {"MGarden", 1}}) {
+        std::string path = "assets/maps/" + map + "/";
+        Water water;
+        water.load(path);
+        assert(water.surfaces.size() == count);
+        std::ifstream geometry(path + "warehouse.bin", std::ios::binary);
+        auto &parts = water.surfaces;
+        // Pass contiguous sections together, just as in a mixed WH02 draw batch.
+        for (size_t i = 0; i < count;) {
+            size_t j = i;
+            const auto &last = parts[i].material;
+            while (j + 1 < count && parts[j + 1].material.offset + 40 * parts[j + 1].material.count ==
+                                        parts[j].material.offset)
+                ++j;
+            unsigned offset = parts[j].material.offset;
+            std::vector<float> data((last.offset - offset) / 4 + last.count * 10);
+            if (!i) {
+                // Wrong map version must retain the original mesh in the regular pass.
+                water.capture(offset, data);
+                assert(data.size() == (last.offset - offset) / 4 + last.count * 10);
+            }
+            readBytes(geometry.seekg(offset), data.data(), data.size() * 4);
+            water.capture(offset, data);
+            assert(data.empty());
+            i = j + 1;
+        }
+        for (auto &part : parts)
+            assert(part.vertices.size() == part.material.count);
+        if (map != "Mansion")
+            continue;
+        // View the pool by the stepping stones. The water must be translucent,
+        // animate over time and be occluded by nearer geometry.
+        glMatrixMode(GL_PROJECTION);
+        glLoadIdentity();
+        glOrtho(-128, 128, -128, 128, 2, 1000);
+        glMatrixMode(GL_MODELVIEW);
+        glLoadIdentity();
+        glTranslatef(-4330, 2140, -280);
+        unsigned char pixel[] = {128, 128, 128, 255};
+        GLuint atlas = texture(1, 1, GL_RGBA, pixel);
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+        auto draw = [&](float seconds, float backdrop, double depth) {
+            glClearDepth(depth);
+            glClearColor(backdrop, backdrop, backdrop, 1);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            water.draw(atlas, {0, 0, 1}, seconds);
+            GLint unit, program;
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+            glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+            assert(unit == GL_TEXTURE0 && !program && !glIsEnabled(GL_BLEND));
+            std::array<unsigned char, 65 * 65 * 4> frame;
+            glReadPixels(0, 0, 65, 65, GL_RGBA, GL_UNSIGNED_BYTE, frame.data());
+            assert(glGetError() == GL_NO_ERROR);
+            return frame;
+        };
+        auto first = draw(0, 0, 1);
+        assert(sample().len() > .1f);
+        auto animated = draw(1.5f, 0, 1);
+        assert(animated != first && draw(0, 0, 1) == first);
+        assert(draw(0, 1, 1) != first);
+        draw(0, 0, 0);
+        assert(sample().len() == 0);
+        glClearDepth(1);
+        glDeleteTextures(1, &atlas);
+    }
 }
 static void testHighlights() {
     Post post;
@@ -199,11 +278,12 @@ int main(int, char **) {
         plane(post, mist, mist.height, 10000);
         assert(sample().z > sample().x);
         testFireLights();
+        testWater();
         testHighlights();
     }
     SDL_GL_DeleteContext(context);
     SDL_DestroyWindow(window);
     SDL_Quit();
-    std::cout << "Height fog, depth reconstruction and local fire lighting passed\n";
+    std::cout << "Height fog, depth reconstruction, animated water and local fire lighting passed\n";
     return 0;
 }

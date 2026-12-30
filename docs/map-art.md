@@ -6,6 +6,7 @@ Run these commands from the project root after [extracting the client](archives.
 python3 tools/warehouse.py
 python3 tools/map_art.py
 python3 tools/map_art.py --check
+python3 tools/water.py
 ```
 
 For a smaller build, append specific directory names to the last two commands, for example `python3 tools/map_art.py MGarden Lobby`. Use `--content` and `--output` to override the defaults. Each alternate map gets its own `build/assets/maps/<name>/` directory. The builder stages three files in a temporary directory, then replaces each file in place. Rebuild between game sessions so a loader sees the matching geometry and atlas.
@@ -42,6 +43,14 @@ The builder decodes the two [lightmap coefficient textures](lighting.md) and mat
 
 MGarden has a separate UE3 Terrain actor. Its 64 child components supply 9 × 9 world-space grids. Together they contain 4,225 distinct positions and form 8,192 triangles. Each child has its own 161 × 161 lightmap region. The 65 × 65 weight texture blends two grass layers and wet soil. The builder applies each layer's stored UV mapping and bakes the blend to one 2048 × 2048 image.
 
+## Water
+
+Run `python3 tools/water.py` after rebuilding the level art. It creates `build/assets/water.bin` from the original material instances, texture packages, reflection captures and WH02 placement reports. The new pass handles 33 sections in Mansion (7), StormVill (3), NigerDelta (5), CastleTown (7), MGarden (1), Waterfall (9) and the First_5min scene (1). Mansion has four pool sections and three cascades, including the one beside the steps. All seven had empty diffuse texture bindings.
+
+The client matches each section by byte offset, vertex count and Adler-32 checksum before removing it from the ordinary draw batch. If the file is missing or the section has changed, the original batch still draws. The water pass uses the level's existing positions, UVs, normals and baked lighting. It animates two layers of normal maps and mixes foam, caustics and reflections from nearby static scene captures. The reflections, blending and wave motion approximate the source materials. Reflections exclude moving characters. MGarden's referenced sample waterfall texture package is absent, so it uses the dam's stream and normal textures.
+
+`make check-render` checks the section bindings across all seven maps and tests animated, translucent and occluded water on Mansion.
+
 ## Limits
 
-The exporter captures initial static poses. It skips hidden components, camera props and clan, observer and sound sublevels. Scripted sequences, skeletal actors, destructible state changes and particles require additional runtime support. The four rendering passes approximate UE3 materials. They omit dynamic reflections, normal map lighting, animated water, moving clouds and other shader effects. Of 26,256 sections, 65 use a neutral color because they have no usable diffuse image. These include lens effects, tracers, water and fog volumes, displays and a few ordinary props. A resolved texture can still differ from the full UE3 material.
+The exporter captures initial static poses. It skips hidden components, camera props and clan, observer and sound sublevels. Scripted sequences, skeletal actors, destructible state changes and particles require additional runtime support. The four rendering passes approximate UE3 materials. The standard passes omit dynamic reflections, normal map lighting, moving clouds and other shader effects. Water uses the separate pass above. Of 26,256 sections, 65 use a neutral color because they have no usable diffuse image. These include lens effects, tracers, water and fog volumes, displays and a few ordinary props. A resolved texture can still differ from the full UE3 material.

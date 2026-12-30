@@ -6,11 +6,7 @@ namespace sa {
 // Reuse the exact WH02 triangle positions and the existing opaque depth buffer.
 // A stale or missing section is skipped instead of lighting a different mesh.
 struct FireLights {
-    struct Vertex {
-        Vec position, normal;
-        float uv[4];
-    };
-    static_assert(sizeof(Vertex) == 40);
+    using Vertex = LevelVertex;
     struct Light {
         Vec center, color;
         float radius, falloff, range;
@@ -27,16 +23,6 @@ struct FireLights {
     Program shader;
     using ClientTexture = void(APIENTRY *)(GLenum);
     ClientTexture client = glProc<ClientTexture>("glClientActiveTexture");
-    static uint32_t checksum(const std::vector<Vertex> &data) {
-        // Adler-32 over the original packed section, including normals and UVs.
-        uint32_t a = 1, b = 0;
-        auto bytes = reinterpret_cast<const unsigned char *>(data.data());
-        for (size_t i = 0; i < data.size() * sizeof(Vertex); ++i) {
-            a = (a + bytes[i]) % 65521;
-            b = (b + a) % 65521;
-        }
-        return (b << 16) | a;
-    }
     void load(std::istream &in, const std::string &path) {
         lights.clear();
         std::string magic;
@@ -72,7 +58,7 @@ struct FireLights {
                     continue;
                 buffer.resize(n);
                 if (geometry.seekg(offset).read(reinterpret_cast<char *>(buffer.data()), bytes) &&
-                    checksum(buffer) == sum)
+                    Vertex::checksum(buffer) == sum)
                     l.triangles.insert(l.triangles.end(), buffer.begin(), buffer.end());
             }
             if (!l.triangles.empty())

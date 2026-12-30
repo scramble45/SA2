@@ -1,5 +1,6 @@
 #pragma once
 #include "render.hpp"
+#include <cstdint>
 namespace sa {
 inline void readBytes(std::istream &in, void *data, size_t n) {
     if (!in.read((char *)data, n))
@@ -25,6 +26,22 @@ struct Vertex {
     float u, v;
 };
 static_assert(sizeof(Vertex) == 32);
+// WH02 world-space vertex with both diffuse and lightmap texture coordinates.
+struct LevelVertex {
+    Vec position, normal;
+    float uv[4];
+    static uint32_t checksum(const std::vector<LevelVertex> &data) {
+        // Adler-32 over the original packed section, including normals and UVs.
+        uint32_t a = 1, b = 0;
+        auto bytes = reinterpret_cast<const unsigned char *>(data.data());
+        for (size_t i = 0; i < data.size() * sizeof(LevelVertex); ++i) {
+            a = (a + bytes[i]) % 65521;
+            b = (b + a) % 65521;
+        }
+        return (b << 16) | a;
+    }
+};
+static_assert(sizeof(LevelVertex) == 40);
 struct Sprite {
     int w, h;
     GLuint tex;
