@@ -13,7 +13,7 @@ from tools import ak47, hit_nodes, models, secondary, sidearms
 def centers(path, indices, points):
     with path.open('rb') as stream:
         magic, vertices, count, clips = struct.unpack('<4sIII', stream.read(16))
-        if magic not in (b'HIT1', b'PSE1') or clips != 124:
+        if magic not in (b'HIT1', b'PSE1') or clips != 176:
             raise ValueError('Invalid pose table')
         stream.seek(vertices * 32, 1)
         for _ in range(clips):

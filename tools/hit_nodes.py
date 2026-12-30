@@ -65,7 +65,7 @@ def build(archive, assets, client=False):
         # Retain the animation matrices but omit all rendered vertices and weights.
         with source.with_suffix('.pose').open('rb') as src, (out / (gender + '.pose')).open('wb') as dst:
             magic, vertices, count, clips = struct.unpack('<4sIII', src.read(16))
-            if magic != b'PSE1' or count != len(names) + 1 or clips != 124 or not 0 < vertices <= 300000:
+            if magic != b'PSE1' or count != len(names) + 1 or clips != 176 or not 0 < vertices <= 300000:
                 raise ValueError('Invalid movement pack')
             src.seek(vertices * 32, 1)
             dst.write(struct.pack('<4sIII', b'HIT1', 0, count, clips))

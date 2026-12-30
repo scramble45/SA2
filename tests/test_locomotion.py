@@ -14,7 +14,7 @@ else:
 
 
 ROOT = OUT / 'movement'
-GROUPS = ('AR', 'PT', 'KN', 'GN')
+GROUPS = ('AR', 'PT', 'KN', 'GN', 'SMG', 'SR')
 GAITS = ('Walk', 'Run', 'Sit')
 DIRECTIONS = ('F', 'RF', 'R', 'RB', 'B', 'LB', 'L', 'LF')
 JUMPS = ('M_Jump', 'M_F_jump', 'M_R_jump', 'M_B_jump', 'M_L_jump')
@@ -25,7 +25,7 @@ JOINT = np.dtype([('parent', '<u4'), ('upper', '<u4'), ('pivot', '<f4', 3)])
 def read_bank(name):
     with (ROOT / (name + '.pose')).open('rb') as f:
         magic, count, bones, clips = unpack('<4sIII', f.read(16))
-        if magic != b'PSE1' or clips != 124 or not 0 < count < 300000 or bones not in (82, 118):
+        if magic != b'PSE1' or clips != 176 or not 0 < count < 300000 or bones not in (82, 118):
             raise ValueError(f'Invalid movement bank for {name}')
         body = np.fromfile(f, BODY, count)
         motions = {}
@@ -60,8 +60,8 @@ class Locomotion(unittest.TestCase):
                     self.assertEqual(rows.shape[1], 118 if '/f_' in prefix else 82)
                     self.assertLess(body['joints'].max(), rows.shape[1]-1)
                     self.assertGreater(duration, 0)
-                    # Export 2056 in Anim_PC_Third_Male uses 23 samples over 23/30 s.
-                    extra = key == 'M_AR_Walk_B' and '/f_' not in prefix
+                    # Male AR, SMG and SR backward walks use 23 samples over 23/30 s.
+                    extra = key in ('M_AR_Walk_B', 'M_SMG_Walk_B', 'M_SR_Walk_B') and '/f_' not in prefix
                     self.assertAlmostEqual(duration, (len(rows)-1+extra)/30, delta=.00001)
                     np.testing.assert_allclose(np.linalg.det(rows[:, -1, :, :3]), 1, atol=1.e-5)
                     if key.startswith('W_'):
@@ -80,22 +80,24 @@ class Locomotion(unittest.TestCase):
             labels = (ROOT / (name + '.bones')).read_text().splitlines()
             with self.subTest(model=name), (ROOT / (name + '.motion')).open('rb') as f:
                 magic, count, spine, helper = unpack('<4sIII', f.read(16))
-                self.assertEqual(magic, b'MOT2')
+                self.assertEqual(magic, b'MOT3')
                 self.assertEqual(count+1, len(labels))
                 self.assertEqual(labels[spine], 'Spine-Point001' if '/f_' in prefix else 'Point001')
                 self.assertEqual(labels[helper], 'W_Helper')
                 self.assertEqual(labels[-1], 'WeaponPoint')
-                speeds = np.fromfile(f, '<f4', 96).reshape(4, 3, 8)
+                speeds = np.fromfile(f, '<f4', 144).reshape(6, 3, 8)
                 np.testing.assert_allclose(speeds[0, 1], [303.6, 300.55, 248.95, 214.67,
                                                         197.34, 214.67, 248.95, 300.55], atol=.001)
                 np.testing.assert_allclose(speeds[1, :, 0], [192.42, 337.97, 150.], atol=.001)
                 np.testing.assert_array_equal(speeds[1], speeds[2])
+                for group in (4, 5):
+                    np.testing.assert_array_equal(speeds[0], speeds[group])
                 joints = np.fromfile(f, JOINT, count)
                 self.assertTrue((joints['parent'][1:] < np.arange(1, count)).all())
                 self.assertTrue(np.isfinite(joints['pivot']).all())
                 self.assertEqual(joints['upper'][helper], 1)
                 self.assertEqual(joints['upper'][labels.index('Bip001-L-Foot001')], 0)
-                aim = np.fromfile(f, '<f4', 8*count*7).reshape(4, 2, count, 7)
+                aim = np.fromfile(f, '<f4', 12*count*7).reshape(6, 2, count, 7)
                 self.assertTrue(np.isfinite(aim).all())
                 np.testing.assert_allclose(np.linalg.norm(aim[..., :4], axis=-1), 1, atol=.001)
                 self.assertGreater(np.max(np.abs(aim[:, 0] - aim[:, 1])), .1)

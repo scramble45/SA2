@@ -12,8 +12,9 @@ if __package__:
 else:
     import level, loadout_audio, models, preview_poses, secondary, sidearms
 
-CATEGORIES = ('AR', 'PT', 'KN', 'GN')
-TYPES = ('EWAT_Default', 'EWAT_Pistol', 'EWAT_Knife', 'EWAT_SpecialWeapon')
+CATEGORIES = ('AR', 'PT', 'KN', 'GN', 'SMG', 'SR')
+TYPES = ('EWAT_Default', 'EWAT_Pistol', 'EWAT_Knife', 'EWAT_SpecialWeapon',
+         'EWAT_SubMachineGun', 'EWAT_SniperRifle')
 DIRECTIONS = ('F', 'RF', 'R', 'RB', 'B', 'LB', 'L', 'LF')
 MODES = ('Walk', 'Run', 'Sit')
 STAGES = ('Start', 'Fall', 'PreLand', 'Land')
@@ -103,7 +104,7 @@ def animation_tree(tree, gender, sequences):
     aim, = nodes('SA2Anim_AimOffset')
     profiles = {r['ProfileName']: r for r in rows(aim, 'Profiles')}
     offsets = []
-    for name in ('Rifle', 'Pistol', 'Knife', 'Grenade'):
+    for name in ('Rifle', 'Pistol', 'Knife', 'Grenade', 'SubMachineGun', 'SniperRifle'):
         profile = profiles[name]
         values = {}
         for bone, first, end in nested_array(tree, aim, profile['AimComponents']):
@@ -131,7 +132,7 @@ def write_motion(output, rig, settings):
     aim = np.zeros((len(offsets), 2, len(bones), 7), '<f4')
     aim[..., 3] = 1
     with output.open('wb') as stream:
-        stream.write(pack('<4sIII', b'MOT2', len(bones), spine, helper))
+        stream.write(pack('<4sIII', b'MOT3', len(bones), spine, helper))
         stream.write(speeds.tobytes())
         for i, name in enumerate(names):
             parent = bones['f3'][i]
@@ -198,7 +199,7 @@ def action_deltas(pkg, index, bones, inverse, reference=None):
             or not np.allclose(dt + bt[0], tt, rtol=0, atol=1e-5)):
         raise ValueError(f'Invalid additive target for {values["SequenceName"]}')
     if reference is not None:
-        # The locomotion bank starts from AR ready. Include the weapon ready
+        # The locomotion bank starts from the category ready pose. Include its
         # correction so the additive target is exact when stationary.
         rr, rt = secondary.local_tracks(pkg, reference, bones)
         dr, dt = tr @ rr[0].transpose(0, 2, 1), tt - rt[0]
@@ -226,9 +227,9 @@ def write_actions(output, pkg, rig, actions):
     bones, _, _, parts, _ = rig
     inverse = next(iter(parts.values()))[2]
     wanted = {name for name, _, _ in actions.values()}
-    rebase = output.suffix in ('.sniper', '.smg')
-    if rebase:
-        wanted.update(('W_Ready_AR', 'W_Sit_Ready_AR'))
+    category = {'.sniper': 'SR', '.smg': 'SMG'}.get(output.suffix)
+    if category:
+        wanted.update((f'W_Ready_{category}', f'W_Sit_Ready_{category}'))
     clips = {}
     for i, entry in pkg.exports.items():
         if entry.kind != 'AnimSequence' or '.AnimSets.' not in pkg.path(entry.outer):
@@ -242,7 +243,7 @@ def write_actions(output, pkg, rig, actions):
         stream.write(pack('<4sII', b'ACT1', len(bones), len(actions)))
         for slot, (name, blend, rate) in sorted(actions.items()):
             index = clips[name]
-            base = clips['W_Sit_Ready_AR' if slot % 2 else 'W_Ready_AR'] if rebase else None
+            base = clips[('W_Sit_Ready_' if slot % 2 else 'W_Ready_') + category] if category else None
             rows = action_deltas(pkg, index, bones, inverse, base)
             seconds = pkg.properties(index)[0]['SequenceLength']
             stream.write(pack('<IIff', slot, len(rows), seconds/rate, blend))
@@ -265,7 +266,7 @@ def build(archive_path, content, target, families=None):
             pkg = secondary.third_person(content, gender)
             names = dict(sequences(pkg))
             settings = animation_tree(tree, gender, names)
-            if len(names) != 124 or max(map(len, names)) > 16:
+            if len(names) != 176 or max(map(len, names)) > 16:
                 raise ValueError('Invalid movement clip inventory')
             for key in selected:
                 rig = sidearms.body_model(archive, content, key, gender, pkg)
