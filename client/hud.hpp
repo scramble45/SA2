@@ -295,8 +295,9 @@ struct Hud {
         if (!event || age < 0 || age >= 1.45f)
             return;
         static constexpr const char *titles[] = {
-            "",          "FIRST BLOOD",  "DOUBLE KILL", "MULTI KILL", "ULTRA KILL", "GREAT KILL",
-            "FANTASTIC", "UNBELIEVABLE", "CRAZY KILL",  "GOD SEND",   "HEADSHOT",   "KNIFE SHOT"};
+            "",           "FIRST BLOOD", "DOUBLE KILL",  "MULTI KILL", "ULTRA KILL",
+            "GREAT KILL", "FANTASTIC",   "UNBELIEVABLE", "CRAZY KILL", "GOD SEND",
+            "HEADSHOT",   "KNIFE SHOT",  "REVENGE KILL"};
         static const bool art = std::ifstream("assets/menu-details/kill-event-29.rgba").good();
         if (!art) {
             text(width / 2, 240, 44, titles[event], yellow, .5f);
@@ -309,7 +310,15 @@ struct Hud {
             float w = image.w * size * scale, h = image.h * size * scale;
             image.fit(width / 2 + x * scale - w / 2, y - h / 2, w, h, alpha);
         };
-        if (event == 2 || event == 10) {
+        static const bool revenge = std::ifstream("assets/menu-details/kill-event-75.rgba").good();
+        if (revenge && prefs.blood)
+            badge(1, 0, 206, 1.34f);
+        if (event == 12) {
+            if (revenge)
+                badge(age < .1f ? 72 : 75, 0, 208, 1.28f);
+            else
+                text(width / 2, 240, 44, titles[event], yellow, .5f);
+        } else if (event == 2 || event == 10) {
             bool cracks = age > .1f && age < .30f;
             if (event == 2)
                 badge(cracks ? 32 : 26, 26, 187, .95f);

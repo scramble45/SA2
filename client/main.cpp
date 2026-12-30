@@ -50,7 +50,66 @@ struct Game {
     std::string kill;
     std::string typed;
     bool typing = false;
-    std::deque<std::pair<float, std::string>> messages;
+    struct Message {
+        float time;
+        std::string text;
+        int color;
+    };
+    int radio = -1, revengeTarget = -1;
+    float radioUntil = 0;
+    static constexpr const char *commands[24] = {"Let's go!",
+                                                 "Covering fire!",
+                                                 "Fall back!",
+                                                 "Need backup!",
+                                                 "Hold this position!",
+                                                 "Follow me!",
+                                                 "A site!",
+                                                 "B site!",
+                                                 "Enemy located!",
+                                                 "Taking fire!",
+                                                 "Enemy down!",
+                                                 "All clear!",
+                                                 "Roger that!",
+                                                 "Move out!",
+                                                 "Negative!",
+                                                 "Nice shot!",
+                                                 "Bomb site entry!",
+                                                 "Guard the bomb site!",
+                                                 "Go away!",
+                                                 "Sorry!",
+                                                 "Shut up!",
+                                                 "Heh!",
+                                                 "I hate it!",
+                                                 "Ha ha ha!"};
+    std::deque<Message> messages;
+    void feed(const std::string &speaker, const std::string &line, bool callout = false) {
+        messages.push_back({clock, "[" + speaker + "] " + line, callout ? 0xf78a31 : hud.white});
+        if (messages.size() > 10)
+            messages.pop_front();
+    }
+    bool radioKey(int action) {
+        if (clock >= radioUntil || !self.hp)
+            radio = -1;
+        if (radio >= 0 && action >= SDL_SCANCODE_1 && action <= SDL_SCANCODE_6) {
+            stream.output += "CQ_Radio " + std::to_string(6 * radio + action - SDL_SCANCODE_1) + "\n";
+            radio = -1;
+            return true;
+        }
+        if (radio >= 0 && action == SDL_SCANCODE_ESCAPE) {
+            radio = -1;
+            return true;
+        }
+        constexpr int keys[] = {SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_V};
+        for (int i = 0; i < 4; i++)
+            if (action == keys[i] && self.hp &&
+                std::find(prefs.input().keys.begin(), prefs.input().keys.end(), action) ==
+                    prefs.input().keys.end()) {
+                radio = radio == i ? -1 : i;
+                radioUntil = clock + 5;
+                return true;
+            }
+        return false;
+    }
     void chat(bool open) {
         typing = open;
         typed.clear();
@@ -89,15 +148,24 @@ struct Game {
         std::istringstream in(line);
         std::string kind;
         in >> kind;
+        if (kind == "SN_Radio") {
+            int sender, code;
+            if (!(in >> sender >> code) || code < 0 || code >= 24)
+                return false;
+            if (pawns.count(sender) && pawns.at(sender).team == self.team) {
+                const Pawn &p = pawns.at(sender);
+                sound.call(Sound::voice(p) + "ZXCV"[code / 6] + "_" + std::to_string(code % 6 + 1));
+                feed(p.name, commands[code], true);
+            }
+            return true;
+        }
         if (kind == "SN_Chat") {
             std::string speaker, msg;
             in >> speaker;
             std::getline(in >> std::ws, msg);
             if (!label(speaker, 16) || !messageText(msg))
                 return false;
-            messages.emplace_back(clock, speaker + "   >   " + msg);
-            if (messages.size() > 5)
-                messages.pop_front();
+            feed(speaker, msg);
             return true;
         }
         if (kind == "W")
@@ -211,6 +279,8 @@ struct Game {
                 return false;
             // The preceding lethal hit identifies the shooter even for duplicate names.
             bool mine = lethalTarget == victimID ? lethalFrom == id : self.name == killer;
+            if (victimID == id)
+                revengeTarget = lethalTarget == victimID ? lethalFrom : -1;
             lethalTarget = -1;
             if (victimID == id || mine) {
                 died = victimID == id;
@@ -228,7 +298,11 @@ struct Game {
                         : killWeapon == Gurkha ? 11
                         : !a && !b             ? 1
                                                : 0;
-                if (prefs.killStyle && (head || killWeapon == Gurkha || streak >= 2)) {
+                if (victimID == revengeTarget) {
+                    revengeTarget = -1;
+                    award = 12;
+                    sound.call(Sound::voice(self) + "Revenge");
+                } else if (prefs.killStyle && (head || killWeapon == Gurkha || streak >= 2)) {
                     std::string voice = self.character >= 6 ? "sa1-female-" : "sa1-";
                     if (streak == 1 && head)
                         voice += "Headshot";
@@ -240,12 +314,16 @@ struct Game {
                             voice += "-alt";
                     }
                     sound.play(voice);
-                } else if (streak == 1 && head)
-                    sound.play("Headshot");
-                else if (streak >= 2)
-                    sound.play(std::to_string(std::min(streak, 5)) + "Kill");
-                else if (!a && !b)
-                    sound.play("FirstBlood");
+                } else {
+                    std::string line = streak >= 2 ? std::to_string(std::min(streak, 8)) + "Kill"
+                                       : head      ? "Headshot"
+                                       : killWeapon == Gurkha ? "Knifeshot"
+                                       : !a && !b             ? "FirstBlood"
+                                                              : "";
+                    if (!line.empty() && !sound.call(Sound::voice(self) + line) &&
+                        sound.clips.count(line))
+                        sound.play(line);
+                }
             }
 
             std::cout << kill << std::endl;
@@ -350,6 +428,7 @@ struct Game {
             sound.play("count" + std::to_string(remain));
         if (spawn) {
             if (newRound) {
+                revengeTarget = -1;
                 sound.scene(hud.level.code);
                 if (tick < 120)
                     sound.play(self.team ? "briefBlue" : "briefRed", .52f, 0, .25f);
@@ -488,12 +567,18 @@ struct Game {
         if (!paused && !tab && !end)
             hud.status(self, replaceSeconds(), quickDelay, opponent, died, clock - markTime);
         if (!paused && !tab) {
-            float y = 790;
+            if (radio >= 0 && clock < radioUntil && self.hp && !typing) {
+                hud.rect(22, 338, 300, 208, hud.dark, .74f);
+                for (int i = 0; i < 6; i++)
+                    hud.text(36, 350 + i * 31, 22,
+                             std::to_string(i + 1) + "   " + commands[radio * 6 + i]);
+            }
+            float y = typing ? 792 : 840;
             for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
-                if (clock - it->first > 10 && !typing)
+                if (clock - it->time > 10 && !typing)
                     break;
-                hud.text(25, y, 24, it->second, hud.white);
-                y -= 31;
+                hud.text(16, y, 18, it->text, it->color);
+                y -= 22;
             }
             if (typing) {
                 hud.rect(16, 829, std::min(hud.width - 32, 1470.f), 43, hud.dark, .8f);
@@ -808,6 +893,8 @@ int main(int argc, char **argv) try {
                         if (ev.type == SDL_WINDOWEVENT &&
                             ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST && !demo)
                             menu(true);
+                        if (action && g.radioKey(action))
+                            continue;
                         if (action == SDL_SCANCODE_F11) {
                             lobby.toggle();
                             continue;

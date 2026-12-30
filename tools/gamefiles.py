@@ -63,7 +63,7 @@ def inventory(root=ROOT):
                  "respawn-bg respawn-bg-locked respawn-key respawn-warning death killed killed-flash grade-00 "
                  "options-alert options-warning options-timer options-timer-ring room-swap room-swap-hover").split():
         sprite("menu-details/" + name)
-    for index in (4, 7, 9, 15, 19, 26, 29, 32, 36, 40, 44, 48, 52, 56, 60, 68):
+    for index in (1, 4, 7, 9, 15, 19, 26, 29, 32, 36, 40, 44, 48, 52, 56, 60, 68, 72, 75):
         sprite(f"menu-details/kill-event-{index}")
     add("preview/ak47.bin")
     for player in players:
@@ -101,7 +101,7 @@ def inventory(root=ROOT):
         add(f"audio/{name}.surfaces")
         for row in add(f"audio/{name}.txt").read_text().splitlines():
             add("audio/" + row.split()[8] + ".wav")
-    for bank in ("clips", "loadout", "surfaces", "legacy"):
+    for bank in ("clips", "loadout", "surfaces", "legacy", "callouts"):
         for row in add(f"audio/{bank}.txt").read_text().splitlines():
             add("audio/" + row.split()[0] + ".wav")
     return sorted(files)

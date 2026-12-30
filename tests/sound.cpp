@@ -9,6 +9,15 @@ int main() {
         Sound sound;
         assert(sound.device);
         SDL_PauseAudioDevice(sound.device, 1);
+        for (std::string voice : {"M-", "F-"}) {
+            for (char group : std::string("ZXCV"))
+                for (int i = 1; i <= 6; i++)
+                    assert(sound.call(voice + group + "_" + std::to_string(i)));
+            for (auto event :
+                 {"Revenge", "Grenade", "Flash", "Smoke", "Knifeshot", "Headshot", "8Kill"})
+                assert(sound.call(voice + event));
+        }
+        sound.clear();
         for (auto &key : {"lobby", "room", "win", "lose", "draw", "shot1", "shot2", "reload"}) {
             sound.music(key);
             std::array<float, 8192> frame;

@@ -29,6 +29,7 @@ data:
 	python3 tools/models.py
 	python3 tools/sfx.py
 	python3 tools/legacy_audio.py
+	python3 tools/callouts.py
 	python3 tools/settings_evidence.py --environment build/assets/environment.txt
 	python3 tools/ui.py
 	python3 tools/menu.py

@@ -90,6 +90,8 @@ struct Sound {
     Sound() {
         for (auto name : {"clips", "surfaces", "loadout", "legacy"})
             readBank(name);
+        if (std::ifstream("assets/audio/callouts.txt"))
+            readBank("callouts");
         if (!clips.count("lobby"))
             throw std::runtime_error("Rebuild audio with tools/sfx.py");
         SDL_AudioSpec s{};
@@ -220,6 +222,17 @@ struct Sound {
         play("cloth" + n, gain * .19f, pan);
         play("gear" + n, gain * .12f, pan);
     }
+    bool call(const std::string &event, float gain = .65f, float pan = 0, float delay = 0) {
+        std::string prefix = "call-" + event + "-";
+        unsigned n = 0;
+        while (clips.count(prefix + std::to_string(n + 1)))
+            ++n;
+        if (!n)
+            return false;
+        play(prefix + std::to_string(1 + rng() % n), gain, pan, delay);
+        return true;
+    }
+    static std::string voice(const Pawn &p) { return p.character >= 6 ? "F-" : "M-"; }
     void shot(const Pawn &listener, const Pawn &p, const World &world) {
         if (p.weapon == Gurkha) {
             if (prefs.gunStyle) {

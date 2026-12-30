@@ -228,6 +228,22 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 auto &room = rooms.at(c.room);
+                if (tag == "CQ_Radio") {
+                    int code;
+                    if (!(in >> code) || in >> extra || code < 0 || code >= 24)
+                        return false;
+                    if (!room.loaded.count(c.id) || ++c.chats > 3)
+                        return true;
+                    const auto &sender = room.players.at(c.id);
+                    if (!sender.hp)
+                        return true;
+                    for (auto &[pid, peer] : peers)
+                        if (peer.room == c.room && room.loaded.count(pid) &&
+                            room.players.at(pid).team == sender.team)
+                            peer.output +=
+                                "SN_Radio " + std::to_string(c.id) + " " + std::to_string(code) + "\n";
+                    return true;
+                }
                 if (tag == "CQ_Chat") {
                     std::string text;
                     std::getline(in >> std::ws, text);

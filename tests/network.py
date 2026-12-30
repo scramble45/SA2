@@ -72,6 +72,14 @@ with ExitStack() as stack:
     roster = listing.readline().split()
     assert roster[:6] == [b'SA_RoomList', b'1', b'0', b'0', b'100', b'2']
     assert b'Alice' in roster and b'Bob' in roster and b'Claire' not in roster
+    s1.sendall(b'CQ_Radio 23\n')
+    for _ in range(40):
+        if a.readline().startswith(b'SN_Radio '):
+            break
+    else:
+        raise AssertionError("missing radio confirmation")
+    assert b'SN_Radio' not in b''.join(b.readline() for _ in range(5))
+    assert b'SN_Radio' not in b''.join(c.readline() for _ in range(5))
     s1.sendall(b'CQ_Chat Warehouse ready\n')
     for _ in range(40):
         if b.readline()==b'SN_Chat Alice Warehouse ready\n':
