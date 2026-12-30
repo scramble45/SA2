@@ -494,6 +494,7 @@ void capture(const std::string &path, int w, int h) {
 }
 int main(int argc, char **argv) try {
     net::init();
+    const bool smoke = argc == 2 && std::string(argv[1]) == "--smoke-test";
     std::string host = "127.0.0.1", port = "7450", room = "local", name = "Player", screen;
     if (!std::filesystem::is_directory("assets")) {
         if (char *base = SDL_GetBasePath()) {
@@ -501,7 +502,7 @@ int main(int argc, char **argv) try {
             SDL_free(base);
         }
     }
-    bool manualEndpoint = false;
+    bool manualEndpoint = smoke;
     for (int i = 1; i < argc; i++)
         if (std::string(argv[i]) == "--host")
             manualEndpoint = true;
@@ -519,13 +520,14 @@ int main(int argc, char **argv) try {
             room = cfg.room;
         }
     }
-    prefs.read();
+    if (!smoke)
+        prefs.read();
     int width = prefs.width, height = prefs.height;
     bool maximum = false, manual = false;
     float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
     bool demo = false, quick = false;
-    for (int i = 1; i < argc; i++) {
+    for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
         if (opt == "--max-graphics") {
             maximum = true;
@@ -619,6 +621,27 @@ int main(int argc, char **argv) try {
     glClear(GL_COLOR_BUFFER_BIT);
     SDL_GL_SwapWindow(win);
     std::cout << "Renderer " << glGetString(GL_RENDERER) << std::endl;
+    // Exercise both packaged executables in CI without access to the private game data.
+    if (smoke) {
+        {
+            Canvas canvas;
+            Post post;
+            FaceProgram face;
+            prefs.mode = 0;
+            prefs.width = 640;
+            prefs.height = 360;
+            canvas.begin(win);
+            glClearColor(.125f, .5f, .875f, 1);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            post.apply(nullptr, 100);
+            canvas.finish();
+            if (glGetError() != GL_NO_ERROR)
+                throw std::runtime_error("Graphics self-test failed");
+            capture("sa2-smoke.ppm", canvas.screenW, canvas.screenH);
+        }
+        SDL_Quit();
+        return 0;
+    }
     {
         Canvas canvas;
         Sound audio;

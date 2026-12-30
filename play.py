@@ -159,6 +159,9 @@ async def host_game(port, lan, fill, goal):
                 probe.bind((LOOPBACK, 0))
                 port = probe.getsockname()[1]
     exe = BUILD / ("sa2-server.exe" if WINDOWS else "sa2-server")
+    if not exe.is_file():
+        raise RuntimeError("This package contains the client only. Copy master.example.cfg to "
+                           "build/master.cfg and enter your server address and port.")
     child = await asyncio.create_subprocess_exec(str(exe), "--bind", "0.0.0.0" if lan else LOOPBACK,
               "--port", str(port), "--fill", str(fill), "--goal", str(goal), cwd=BUILD)
     try:
