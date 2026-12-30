@@ -13,6 +13,8 @@ STEP = 4
 X0, Y0 = -1600, -920
 W, H = (2500-X0)//STEP, (820-Y0)//STEP
 RADIUS, HEIGHT, MAX_STEP = 24, 128, 28
+# Main floor at 1242, including low thresholds and the 1263 container lip.
+GROUND_LIMIT = 1264
 LINK = 56
 
 
@@ -42,14 +44,14 @@ def raster(boxes):
     # or climbing, especially the overhead vent ducts and stacks of crates.
     ground = np.zeros((H, W))
     for box in boxes:
-        if box[5] <= 1264:
+        if box[5] <= GROUND_LIMIT:
             cells = area(box, RADIUS)
             ground[cells] = np.maximum(ground[cells], box[5])
     valid = ground > 0
     for box in boxes:
-        cells = area(box, RADIUS + 4)
-        bottom = ground[cells]
-        valid[cells] &= (bottom + HEIGHT <= box[2]) | (box[5] <= 1264) | (bottom >= box[5])
+        if box[5] > GROUND_LIMIT:
+            cells = area(box, RADIUS + STEP)
+            valid[cells] &= ground[cells] + HEIGHT <= box[2]
     ground[~valid] = 0
     return ground
 
@@ -123,11 +125,13 @@ def build(path, output):
     boxes, spawns = read_collision(path)
     ground = raster(boxes)
     nodes = grid(ground)
+    if not nodes:
+        raise ValueError('No walkable Warehouse ground')
     graph = links(ground, nodes)
     starts = []
     for x, y, z in spawns:
         u, v = round((x-X0)/STEP), round((y-Y0)/STEP)
-        if not ground[v, u] or abs(ground[v, u]-z) > MAX_STEP:
+        if not (0 <= u < W and 0 <= v < H) or not ground[v, u] or abs(ground[v, u]-z) > MAX_STEP:
             raise ValueError(f'No ground at spawn {x}, {y}')
         i = min(range(len(nodes)), key=lambda j: (nodes[j][0]-u)**2 + (nodes[j][1]-v)**2)
         if not clear(ground, (u, v), nodes[i]):
