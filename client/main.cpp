@@ -65,6 +65,16 @@ struct Game {
 
     Connection stream;
     std::map<int, Pawn> pawns;
+    TeamSpectator spectator;
+    const Pawn &listener() const {
+        return spectator.target ? pawns.at(spectator.target) : self;
+    }
+    void spectate(int direction = 0) {
+        if (!bomb || !inBattle || end || objective.result || self.hp)
+            spectator = {};
+        else
+            spectator.update(self, pawns, tick, direction);
+    }
     std::map<int, RemotePose> shown;
     PredictedCamera predicted;
     Reticle reticle;
@@ -169,7 +179,7 @@ struct Game {
                 objectiveAudio.planted = true;
             }
             if (objectiveAudio.beep(objective.fuse)) {
-                auto [gain, pan] = Sound::spatial(self, objective.point, 100, 2300);
+                auto [gain, pan] = Sound::spatial(listener(), objective.point, 100, 2300);
                 sound.call("Bomb-Beep", .65f * gain, pan);
             }
         }
@@ -276,7 +286,7 @@ struct Game {
         GrenadeState::Event e;
         if (!e.read(in))
             return false;
-        auto [gain, pan] = Sound::spatial(self, e.pos, 80, e.kind == 2 ? 3000 : 1300);
+        auto [gain, pan] = Sound::spatial(listener(), e.pos, 80, e.kind == 2 ? 3000 : 1300);
         if (e.kind == 0) {
             if (e.owner == id)
                 std::cout << "Threw G400 at tick " << e.tick << std::endl;
@@ -340,7 +350,7 @@ struct Game {
             ImpactSurfaces::Face face;
             auto material = level.surfaces.lookup(level.receiver, point, dir, &face);
             view.bulletDecals.place(face, dir, distance, clock, swing, owner == id && prefs.hand);
-            sound.bulletImpact(self, point, material, distance, swing >= 0);
+            sound.bulletImpact(listener(), point, material, distance, swing >= 0);
             return true;
         }
         if (kind == "SN_BulletWhip") {
@@ -361,7 +371,7 @@ struct Game {
                     sound.call(Sound::voice(self) + "FallDamage");
             } else if (level == 3 && pawns.count(sender)) {
                 const Pawn &p = pawns.at(sender);
-                auto [gain, pan] = Sound::spatial(self, p.eye(), 40, 1250);
+                auto [gain, pan] = Sound::spatial(listener(), p.eye(), 40, 1250);
                 sound.call(Sound::voice(p) + "FallDamage", .65f * gain, pan);
             }
             return true;
@@ -443,7 +453,7 @@ struct Game {
             if (!bomb || !(in >> actor) || actor <= 0)
                 return false;
             const Pawn *source = kind == "SN_DefuseStart" && pawns.count(actor) ? &pawns.at(actor) : nullptr;
-            sound.defuse(actor, self, source);
+            sound.defuse(actor, listener(), source);
             return true;
         }
         if (kind == "B1") {
@@ -507,6 +517,7 @@ struct Game {
         }
         if (kind == "SN_EndBattle") {
             inBattle = false;
+            spectator = {};
             objective = {};
             pose = {};
             pending.clear();
@@ -704,7 +715,7 @@ struct Game {
             if (pawns.count(p.id)) {
                 auto &old = pawns.at(p.id);
                 auto [gain, pan] =
-                    p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
+                    p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(listener(), p.eye(), 40, 1250);
                 bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47 && p.mp5 == old.mp5 && p.m16 == old.m16 && p.trg == old.trg;
                 if (p.id == id && scope.receive(p, clock, continuous && !newRound, p.shots > old.shots))
                     sound.play(scope.level ? "trg-in" : "trg-out", .55f);
@@ -733,7 +744,7 @@ struct Game {
                                    gain * .65f, pan);
                 }
                 if (p.shots > old.shots) {
-                    sound.queueShot(self, p, tick, continuous ? p.shots - old.shots : 1);
+                    sound.queueShot(listener(), p, tick, continuous ? p.shots - old.shots : 1);
                     if (continuous)
                         view.weaponFX.record(p, clock, tick, p.shots - old.shots);
                     if (p.id != id && p.hp && old.hp && p.weapon == old.weapon)
@@ -777,7 +788,7 @@ struct Game {
                             progress += travel;
                             if (!wasClimbing || progress >= 104) {
                                 auto space = p.id == id ? Sound::Space{1.f, 0.f}
-                                                        : Sound::spatial(self, p.eye(), 100, 1216);
+                                                        : Sound::spatial(listener(), p.eye(), 100, 1216);
                                 sound.rung(hud.level.code, space.gain, space.pan);
                                 progress = wasClimbing ? std::fmod(progress, 104.f) : 0;
                             }
@@ -942,6 +953,7 @@ struct Game {
                 view.weaponFX.forget(pid);
         landingLevel = 0;
         pawns.swap(state);
+        spectate();
         return true;
     }
     float aimPitch() const {
@@ -990,7 +1002,8 @@ struct Game {
         if (o.result)
             return;
         if (!self.hp) {
-            hud.text(cx, 815, 30, "WAITING FOR NEXT ROUND", hud.white, .5f);
+            hud.text(cx, 815, 30, spectator.target ? "SPECTATING   /   " + listener().name :
+                                                   "WAITING FOR NEXT ROUND", hud.white, .5f);
             return;
         }
         auto marker = [&](Vec pos, std::string name) {
@@ -1043,7 +1056,7 @@ struct Game {
                 hud.text(hud.width / 2, 850, 34, "BOMB MISSION   /   WAITING FOR BOTH TEAMS", hud.yellow, .5f);
             return;
         }
-        sound.update(self, clock);
+        sound.update(listener(), clock);
         self.yaw = yaw;
         self.pitch = aimPitch();
         float roll = self.hp ? landing.side * landing.offset(clock) : 0;
@@ -1051,7 +1064,11 @@ struct Game {
         Pawn camera = predicted.sample(self, fraction);
         if (self.hp)
             camera.pos = camera.pos + blastShake.sample(clock, yaw, pitch);
-        if (!self.hp) {
+        const int watching = spectator.target;
+        if (watching) {
+            camera = shown.at(watching).sample(listener(), clock - updated);
+            age = firedAt.count(watching) ? clock - firedAt.at(watching) : 100;
+        } else if (!self.hp) {
             auto dir = look(self.yaw, -.43f);
             auto target = self.pos + Vec{0, 0, 40};
             float back = std::max(0.f, world.trace(target, dir * -1, 186) - 6);
@@ -1062,7 +1079,7 @@ struct Game {
         post.beginScene();
         float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
         bool sniper = self.hp && self.sniper();
-        bool scoped = sniper && (scope.level || scope.camera.keep(clock));
+        bool scoped = watching ? camera.sniper() && camera.zoom : sniper && (scope.level || scope.camera.keep(clock));
         Vec bob = self.hp && !scoped ? localSteps.sample(fraction, prefs.weaponBob) : Vec{};
         camera.pos.z += bob.x;
         if (sniper) {
@@ -1071,14 +1088,16 @@ struct Game {
             if (scope.level || angle != base)
                 widening = angle - base;
         }
-        float kick = self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f;
+        if (watching && scoped)
+            widening = (camera.zoom == 2 ? 7.f : 20.f) - (prefs.fov ? 90.f : 85.f);
+        float kick = camera.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f;
         view.scene(camera, ratio, kick, tick * dt + clock - updated, clock, widening, roll);
         AimPick pick{camera.eye(), look(camera.yaw, camera.pitch + kick), self.team};
         float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
         for (auto &[pid, p] : pawns)
             if (!p.hp && p.dead >= 5) {
                 view.fallen(p, world, delta, clock);
-            } else if (pid != id && p.hp) {
+            } else if (pid != id && pid != watching && p.hp) {
                 Pawn f = shown.at(pid).sample(p, clock - updated);
                 f.signalAge += std::clamp(clock - updated, 0.f, .05f);
                 view.shadow(world, f.pos, 40);
@@ -1086,10 +1105,10 @@ struct Game {
                 Locomotion::StrideSpan span;
                 view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100, &world,
                            hand.stage, hand.available, hand.ticks * dt + elapsed, self.hp ? &pick : nullptr, &span);
-                Vec distance = f.pos - self.pos;
+                Vec distance = f.pos - listener().pos;
                 if (contacts.installed && distance.dot(distance) < 9000000.f)
                     contacts.crossed(f.character >= 6, span, [&](int foot) {
-                        auto [gain, pan] = Sound::spatial(self, f.eye(), 100, 1216);
+                        auto [gain, pan] = Sound::spatial(listener(), f.eye(), 100, 1216);
                         if (world.onLadder(f))
                             sound.rung(hud.level.code, gain, pan);
                         else
@@ -1105,12 +1124,14 @@ struct Game {
         view.blood.scene(view.level.receiver, camera, clock);
         view.weaponFX.drawExplosions(clock, &view.level.receiver);
         post.apply(&view.env, 50, prefs.fireEffect && self.hp && fireCamera.blur(clock));
-        Pawn gunner = self;
+        Pawn gunner = watching ? camera : self;
         gunner.pos = camera.pos;
         gunner.signalAge += elapsed;
-        gunner.reload = std::max(0.f, self.reload - (clock - updated));
-        gunner.draw = std::max(0.f, self.draw - (clock - updated));
-        auto hand = grenades.hand(id);
+        if (!watching) {
+            gunner.reload = std::max(0.f, self.reload - (clock - updated));
+            gunner.draw = std::max(0.f, self.draw - (clock - updated));
+        }
+        auto hand = grenades.hand(watching ? watching : id);
         if (!scoped)
             view.weapon(gunner, ratio, clock, age, hand.stage, hand.ticks * dt + elapsed, bob);
         hud.begin(ratio);
@@ -1144,8 +1165,9 @@ struct Game {
         }
         Vec source = attackedFrom - self.eye();
         killFeed.tick(clock);
-        hud.draw(self, pawns, tick, a, b, goal, end, tab, clock - hurt,
-                 std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
+        hud.draw(watching && !tab ? camera : self, pawns, tick, a, b, goal, end, tab,
+                 watching ? 100.f : clock - hurt,
+                 std::atan2(source.y, source.x) - yaw, watching ? 0.f : .2f - (clock - hit),
                  killFeed, picked ? pawns.at(picked).name : "",
                  reticle.frame(),
                  hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock, camera.eye().z, bomb ? objective.seconds() : -1);
@@ -1584,6 +1606,11 @@ int main(int argc, char **argv) try {
                             else if (g.self.weapon == USP45)
                                 audio.play(g.self.magnum ? "magnum-dry" : "usp-dry");
                         }
+                        if (g.bomb && !g.self.hp && (bound(Shoot) || bound(Special))) {
+                            g.spectate(bound(Shoot) ? 1 : -1);
+                            attacks = {};
+                            continue;
+                        }
                         attacks.press(bound(Shoot), bound(Special));
                         if (bound(Leap) && g.self.hp)
                             jump.press(g.clock);
@@ -1719,7 +1746,7 @@ int main(int argc, char **argv) try {
                         if (g.bomb && !paused && !g.typing && !g.grenadeSelected && ctrl.down(Use))
                             keys |= 16384;
                         if (!g.objective.pause)
-                            g.input(keys);
+                            g.input(g.bomb && !g.self.hp ? 0 : keys);
                     }
                     if (!g.stream.flush())
                         throw std::runtime_error(g.stream.error.empty() ? "Lost connection"

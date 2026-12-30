@@ -1,8 +1,48 @@
 #pragma once
 #include "shared.hpp"
 #include <deque>
+#include <map>
 
 namespace sa {
+// SA2SpectatorPlayerController starts in FirstPersonCam. Bomb rooms have
+// human players only. A dead player's team stays fixed until the next round.
+struct TeamSpectator {
+    int target = 0, deathTick = -1;
+    void update(const Pawn &self, const std::map<int, Pawn> &players, int tick, int direction = 0) {
+        if (self.hp) {
+            *this = {};
+            return;
+        }
+        if (deathTick < 0)
+            deathTick = tick;
+        if (!target && tick - deathTick < 4 * 60 && direction <= 0)
+            return;
+        auto eligible = [&](const Pawn &p) {
+            return p.id != self.id && p.hp && p.team == self.team;
+        };
+        auto current = players.find(target);
+        if (!direction && current != players.end() && eligible(current->second))
+            return;
+        // Wrap in stable player ID order, even after a disconnect.
+        auto it = direction < 0 ? players.lower_bound(target) : players.upper_bound(target);
+        for (size_t count = 0; count < players.size(); ++count) {
+            if (direction < 0) {
+                if (it == players.begin())
+                    it = players.end();
+                --it;
+            } else if (it == players.end())
+                it = players.begin();
+            if (eligible(it->second)) {
+                target = it->first;
+                return;
+            }
+            if (direction >= 0)
+                ++it;
+        }
+        target = 0;
+    }
+};
+
 struct ObjectivePose {
     Vec axis, side, normal;
     bool valid = false;

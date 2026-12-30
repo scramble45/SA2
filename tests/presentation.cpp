@@ -4,6 +4,38 @@
 using namespace sa;
 int main() {
     {
+        TeamSpectator camera;
+        std::map<int, Pawn> roster;
+        for (int id : {1, 2, 3, 4, 5}) {
+            roster[id].id = id;
+            roster[id].team = id % 2;
+        }
+        auto &viewer = roster.at(5);
+        viewer.hp = 0;
+        camera.update(viewer, roster, 60);
+        camera.update(viewer, roster, 299, -1);
+        assert(!camera.target);
+        camera.update(viewer, roster, 300);
+        assert(camera.target == 1);
+        camera.update(viewer, roster, 301, -1);
+        assert(camera.target == 3);
+        camera.update(viewer, roster, 302, 1);
+        assert(camera.target == 1);
+        roster.at(1).hp = 0;
+        camera.update(viewer, roster, 303);
+        assert(camera.target == 3);
+        roster.erase(3);
+        camera.update(viewer, roster, 304);
+        assert(!camera.target);
+        viewer.hp = 100;
+        camera.update(viewer, roster, 305);
+        assert(!camera.target && camera.deathTick == -1);
+        viewer.hp = 0;
+        roster.at(1).hp = 100;
+        camera.update(viewer, roster, 306, 1);
+        assert(camera.target == 1);
+    }
+    {
         ObjectivePose pose;
         std::istringstream flat("1 0 0 0 1 0 0 0 1"), mirrored("1 0 0 0 1 0 0 0 -1"),
             skew("1 0 0 1 0 0 0 0 1");

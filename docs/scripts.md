@@ -84,3 +84,9 @@ The base rifle is export 127 in `SA2Weapon_M4A1.upk`. The campaign weapon is exp
 ## Local sound effects
 
 The [sound notes](audio.md) describe the stereo mixer, room music, character sounds, weapon layers, and world emitters. The reload uses the four events from `Anim_PC_FP_M4A1.upk` export 100 at 0, 1.75, 2.7 and 3.325 seconds, rescaled from the 3.63333-second animation to the 2.916-second weapon duration. The extractor leaves the original packages unchanged.
+
+## Bomb Mission spectators
+
+In the supplied SA2Game.u, SA2TeamBombGame.CanSpectate (253–270) rejects fake players and restricts normal players to teammates. SA2SpectatorPlayerController initializes the next target with the first configured mode (159–163). Its serialized SpectatorModeInfo starts with FirstPersonCam. The four-second delay comes from lines 323–326. StartFire in Dead skips the delay (386–399). In Spectating the two fire bindings select next and previous (683–723).
+
+The replacement client selects living teammates in player ID order from authoritative snapshots. It follows their interpolated pose and weapon state. A disconnect or death selects the next eligible teammate immediately. The original watched-player death camera sequence, free camera fallback and exact target ordering are unresolved. The server still sends all player snapshots, so the teammate restriction is enforced by the client UI only.
