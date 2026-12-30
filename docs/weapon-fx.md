@@ -28,8 +28,16 @@ Export 6 of `ImpactInfos.upk` selects a separate Cascade system for each of the 
 | Water | 21521 | 42 |
 | Stagnant water | 21520 | 34 |
 
-The renderer places each burst at the server's detonation point. It assumes a floor normal because the current G4 event has no surface normal. Mesh debris, distortion, projected decals and explosion lighting are still missing. Sprite shading and initial placement approximate the original material graphs and primitive distributions.
+The renderer places each burst at the server's detonation point. The G4 event has no surface normal. The client traces along six axes for the nearest opaque face within ten units and rotates local X toward its normal. It uses an upward normal for water or an airborne explosion. Mesh debris and distortion are still missing. Sprite shading and initial placement approximate the original material graphs and primitive distributions.
 
 `SA2Proj_GrenadeBase.ShakeWorld` requests 0.28 seconds of local camera movement. The default object supplies radii of 700 and 800 units. `SA2PlayerController` lines 2169–2225 provide a random offset of up to 4.8 units on each axis with linear falloff over those last 100 units. The replacement samples at 60 Hz, independently of display refresh and without modifying the aim sent to the server.
 
 `make check-render` saves six stages as `build/captures/g400-blast-*.ppm` and checks that the scene returns to its original pixels after expiry.
+
+## Blast marks and light
+
+`ImpactInfos.upk` export 6 references `MITV_Grenade_Decal_01`. The exporter reads its parent material's 512×512 texture from `Weapon_FX_01` export 22468. It stores the complement of the texture plus the material's 0.06 bias for multiplicative blending. The client projects a 300×300 mark to depth 10. It follows `SA2Proj_GrenadeBase.CreateSideDecals` with four 150-unit traces from ten units above the primary face, depth 15 and a squared distance adjustment. Water and stagnant water skip the mark. The seven-second Fade curve starts after three seconds and holds full strength until 5.1 seconds. The original manager's separate decal lifetime limit is unknown. The client keeps up to 160 projections and removes them after ten seconds. Marks use opaque level triangles, independent of blood effects.
+
+`SA2Weapon_G400.upk` exports 41 and 35 supply the two light keys. Over 0.2 seconds the radius changes from 800 to 600, brightness from 8 to 4 and the blue channel from 255 to 226. The light sits 200 units along the estimated normal, or halfway to an obstruction along that trace. The level shader handles up to 16 simultaneous flashes on opaque and cutout geometry when flash is enabled and lighting and effects are set to either of the two highest quality levels. The radial falloff and gamma conversion are estimates. These lights currently lack dynamic shadows and actor lighting.
+
+The renderer checks wall and floor projection, water exclusion, fading with blood disabled and the return to baseline lighting. Inspect `build/captures/g400-scorch-*.ppm` and `build/captures/g400-light-*.ppm`.

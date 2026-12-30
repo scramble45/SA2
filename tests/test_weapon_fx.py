@@ -42,6 +42,14 @@ class WeaponFXTest(unittest.TestCase):
     def test_grenade_materials(self):
         pkg = fx.Package(fx.SOURCE/'Archetypes/AT_Original/ImpactInfos/ImpactInfos.upk')
         wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
+        weapon = fx.Package(fx.SOURCE/'Archetypes/AT_Original/Weapons/SA2Weapon_G400.upk')
+        light = weapon.exports[weapon.properties(41)[0]['ExplosionLightArchetype']]
+        shift = weapon.tags(light.offset + 8, light.offset + light.size)[0]['TimeShift']
+        keys = fx.structs(weapon, 35, shift, True)
+        np.testing.assert_allclose([k['StartTime'] for k in keys], [0, .2])
+        self.assertEqual([k['Radius'] for k in keys], [800, 600])
+        self.assertEqual([k['Brightness'] for k in keys], [8, 4])
+        self.assertEqual([k['LightColor'][0] for k in keys], [255, 226])
         self.assertEqual(pkg.path(-36), wp.path(14265))
         self.assertEqual(wp.properties(14265)[0]['Parent'], 124)
         self.assertEqual(wp.properties(124)[0]['BlendMode'], 'BLEND_Modulate')

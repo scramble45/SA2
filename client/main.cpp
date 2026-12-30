@@ -251,9 +251,7 @@ struct Game {
         } else if (e.kind == 2) {
             sound.call("G400-explosion", gain, pan);
             unsigned seed = unsigned(e.owner) + unsigned(e.tick);
-            auto surface = sound.surface(e.pos);
-            view.blastDecals.explode(view.level.receiver, e.pos, surface, clock);
-            view.weaponFX.explode(e.pos, clock, seed, surface);
+            view.explosion(e.pos, sound.surface(e.pos), clock, seed);
             blastShake.begin(e.pos, self, clock, seed);
         } else if (pawns.count(e.victim) && pawns.count(e.owner)) {
             auto &victim = pawns.at(e.victim);
@@ -672,7 +670,7 @@ struct Game {
         view.blood.update(clock);
         post.beginScene();
         view.scene(camera, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f,
-                   tick * dt + clock - updated);
+                   tick * dt + clock - updated, clock);
         float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
         for (auto &[pid, p] : pawns)
             if (!p.hp && p.dead >= 5) {

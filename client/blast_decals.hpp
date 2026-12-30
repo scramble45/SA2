@@ -40,9 +40,9 @@ struct BlastDecals {
             marks.pop_front();
     }
 
-    void explode(const Receiver &level, Vec origin, const std::string &surface, float now) {
-        if (!scorch || surface == "Water" || surface == "StagWater" || surface == "StagnantWater")
-            return;
+    Vec explode(const Receiver &level, Vec origin, const std::string &surface, float now) {
+        if (surface == "Water" || surface == "StagWater" || surface == "StagnantWater")
+            return {0, 0, 1};
         // G4E has no impact normal. Find the nearest visible face within
         // the primary decal depth, including the underside of a ceiling.
         Vec center, n;
@@ -57,7 +57,9 @@ struct BlastDecals {
             }
         }
         if (range == 10)
-            return;
+            return {0, 0, 1};
+        if (!scorch)
+            return n;
         Blood::Projection floor(center, n, 300, 0);
         project(level, floor, 10, now);
         Vec start = center + n * 10, u = floor.u * 300, v = floor.v * 300;
@@ -82,6 +84,7 @@ struct BlastDecals {
                           std::acos(std::clamp(n.z, -1.f, 1.f));
             project(level, {hit, normal, 300, tangent.dot(u) > 0 ? -angle : angle}, 15, now);
         }
+        return n;
     }
 
     static float fade(float age) {

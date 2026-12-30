@@ -307,7 +307,7 @@ struct LevelView {
         std::vector<float> v;
     };
     std::array<std::vector<Part>, 7> parts;
-    void draw(const Environment &env, float height, float time = 0) {
+    void draw(const Environment &env, float height, float time = 0, float clock = 0) {
         if (lastMip != prefs.texture) {
             for (auto tex : textures)
                 mip(tex, prefs.texture);
@@ -328,7 +328,7 @@ struct LevelView {
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, atlas);
         active(GL_TEXTURE0);
-        baked.UseProgram(baked.program);
+        baked.begin(clock);
         glCallList(layers + 1);
         glEnable(GL_ALPHA_TEST);
         glAlphaFunc(GL_GREATER, .45f);
@@ -704,7 +704,18 @@ struct View {
         GLfloat dir[] = {key.x, key.y, key.z, 0};
         glLightfv(GL_LIGHT0, GL_POSITION, dir);
     }
-    void scene(const Pawn &p, float aspect, float kick, float time = 0) {
+    void explosion(Vec origin, const std::string &surface, float now, unsigned seed) {
+        Vec n = blastDecals.explode(level.receiver, origin, surface, now);
+        weaponFX.explode(origin, now, seed, surface, n);
+        if (prefs.lighting < 2 && prefs.effect < 2 && prefs.flash) {
+            Vec hit, normal;
+            float offset = 200;
+            if (level.receiver.trace(origin, n, offset, hit, normal))
+                offset = (hit - origin).len() * .5f;
+            level.baked.flash(origin + n * offset, now);
+        }
+    }
+    void scene(const Pawn &p, float aspect, float kick, float time = 0, float clock = 0) {
         glClearColor(.69, .79, .87, 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glEnable(GL_TEXTURE_2D);
@@ -729,7 +740,7 @@ struct View {
         Vec eye = p.eye();
         glTranslatef(-eye.x, -eye.y, -eye.z);
         glLightfv(GL_LIGHT0, GL_POSITION, dir);
-        level.draw(env, eye.z, time);
+        level.draw(env, eye.z, time, clock);
     }
     std::map<int, Corpse> corpses;
     std::map<int, Impact> impacts;

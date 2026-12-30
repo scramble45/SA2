@@ -34,6 +34,7 @@ class WeaponFX {
         float start;
         unsigned variant;
         std::string surface;
+        Vec normal, right, up;
     };
     std::map<std::string, std::array<std::vector<Layer>, 8>> blasts;
     std::vector<Blast> active;
@@ -193,7 +194,8 @@ void main() {
     }
 
   public:
-    void explode(Vec pos, float now, unsigned seed, std::string surface = "Stone") {
+    void explode(Vec pos, float now, unsigned seed, std::string surface = "Stone",
+                 Vec normal = {0, 0, 1}) {
         if (surface == "StagWater")
             surface = "StagnantWater";
         if (!blasts.count(surface))
@@ -202,7 +204,10 @@ void main() {
             return;
         if (active.size() >= 32)
             active.erase(active.begin());
-        active.push_back({pos, now, seed % 8, surface});
+        // UE rotator with local X along the impact normal and zero roll.
+        Vec right =
+            std::hypot(normal.x, normal.y) > .0001f ? Vec{-normal.y, normal.x, 0}.unit() : Vec{0, 1, 0};
+        active.push_back({pos, now, seed % 8, surface, normal, right, cross(normal, right)});
     }
     void drawExplosions(float now) {
         active.erase(
@@ -228,9 +233,7 @@ void main() {
                 if (age < 0 || age >= layer.life || (prefs.effect >= 2 && layer.delay > .6f))
                     continue;
                 Vec q = layer.offset + layer.velocity * age + layer.acceleration * (.5f * age * age);
-                // Cascade's local +X points along the impact normal. Use floor-up
-                // until contact normals are available in the server event.
-                Vec v = blast.pos + Vec{-q.z, q.y, q.x};
+                Vec v = blast.pos + blast.normal * q.x + blast.right * q.y + blast.up * q.z;
                 Vec center{m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12],
                            m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13],
                            m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14]};

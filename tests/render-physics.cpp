@@ -204,6 +204,8 @@ int main() {
             marks.explode(corner, {0,0,1}, "Stone", 0);
             assert(marks.marks.size() == 2);
             assert(marks.marks.front().points.size() == 6 && marks.marks.back().points.size() == 6);
+            Vec wall = marks.explode(corner, {59,0,90}, "Stone", 0);
+            assert(wall.x < -.99f);
             marks.draw(corner, 10);
             assert(marks.marks.empty());
             Vec floor, normal;
@@ -227,6 +229,26 @@ int main() {
                 saveScreen("g400-scorch-" + std::to_string(int(age * 100)));
             }
             prefs.blood = 1;
+            view.explosion(floor + normal, "Stone", 0, 1);
+            auto &flashes = view.level.baked.flashes;
+            assert(flashes.size() == 1);
+            assert(flashes[0].radius(.1f) == 700 && flashes[0].color(.1f).x == 6);
+            previous = 0;
+            for (float age : {0.f, .15f, .2f}) {
+                view.scene(camera, referenceAspect, 0, 0, age);
+                glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, blastPixels.data());
+                int change = 0;
+                for (size_t i = 0; i < blastPixels.size(); ++i)
+                    change += int(blastPixels[i]) - beforeBlast[i];
+                if (age < .2f)
+                    assert(change > 10000 && (!previous || change < previous));
+                else
+                    assert(beforeBlast == blastPixels && flashes.empty());
+                previous = change;
+                saveScreen("g400-light-" + std::to_string(int(age * 1000)));
+            }
+            marks.draw(view.level.receiver, 11);
+            fx.drawExplosions(11);
         }
         assert(Sound::grenadeSurface("Clay") == "dust");
         assert(Sound::grenadeSurface("Water") == "stagntwater");

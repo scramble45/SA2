@@ -235,17 +235,89 @@ struct Program {
 // target. Keep the second UV set and cutout alpha, but let the full product
 // of the diffuse and baked light reach the post-process pass.
 struct BakedLight : Program {
+    // SA2Weapon_G400 export 35. Colors in the source are stored as BGRA.
+    struct Flash {
+        Vec center;
+        float start;
+        float radius(float now) const { return 800 - 200 * phase(now); }
+        float phase(float now) const { return std::clamp((now - start) / .2f, 0.f, 1.f); }
+        Vec color(float now) const {
+            float t = phase(now);
+            return Vec{1, 1, 1 - t * 29 / 255} * (8 - 4 * t);
+        }
+    };
+    std::vector<Flash> flashes;
+    GLint count;
+    struct Locations {
+        GLint pos, color, invRadius;
+    };
+    std::array<Locations, 16> locations;
+    void flash(Vec center, float now) {
+        if (flashes.size() >= locations.size())
+            flashes.erase(flashes.begin());
+        flashes.push_back({center, now});
+    }
+    void begin(float now) {
+        UseProgram(program);
+        flashes.erase(
+            std::remove_if(flashes.begin(), flashes.end(),
+                           [now](const Flash &f) { return now < f.start || now - f.start >= .2f; }),
+            flashes.end());
+        Uniform1i(count, int(flashes.size()));
+        for (size_t i = 0; i < flashes.size(); ++i) {
+            const auto &f = flashes[i];
+            auto pos = f.center, color = f.color(now);
+            Uniform3f(locations[i].pos, pos.x, pos.y, pos.z);
+            Uniform3f(locations[i].color, color.x, color.y, color.z);
+            Uniform1f(locations[i].invRadius, 1 / f.radius(now));
+        }
+    }
     BakedLight() {
         link(R"glsl(
 #version 120
 uniform sampler2D diffuseMap, lightMap;
+uniform int flashCount;
+uniform vec3 flashCenter[16], flashColor[16];
+uniform float invRadius[16];
+varying vec3 worldPos, worldNormal;
 void main() {
     vec4 base = texture2D(diffuseMap, gl_TexCoord[0].xy);
     vec3 light = texture2D(lightMap, gl_TexCoord[1].xy).rgb;
-    gl_FragColor = vec4(2.0 * base.rgb * light, base.a);
+    vec3 rgb = 2.0 * base.rgb * light;
+    if (flashCount > 0) {
+        vec3 normal = normalize(worldNormal);
+        vec3 irradiance = vec3(0.);
+        for (int i = 0; i < flashCount; i++) {
+            vec3 d = (flashCenter[i] - worldPos) * invRadius[i];
+            float r2 = dot(d,d);
+            float lambert = max(dot(normal,d),0.) * inversesqrt(max(r2,.000001));
+            float falloff = max(1. - r2,0.);
+            irradiance += flashColor[i] * (lambert * falloff * falloff);
+        }
+        rgb = pow(pow(rgb,vec3(2.2)) + pow(base.rgb,vec3(2.2)) * irradiance,vec3(1./2.2));
+    }
+    gl_FragColor = vec4(rgb, base.a);
+}
+)glsl",
+             R"glsl(
+#version 120
+varying vec3 worldPos, worldNormal;
+void main() {
+    gl_Position = ftransform();
+    gl_TexCoord[0] = gl_MultiTexCoord0;
+    gl_TexCoord[1] = gl_MultiTexCoord1;
+    worldPos = gl_Vertex.xyz;
+    worldNormal = gl_Normal;
 }
 )glsl");
         UseProgram(program);
+        count = GetUniformLocation(program, "flashCount");
+        for (size_t i = 0; i < locations.size(); ++i) {
+            auto loc = [&](std::string name) {
+                return GetUniformLocation(program, (name + "[" + std::to_string(i) + "]").c_str());
+            };
+            locations[i] = {loc("flashCenter"), loc("flashColor"), loc("invRadius")};
+        }
         Uniform1i(GetUniformLocation(program, "diffuseMap"), 0);
         Uniform1i(GetUniformLocation(program, "lightMap"), 1);
         UseProgram(0);
