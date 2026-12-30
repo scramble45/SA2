@@ -1,4 +1,4 @@
-"""Convert the base multiplayer AK47, including both animated magazine bones."""
+"""Convert first-person rifle rigs, including weighted magazine seams."""
 from io import StringIO
 import numpy as np
 
@@ -22,8 +22,19 @@ M16_CLIPS = [('idle', 'FP_Idle_M16', 45, 49, 1),
              ('postfire', 'FP_PostFire_M16', 46, 55, 1)]
 
 
-def build(archive, out, rifle='AK47'):
-    clips, expected = {'AK47': (CLIPS, {1, 3, 4, 7}), 'M16': (M16_CLIPS, {1, 2, 4})}[rifle]
+# Keep the original AK47 export readable by clients through v0.1.16.
+FULL_AK = [(key, seq, gun, arms, 1) for key, seq, gun, arms, _ in CLIPS]
+FULL_AK.append(('postfire', 'FP_PostFire_AK', 100, 132, 1))
+FULL_M4 = [(*clip, 1) for clip in fp_animation.CLIPS]
+FULL_M4.append(('postfire', 'FP_PostFire_M4A1', 98, 129, 1))
+
+
+def build(archive, out, rifle='AK47', *, full=False):
+    clips, expected = {
+        'AK47': (FULL_AK if full else CLIPS, {1, 3, 4, 7}),
+        'M4A1': (FULL_M4, {1, 3, 5, 7}),
+        'M16': (M16_CLIPS, {1, 2, 4}),
+    }[rifle]
     out.mkdir(parents=True, exist_ok=True)
     pkg = models.Package(models.ANIMATION.with_name(f'Anim_PC_FP_{rifle}.upk'))
     batches, joints = [], []
@@ -39,19 +50,33 @@ def build(archive, out, rifle='AK47'):
         elif not np.array_equal(skeleton['f0'], bones['f0']):
             raise ValueError('Different rifle skeletons')
         weights = models.records(table, 'RAWWEIGHTS', '<f4,<u4,<u4')
-        if not np.allclose(weights['f0'], 1):
-            raise ValueError('Expected rigid rifle parts')
         selection = {}
-        batches.append(list(models.mesh(archive, path, selection=selection, slot_textures=[texture])))
-        joint = np.full(len(weights), 255, dtype='u1')
-        joint[weights['f1']] = weights['f2']
-        joints.append(joint[sidearms.vertex_order(selection)])
-    joints = np.concatenate(joints)
-    if set(joints) != expected:
-        raise ValueError('Unexpected weighted rifle joints')
-    models.write(archive, out / 'weapon.bin', batches)
-    joints.tofile(out / 'joints.bin')
-    animate(archive, out, bones, pkg, clips, set(joints))
+        slots = None if rifle == 'M4A1' else [texture]
+        batches.append(list(models.mesh(archive, path, selection=selection, slot_textures=slots)))
+        points = np.zeros((len(weights), len(bones)))
+        np.add.at(points, (weights['f1'], weights['f2']), weights['f0'])
+        joints.append(points[sidearms.vertex_order(selection)])
+    vertices = np.concatenate(joints)
+    if set(np.flatnonzero(vertices.any(axis=0))) != expected or not np.allclose(vertices.sum(axis=1), 1):
+        raise ValueError('Unexpected rifle skin weights')
+    # Shared magazine vertices follow both bones. Store one matrix for each
+    # distinct blend, keeping a single byte per vertex in the renderer.
+    vertices /= vertices.sum(axis=1, keepdims=True)
+    ids = vertices.argmax(axis=1).astype('u1')
+    mixed = vertices.max(axis=1) < 1
+    blends, lookup = np.unique(vertices[mixed], axis=0, return_inverse=True)
+    # M4A1 exports only the eight animated bones. The remaining leaves
+    # (including Bone_FrontSight) have no skin weights or animation tracks.
+    if rifle == "M4A1":
+        bones = bones[:8]
+        blends = blends[:, :8]
+    if len(bones) + len(blends) > 256:
+        raise ValueError('Too many rifle joint blends')
+    ids[mixed] = len(bones) + lookup
+    if not full:
+        models.write(archive, out / 'weapon.bin', batches)
+    ids.tofile(out / 'joints.bin')
+    animate(archive, out, bones, pkg, clips, expected, blends=blends.tolist())
 
 
 def animate(archive, out, bones, pkg, clips, weighted, combined=False, blends=()):
@@ -141,3 +166,5 @@ if __name__ == '__main__':
         build(archive, out)
         hand_rigs(archive, out)
         build(archive, out.parent / "M16", "M16")
+        for rifle in ('M4A1', 'AK47'):
+            build(archive, out.parent / 'rifles' / rifle, rifle, full=True)

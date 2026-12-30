@@ -13,6 +13,30 @@ from tools import g400
 
 
 class AK47(unittest.TestCase):
+    def test_full_rifles(self):
+        with TemporaryDirectory() as folder, source() as archive:
+            for rifle, frames, joints, vertices, post in [('M4A1', 566, 20, 30786, 60),
+                                                          ('AK47', 524, 13, 30669, 35)]:
+                out = Path(folder) / rifle
+                build(archive, out, rifle, full=True)
+                actions = Counter(row.split()[0] for row in (out / 'motion.txt').read_text().splitlines())
+                self.assertEqual(actions['postfire'], post)
+                self.assertEqual(actions['idle'], 241)
+                self.assertEqual(sum(actions.values()), frames)
+                ids = np.fromfile(out / 'joints.bin', 'u1')
+                self.assertEqual(len(ids), vertices)
+                self.assertLess(ids.max(), joints)
+                pose = np.fromfile(out / 'joints.frames', '<f4').reshape(frames, joints, 3, 4)
+                hands = np.fromfile(out / 'hands.frames', '<f4').reshape(frames, 89, 3, 4)
+                self.assertTrue(np.isfinite(hands).all() and np.isfinite(pose).all())
+                if rifle == 'M4A1':
+                    self.assertEqual(set(ids), {1, 3, 5, 7, *range(8, 20)})
+                    self.assertGreater(np.ptp(pose[:, 3, 0, 3]), 5)
+                    self.assertGreater(np.ptp(pose[:, 5, 2, 3]), 24)
+                    lo = np.minimum(pose[:, 5], pose[:, 7])[:, None]
+                    hi = np.maximum(pose[:, 5], pose[:, 7])[:, None]
+                    self.assertTrue(np.all((pose[:, 8:] >= lo - 1e-5) & (pose[:, 8:] <= hi + 1e-5)))
+
     def test_m16(self):
         with TemporaryDirectory() as folder, source() as archive:
             out = Path(folder)
