@@ -46,6 +46,7 @@ data:
 	python3 tools/character_materials.py
 	python3 tools/sidearms.py
 	python3 tools/ak47.py
+	python3 tools/precision.py
 	python3 tools/trg21.py
 	python3 tools/g400.py
 	python3 tools/planted_model.py

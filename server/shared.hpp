@@ -124,6 +124,8 @@ struct Pawn {
         return grenade ? 3 : weapon != M4A1 ? weapon : mp5 ? 4 : trg ? 5 : 0;
     }
     bool ak47 = false, m16 = false, trg = false, magnum = false, mp5 = false;
+    int sight = 0; // ADS1: stock, mounted, aiming. Cosmetic, no ballistics override.
+    bool baseRifle() const { return !ak47 && !m16 && !mp5 && !trg; }
     int zoom = 0;
     int scopedShot = -1; // -1 when the peer lacks shot-time scope data
     bool sniper() const { return trg && weapon == M4A1; }

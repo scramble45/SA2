@@ -116,6 +116,8 @@ def inventory(root=ROOT):
     for rifle in ("AK47", "M4A1"):
         for part in ("motion.txt", "hands.frames", "joints.frames", "joints.bin"):
             add(f"rifles/{rifle}/{part}")
+    add("rifles/M4A1/sight.bin")
+    add("rifles/M4A1/sight.txt")
     add("movement/contacts.txt")
     for player in players:
         add(f"AK47/{player}.rig")
@@ -168,7 +170,7 @@ def inventory(root=ROOT):
         add(f"audio/{name}.surfaces")
         for row in add(f"audio/{name}.txt").read_text().splitlines():
             add("audio/" + row.split()[8] + ".wav")
-    for bank in ("clips", "loadout", "surfaces", "legacy", "callouts", "bomb"):
+    for bank in ("clips", "loadout", "surfaces", "legacy", "callouts", "bomb", "precision"):
         for row in add(f"audio/{bank}.txt").read_text().splitlines():
             add("audio/" + row.split()[0] + ".wav")
     return sorted(files)

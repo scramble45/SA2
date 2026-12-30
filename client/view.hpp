@@ -553,6 +553,41 @@ struct Hands {
 };
 // First-person assembly. The two magazine bones follow different paths during
 // reload. Each sleeve keeps its own PSK point order and bind-space offsets.
+struct RifleSight {
+    Model parts;
+    Vec eye;
+    int detail = -1;
+    RifleSight() {
+        std::ifstream in("assets/rifles/M4A1/sight.txt");
+        if (!(in >> eye) || !std::isfinite(eye.len()) || eye.len() > 100)
+            throw std::runtime_error("Invalid M4A1 eye socket");
+        parts = load("rifles/M4A1/sight");
+        if (parts.size() != 5)
+            throw std::runtime_error("Invalid M4A1 sight geometry");
+    }
+    ~RifleSight() { freeModel(parts); }
+    void draw(float amount) {
+        modelDetail(parts, detail);
+        drawBatch(parts[0]);
+        if (amount < .75f)
+            drawBatch(parts[1]);
+        drawBatch(parts[2]);
+        drawBatch(parts[3]);
+        glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_LIGHTING);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        glColor4f(1, 1, 1, .09f);
+        // The moving-mesh light shader writes opaque alpha. Use the lens tint directly.
+        auto *previous = FaceProgram::environment;
+        FaceProgram::environment = nullptr;
+        drawBatch(parts[4]);
+        FaceProgram::environment = previous;
+        glPopAttrib();
+    }
+};
+
 struct RiggedWeapon {
     struct Matrix {
         float m[3][4];
@@ -625,12 +660,18 @@ struct RiggedWeapon {
     }
     ~RiggedWeapon() { freeModel(gun); }
     void draw(Hands &arms, int family, const std::string &action, float phase, const WeaponFX &fx,
-              const Pawn &p, float age, bool visible = true) {
+              const Pawn &p, float age, bool visible = true, RifleSight *optic = nullptr, float aim = 0) {
         auto &clip = motion.clips.at(action);
         float f = std::clamp(phase, 0.f, 1.f) * (clip.size() - 1);
         size_t a = clip.at(size_t(f)), b = clip.at(std::min(size_t(f) + 1, clip.size() - 1));
         float k = prefs.character == 2 ? 0 : f - int(f);
-        motion.at(a, b, k).apply();
+        auto pose = motion.at(a, b, k);
+        if (optic && aim > 0) {
+            float t = aim * aim * (3 - 2 * aim);
+            pose.pos = pose.pos * (1 - t) + optic->eye * t + Vec{-1.8f, -2.5f, 3} * (aim * (1 - aim));
+            pose.angles = pose.angles * (1 - aim);
+        }
+        pose.apply();
         bool lit = fx.illuminate(p, age);
         modelDetail(gun, detail);
         modelDetail(arms.arms, arms.detail);
@@ -658,6 +699,11 @@ struct RiggedWeapon {
         }
         index = 0;
         for (auto &batch : gun) {
+            if (optic && !index) {
+                optic->draw(aim);
+                index += batch.vertices.size();
+                continue;
+            }
             auto copy = batch.vertices;
             for (auto &v : copy) {
                 int id = bone[index++];
@@ -676,6 +722,9 @@ struct RiggedWeapon {
 struct View {
     std::unique_ptr<RiggedWeapon> ak, m16, mp5, trg, m4, grenade;
     bool fullAK = std::ifstream("assets/rifles/AK47/motion.txt").good();
+    std::unique_ptr<RifleSight> sight;
+    bool hasSight = std::ifstream("assets/rifles/M4A1/sight.bin").good() &&
+                    std::ifstream("assets/rifles/M4A1/sight.txt").good();
     bool fullM4 = std::ifstream("assets/rifles/M4A1/motion.txt").good();
     bool hasTRG = std::ifstream("assets/TRG21/weapon.bin").good() &&
                   std::ifstream("assets/TRG21/scope.rgba").good() &&
@@ -1246,7 +1295,19 @@ struct View {
                 }
                 if (part.shader || (animated && i < batches))
                     part.smooth.apply(temp);
-                drawBatch(part, temp.data());
+                if (i == batches && animated && !throwing && p.weapon == M4A1 &&
+                    p.baseRifle() && p.sight && hasSight) {
+                    if (!sight)
+                        sight = std::make_unique<RifleSight>();
+                    const auto &m = weaponPose;
+                    GLfloat matrix[] = {m[0], m[4], m[8], 0, m[1], m[5], m[9], 0,
+                                        m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};
+                    glPushMatrix();
+                    glMultMatrixf(matrix);
+                    sight->draw(p.sight == 2 ? 1 : 0);
+                    glPopMatrix();
+                } else
+                    drawBatch(part, temp.data());
             }
             const auto &vertices = standing && !firing ? part.vertices : temp;
             if (i + 4 < soldier.size())
@@ -1311,12 +1372,14 @@ struct View {
         return true;
     }
     void weapon(const Pawn &p, float aspect, float time, float shotAge,
-                int grenadeStage = -1, float elapsed = 0, Vec bob = {}) {
+                int grenadeStage = -1, float elapsed = 0, Vec bob = {}, bool equipped = false, float aim = 0) {
         glDisable(GL_FOG);
         if (!p.hp)
             return;
         glClear(GL_DEPTH_BUFFER_BIT);
-        lens(75, aspect, .5f);
+        float pulse = std::sin(pi * std::clamp(shotAge / .10805f, 0.f, 1.f));
+        lens(75 + aim * (20 - 1.8f * pulse - 75), aspect, .5f);
+        bob = bob * (1 - aim * .925f);
         glTranslatef(0, bob.y, bob.z);
         if (prefs.hand)
             glScalef(1, -1, 1);
@@ -1357,7 +1420,14 @@ struct View {
                 action = "postfire";
                 phase = recovery / duration;
             }
-            rig.draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge);
+            if (equipped && !sight)
+                sight = std::make_unique<RifleSight>();
+            if (aim > 0) {
+                action = "idle";
+                phase = 0;
+            }
+            rig.draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge,
+                     true, equipped ? sight.get() : nullptr, aim);
             if (weaponFX.installed())
                 weaponFX.draw(p, time, shotAge, true);
             return;

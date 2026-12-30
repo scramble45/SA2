@@ -161,6 +161,18 @@ struct ObjectiveAudio {
 };
 
 // SA2FirstPersonCameraWork.SA1AdjustFOV, with SA2WeapSniper timings.
+struct PrecisionAim {
+    bool active = false;
+    float amount = 0;
+    bool update(bool ready, bool hold, bool pressed, bool down, float delta) {
+        bool before = active;
+        active = ready && (hold ? down : active != pressed);
+        amount = ready ? std::clamp(amount + (active ? delta : -delta) / .2f, 0.f, 1.f) : 0;
+        return before != active;
+    }
+    float world(float base) const { return base + (38.f - base) * amount; }
+};
+
 struct ScopeCamera {
     int from = 0;
     float changed = -10;

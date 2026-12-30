@@ -62,6 +62,29 @@ struct Game {
     }
     float lastKill = -20;
     ScopePrediction scope;
+    PrecisionAim precision;
+    bool sendSight = false;
+    int sentSight = -1;
+    bool sightEquipped() const {
+        return prefs.m4Sight && view.fullM4 && view.hasSight && self.weapon == M4A1 &&
+               self.baseRifle();
+    }
+    void aimSight(bool pressed, bool held, float delta, bool enabled) {
+        bool ready = enabled && sightEquipped() && self.hp && !end && inBattle &&
+                     selected == M4A1 && !grenadeSelected && grenades.hand(id).stage < 0 &&
+                     !self.reload && !self.draw && (self.signalClip < 0 || self.signalAge >= 1.5f);
+        if (precision.update(ready, prefs.input().hold, pressed, held, delta)) {
+            const char *cue = precision.active ? "ads-in" : "ads-out";
+            if (sound.clips.count(cue))
+                sound.play(cue, .55f);
+        }
+        int mode = prefs.m4Sight && view.fullM4 && view.hasSight && self.baseRifle()
+                       ? (precision.active ? 2 : 1) : 0;
+        if (sendSight && inBattle && mode != sentSight) {
+            stream.output += "CQ_ADS1 " + std::to_string(mode) + "\n";
+            sentSight = mode;
+        }
+    }
     bool newRound = true;
 
     Connection stream;
@@ -425,6 +448,8 @@ struct Game {
             while (in >> capability)
                 if (capability == "SP1")
                     stream.output += "CQ_Spread\n";
+                else if (capability == "ADS1" && view.hasSight && view.fullM4)
+                    sendSight = true;
                 else if (capability == "KA1") {
                     serverAwards = true;
                     stream.output += "CQ_KillAwards\n";
@@ -675,6 +700,16 @@ struct Game {
             if (!view.hasMP5 || !(in >> mp5Mask) || mp5Mask >= (1u << n) ||
                 (mp5Mask & (rifles | m16Mask | trgMask)))
                 return false;
+            extension.clear();
+            in >> extension;
+        }
+        if (extension == "ADS1") {
+            unsigned mounted, aiming;
+            if (!(in >> mounted >> aiming) || mounted >= (1u << n) || (aiming & ~mounted) ||
+                (mounted & (rifles | m16Mask | trgMask | mp5Mask)))
+                return false;
+            for (int i = 0; i < n; ++i)
+                rows[i].sight = aiming & (1u << i) ? 2 : mounted & (1u << i) ? 1 : 0;
             extension.clear();
             in >> extension;
         }
@@ -1106,6 +1141,13 @@ struct Game {
         view.blood.update(clock);
         post.beginScene();
         float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
+        bool mounted = watching ? camera.sight && camera.weapon == M4A1 && camera.baseRifle()
+                                : sightEquipped();
+        float ads = watching ? float(camera.sight == 2) : self.hp && mounted ? precision.amount : 0;
+        if (ads > 0) {
+            float base = prefs.fov ? 90.f : 85.f;
+            widening = (38 - base) * ads;
+        }
         bool sniper = self.hp && self.sniper();
         bool scoped = watching ? camera.sniper() && camera.zoom : sniper && (scope.level || scope.camera.keep(clock));
         Vec bob = self.hp && !scoped ? localSteps.sample(fraction, prefs.weaponBob) : Vec{};
@@ -1168,7 +1210,8 @@ struct Game {
         }
         auto hand = grenades.hand(watching ? watching : id);
         if (!scoped)
-            view.weapon(gunner, ratio, clock, age, hand.stage, hand.ticks * dt + elapsed, bob);
+            view.weapon(gunner, ratio, clock, age, hand.stage, hand.ticks * dt + elapsed, bob,
+                        mounted, ads);
         hud.begin(ratio);
         if (scoped)
             hud.scope();
@@ -1205,7 +1248,7 @@ struct Game {
                  std::atan2(source.y, source.x) - yaw, watching ? 0.f : .2f - (clock - hit),
                  killFeed, picked ? pawns.at(picked).name : "",
                  reticle.frame(),
-                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock, camera.eye().z, bomb ? objective.seconds() : -1);
+                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock, camera.eye().z, bomb ? objective.seconds() : -1, ads);
         if (idle.remaining && !end && self.hp)
             hud.text(hud.width / 2, 265, 30,
                      "INACTIVE   /   RETURNING TO ROOM IN " + std::to_string(idle.remaining) + "s",
@@ -1646,6 +1689,8 @@ int main(int argc, char **argv) try {
                             attacks = {};
                             continue;
                         }
+                        if (bound(Special) && !attacks.waitSpecial)
+                            g.aimSight(true, true, 0, true);
                         attacks.press(bound(Shoot), bound(Special));
                         if (bound(Leap) && g.self.hp)
                             jump.press(g.clock);
@@ -1683,6 +1728,10 @@ int main(int argc, char **argv) try {
                             float speed = sensitivity;
                             if (g.scope.level)
                                 speed /= 1.f + 3.f * g.scope.level; // SA2PlayerInput, sniper mode
+                            if (g.precision.amount > 0) {
+                                float base = prefs.fov ? 90.f : 85.f;
+                                speed *= g.precision.world(base) / base;
+                            }
                             if (ctrl.acceleration)
                                 speed *=
                                     1 +
@@ -1707,6 +1756,7 @@ int main(int argc, char **argv) try {
                     g.updateAwards();
                     auto &ctrl = prefs.input();
                     attacks.release(ctrl.down(Shoot), ctrl.down(Special));
+                    g.aimSight(false, ctrl.down(Special) && !attacks.waitSpecial, delta, !paused && !g.typing);
                     if (!g.self.hp)
                         jump = {};
                     if (!paused && !g.typing) {

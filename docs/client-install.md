@@ -102,3 +102,7 @@ The preview uses a text HUD and site markers. First-person C4 handling, objectiv
 With v0.1.57, merge the Bomb Audio update into the game folder containing `build` on either platform. Check for `build/assets/audio/bomb.txt` and 39 `call-Bomb-*.wav` files. The updated full Windows archive already contains these. Older game data still loads with the new objective sounds disabled.
 
 For the planted C4 on all maps, include `build/assets/C4/planted.bin` and `build/assets/C4/digits.rgb`. Run `python3 tools/planted_model.py` from the project root with the original packages available to regenerate them. The display uses the original background and digits with reconstructed layout and lighting.
+
+### M4A1 red dot (v0.1.62)
+
+Extract the Precision update beside the existing `build` directory, or use the updated full Windows archive. In **Options → Control**, set **M4A1 Sight** to **Red Dot**, choose **Click** or **Hold** under **Precision Aim**, and apply the changes. Equip the M4A1 and use Special Function 1 (right mouse by default). Stock remains the default. If the option is missing, check for `build/assets/rifles/M4A1/sight.bin` and `sight.txt`. The two original zoom sounds use `build/assets/audio/precision.txt`, `ads-in.wav` and `ads-out.wav`.

@@ -98,6 +98,21 @@ with ExitStack() as stack:
         assert state[2] == '1' and state[4:6] == ['0', '2'] and state[-1] == '0'
         snap = expect(peer, 'S')
         assert snap[1] == state[1] and snap[2:7] == ['0', '0', '5', '0', '2']
+    guest.write(b'CQ_ADS1 0\n')
+    host.write(b'CQ_ADS1 2\n')
+    for _ in range(60):
+        snap = expect(guest, 'S')
+        if 'ADS1' in snap and snap[-2:] == ['1', '1']:
+            break
+    else:
+        raise AssertionError('Remote sight was not aimed')
+    host.write(b'CQ_ADS1 1\n')
+    for _ in range(30):
+        if expect(guest, 'S')[-3:] == ['ADS1', '1', '0']:
+            break
+    else:
+        raise AssertionError('Remote sight was not lowered')
+    print('ADS1 observer received the raised and lowered M4A1 sight')
     print('Opt-in directory, legacy isolation, readiness and synchronized round clocks passed')
     host.write(b'CQ_LeaveRoom\n')
     expect(host, 'SA_LeaveRoom')

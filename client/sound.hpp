@@ -113,6 +113,8 @@ struct Sound {
             readBank("callouts");
         if (std::ifstream("assets/audio/bomb.txt"))
             readBank("bomb");
+        if (std::ifstream("assets/audio/precision.txt"))
+            readBank("precision");
         if (!clips.count("lobby"))
             throw std::runtime_error("Rebuild audio with tools/sfx.py");
         SDL_AudioSpec s{};

@@ -328,7 +328,7 @@ struct Hud {
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const KillFeed &feed,
               const std::string &enemyName, int reticleFrame, int grenadeAmmo = -1,
-              bool showResult = true, float clock = 0, std::optional<float> eyeZ = {}, int objectiveTime = -1) {
+              bool showResult = true, float clock = 0, std::optional<float> eyeZ = {}, int objectiveTime = -1, float precision = 0) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -361,7 +361,10 @@ struct Hud {
         text(cx, 5, 48, padded(goal), 0xcccccc, .5);
         killLog(feed);
         if (p.hp && !end) {
-            if (!p.sniper() || grenadeAmmo >= 0)
+            if (precision >= .95f) {
+                rect(cx - 4, 536, 8, 8, 0xff2314, .28f);
+                rect(cx - 2, 538, 4, 4, 0xff2614, 1);
+            } else if (!p.sniper() || grenadeAmmo >= 0)
                 aim(cx, enemyName, reticleFrame);
             if (prefs.hitMarker && hit > 0) {
                 color(white);

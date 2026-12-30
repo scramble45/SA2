@@ -4,6 +4,20 @@
 using namespace sa;
 int main() {
     {
+        PrecisionAim aim;
+        assert(aim.update(true, true, true, true, .1f));
+        assert(aim.world(90) == 64);
+        aim.update(true, true, false, true, .1f);
+        assert(aim.world(85) == 38);
+        assert(aim.update(true, true, false, false, .05f));
+        assert(aim.amount == .75f);
+        assert(aim.update(true, false, true, false, .05f));
+        assert(!aim.update(true, false, false, false, .2f) && aim.amount == 1);
+        assert(aim.update(true, false, true, false, .2f) && aim.amount == 0);
+        aim.update(true, true, true, true, .2f);
+        assert(aim.update(false, true, false, true, 0) && aim.amount == 0);
+    }
+    {
         TeamSpectator camera;
         std::map<int, Pawn> roster;
         for (int id : {1, 2, 3, 4, 5}) {

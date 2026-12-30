@@ -1077,6 +1077,8 @@ struct Lobby {
             flag("HIT MARKER", d.hitMarker);
             flag("FOOTSTEP BOOST", d.boost);
             slider("AMPLIFICATION", d.amplification, 1, 10);
+            if (std::ifstream("assets/rifles/M4A1/sight.bin") && std::ifstream("assets/rifles/M4A1/sight.txt"))
+                cycle("M4A1 SIGHT", d.m4Sight, {"STOCK", "RED DOT"});
             if (button(789, 673, 490, 47, "EDIT KEY BINDINGS"))
                 category = 5;
         } else if (category == 2) {

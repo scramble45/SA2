@@ -9,7 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
-    bool sendSignals = false, bomb = false, mapSites = false;
+    bool sendSight = false, sendSignals = false, bomb = false, mapSites = false;
     bool visible(const Room &room) const {
         return room.sites.has_value() == bomb && (!bomb || mapSites || room.mapID == 4);
     }
@@ -185,7 +185,7 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1" +
+                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1" +
                                 (!objectives.empty() ? " B1 B2" : "") + (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
@@ -430,6 +430,15 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 auto &room = rooms.at(c.room);
+                if (tag == "CQ_ADS1") {
+                    int mode;
+                    if (!(in >> mode) || in >> extra || mode < 0 || mode > 2)
+                        return false;
+                    c.sendSight = true;
+                    auto &player = room.players.at(c.id);
+                    player.sight = player.baseRifle() ? mode : 0;
+                    return true;
+                }
                 if (tag == "CQ_Radio") {
                     int code;
                     if (!(in >> code) || in >> extra || code < 0 || code >= 24)
@@ -509,6 +518,16 @@ int main(int argc, char **argv) try {
             unsigned m16Mask = 0;
             auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot(&m16Mask) : "";
             unsigned scopedShots = 0;
+            unsigned mounted = 0, aiming = 0, bit = 1;
+            if (!snap.empty())
+                for (const auto &[id, p] : room.players) {
+                    if (p.sight && p.baseRifle()) {
+                        mounted |= bit;
+                        if (p.sight == 2 && p.hp && p.weapon == M4A1 && !p.draw && !p.reload && !p.holdingG400)
+                            aiming |= bit;
+                    }
+                    bit <<= 1;
+                }
             auto signals = snap.empty() ? std::string{} : room.signalState();
             auto mp5 = snap.empty() ? std::string{} : room.mp5State();
             auto mg = snap.empty() ? std::string{} : room.secondaryState();
@@ -583,6 +602,10 @@ int main(int argc, char **argv) try {
                         if (c.sendMP5 && !mp5.empty()) {
                             c.output.pop_back();
                             c.output += mp5 + "\n";
+                        }
+                        if (c.sendSight && mounted) {
+                            c.output.pop_back();
+                            c.output += " ADS1 " + std::to_string(mounted) + " " + std::to_string(aiming) + "\n";
                         }
                         if (c.sendSignals && !signals.empty()) {
                             c.output.pop_back();

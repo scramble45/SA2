@@ -168,6 +168,7 @@ struct Options {
     int fov = 1, blood = 1, health = 1, hand = 0, flash = 1, shell = 1, reloadBar = 1, autoColor = 1,
         crosshair = 0, custom = 0, tint = 0, gap = 5, length = 8, portrait = 1, death = 0,
         hitMarker = 1, weaponBob = 0, fireEffect = 1, labels = 1, profile = 0;
+    int m4Sight = 0;
     Controls profiles[2];
     Controls &input() { return profiles[profile]; }
     // Append to the persisted retail indices so saved caps keep their meaning.
@@ -220,6 +221,7 @@ struct Options {
         SETTING(blood, 0, 1);
         SETTING(health, 0, 1);
         SETTING(hand, 0, 1);
+        SETTING(m4Sight, 0, 1);
         SETTING(weaponBob, 0, 1);
         SETTING(fireEffect, 0, 1);
         SETTING(flash, 0, 1);
