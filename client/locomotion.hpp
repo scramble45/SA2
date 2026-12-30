@@ -39,10 +39,10 @@ struct Locomotion : PoseBank {
         float changed = 0, duration = 0;
         Matrices previous, from, lastGrenade, grenadeFrom;
         int grenadeKey = -1;
-        int sniperKey = -1, lastShots = 0;
+        int primaryKey = -1, lastShots = 0;
         bool scoped = false, shotScoped = false;
-        float shotStart = -100, sniperStart = 0;
-        Matrices lastSniper, sniperFrom;
+        float shotStart = -100, primaryStart = 0;
+        Matrices lastPrimary, primaryFrom;
         Dynamics hair;
     };
   private:
@@ -51,6 +51,7 @@ struct Locomotion : PoseBank {
     std::vector<Offset> aim, interpolated;
     std::array<Action, 10> actions, grenadeActions;
     std::array<Action, 12> sniperActions;
+    std::array<Action, 8> smgActions;
     Dynamics initialHair;
     Matrices extra, correction;
     unsigned spine = 0, helper = 0;
@@ -92,7 +93,8 @@ struct Locomotion : PoseBank {
             readBytes(file, &clip.seconds, 4);
             readBytes(file, &clip.blend, 4);
             if (slot != index || clip.count < 2 || clip.count > 128 ||
-                !(clip.seconds > 0 && clip.seconds < 10 && clip.blend > 0 && clip.blend < clip.seconds))
+                !(clip.seconds > 0 && clip.seconds < 10 && clip.blend > 0 && (clip.blend < clip.seconds ||
+                  (N == 8 && index >= 6 && clip.blend <= .15f))))
                 throw std::runtime_error("Invalid action timing " + path);
             offsets(file, clip.keys, clip.count * joints.size());
         }
@@ -147,6 +149,7 @@ struct Locomotion : PoseBank {
             throw std::runtime_error("Unexpected movement data");
         loadActions(path + ".actions", actions);
         loadActions(path + ".sniper", sniperActions);
+        loadActions(path + ".smg", smgActions);
         if (groups == 4)
             loadActions(path + ".grenade", grenadeActions);
         // The preview uses the same PSK in the same bone order. Reuse any
@@ -265,36 +268,37 @@ struct Locomotion : PoseBank {
         adjust(interpolated.data(), weight, true);
     }
 
-    void sniperPose(State &s, const Pawn &p, float time) {
+    void primaryPose(State &s, const Pawn &p, float time, bool smg) {
         // Zoom drops on the firing tick. Only older servers require inference.
-        if (s.sniperKey >= 0 && p.shots > s.lastShots) {
+        if (s.primaryKey >= 0 && p.shots > s.lastShots) {
             s.shotStart = time;
             s.shotScoped = p.scopedShot < 0 ? s.scoped : p.scopedShot == 1;
         }
         s.lastShots = p.shots;
         s.scoped = p.zoom != 0;
-        int key = 4 + 2 * s.scoped + p.duck;
+        int key = 4 + 2 * (!smg && s.scoped) + p.duck;
         float age = time - s.shotStart;
         if (p.draw > 0 || p.reload > 0) {
             key = (p.reload > 0 ? 2 : 0) + p.duck;
             age = p.reload > 0 ? p.item().reload - p.reload : p.item().swap - p.draw;
             s.shotStart = -100;
-        } else if (age >= 0 && age < p.item().interval)
-            key = 8 + 2 * s.shotScoped + p.duck;
-        bool idle = key >= 4 && key < 8;
-        if (key != s.sniperKey) {
-            s.sniperFrom = std::move(s.lastSniper);
-            s.sniperStart = time;
-            s.sniperKey = key;
+        } else if (age >= 0 && age < (smg ? smgActions[6 + p.duck].seconds : p.item().interval))
+            key = (smg ? 6 : 8 + 2 * s.shotScoped) + p.duck;
+        // Automatic fire loops continuously across shots, including the initial blend.
+        bool loop = key >= 4 && key < 8;
+        if (key != s.primaryKey) {
+            s.primaryFrom = std::move(s.lastPrimary);
+            s.primaryStart = time;
+            s.primaryKey = key;
         }
-        const auto &clip = sniperActions[key];
-        float elapsed = time - s.sniperStart;
-        applyAction(clip, idle ? std::fmod(elapsed, clip.seconds) : age, 1);
-        if (!s.sniperFrom.empty() && elapsed < clip.blend) {
-            blend(s.sniperFrom, 1 - elapsed / clip.blend);
+        const auto &clip = smg ? smgActions[key] : sniperActions[key];
+        float elapsed = time - s.primaryStart;
+        applyAction(clip, loop ? std::fmod(elapsed, clip.seconds) : age, 1);
+        if (!s.primaryFrom.empty() && elapsed < clip.blend) {
+            blend(s.primaryFrom, 1 - elapsed / clip.blend);
             normalize();
         }
-        s.lastSniper = current;
+        s.lastPrimary = current;
     }
 
     static bool onLadder(const Pawn &p, const World *world, float horizontal) {
@@ -387,6 +391,7 @@ struct Locomotion : PoseBank {
     }
 
   public:
+    bool hasSMG() const { return !smgActions.front().keys.empty(); }
     bool hasSniper() const { return !sniperActions.front().keys.empty(); }
 
     static Matrix recoil(Matrix base, const Matrix &delta) {
@@ -482,10 +487,11 @@ struct Locomotion : PoseBank {
         normalize();
         s.previous = current;
         bool sniper = !grenade && p.sniper() && hasSniper();
-        if (!sniper) {
-            s.sniperKey = -1;
+        bool smg = !grenade && p.weapon == M4A1 && p.mp5 && hasSMG();
+        if (!sniper && !smg) {
+            s.primaryKey = -1;
             s.shotStart = -100;
-            s.lastSniper.clear();
+            s.lastPrimary.clear();
         }
         if (grenade) {
             s.action = -1;
@@ -508,9 +514,9 @@ struct Locomotion : PoseBank {
         } else {
             s.grenadeKey = -1;
             s.lastGrenade.clear();
-            if (sniper) {
+            if (sniper || smg) {
                 s.action = -1;
-                sniperPose(s, p, time);
+                primaryPose(s, p, time, smg);
             } else
                 equipment(s, p, time);
         }

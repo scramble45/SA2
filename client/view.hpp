@@ -1106,7 +1106,8 @@ struct View {
         size_t b = animated ? 0 : std::min(a + stride, poses->size() - stride);
         float k = prefs.character == 2 ? 0 : frame - int(frame);
         auto *fire = p.weapon == Gurkha ? nullptr : mag ? &model.revolverFire : &model.fire[p.weapon];
-        bool rifleKick = fire && !(animated && p.sniper() && model.movement.hasSniper());
+        bool rifleKick = fire && !(animated && ((p.sniper() && model.movement.hasSniper()) ||
+                                               (p.mp5 && p.weapon == M4A1 && model.movement.hasSMG())));
         if (rifleKick)
             fire->sample(p, shotAge, stride, model.base);
         bool firing = rifleKick && fire->weight > 0;

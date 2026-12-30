@@ -236,24 +236,24 @@ int main() {
                             Locomotion::State state;
                             remote.zoom = 2;
                             body.movement.evaluate(state, remote, 1, &level, -1, 0);
-                            assert(state.sniperKey == 6 + crouch);
+                            assert(state.primaryKey == 6 + crouch);
                             remote.zoom = 0;
                             ++remote.shots;
                             body.movement.evaluate(state, remote, 1.03f, &level, -1, 0);
-                            assert(state.sniperKey == 10 + crouch);
+                            assert(state.primaryKey == 10 + crouch);
                             body.movement.evaluate(state, remote, 1.23f, &level, -1, 0);
                             auto fired = body.movement.current.back();
                             remote.reload = 1.7f;
                             body.movement.evaluate(state, remote, 1.3f, &level, -1, 0);
                             body.movement.evaluate(state, remote, 1.5f, &level, -1, 0);
-                            assert(state.sniperKey == 2 + crouch);
+                            assert(state.primaryKey == 2 + crouch);
                             assert(body.movement.current.back() != fired);
                             remote.reload = 0;
                             // A quick scope can begin and end between snapshots.
                             remote.scopedShot = 1;
                             ++remote.shots;
                             body.movement.evaluate(state, remote, 1.6f, &level, -1, 0);
-                            assert(state.sniperKey == 10 + crouch);
+                            assert(state.primaryKey == 10 + crouch);
                             remote.scopedShot = -1;
                             continue;
                         }
@@ -738,6 +738,35 @@ int main() {
             Pawn shooter = camera, target = p;
             shooter.weapon = target.weapon = M4A1;
             shooter.mp5 = target.mp5 = true;
+            for (int family = 0; family < int(families.size()); ++family) {
+                auto &motion = view.body(family).movement;
+                Pawn smg = target;
+                smg.character = family;
+                for (bool crouch : {false, true}) {
+                    smg.duck = crouch;
+                    smg.reload = 0;
+                    smg.draw = .5f;
+                    Locomotion::State state;
+                    view.actor(smg, .1f, 100, &level);
+                    assert(motion.hasSMG());
+                    auto check = [&](float time, int key) {
+                        motion.evaluate(state, smg, time, &level, -1, 0);
+                        assert(state.primaryKey == key + crouch);
+                    };
+                    check(1.6f, 0);
+                    smg.draw = 0;
+                    check(1.8f, 4);
+                    ++smg.shots;
+                    check(2, 6);
+                    ++smg.shots;
+                    check(2.1f, 6);
+                    check(2.16f, 6);
+                    assert(state.primaryStart == 2);
+                    check(2.25f, 4);
+                    smg.reload = 2;
+                    check(2.3f, 2);
+                }
+            }
             shooter.shots = target.shots = 1;
             for (int stage = 0; stage < 5; ++stage) {
                 float age = stage == 1 ? .012f : stage == 2 ? .20f : 100.f;

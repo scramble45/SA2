@@ -23,9 +23,9 @@ with tempfile.TemporaryDirectory() as tmp:
     tables = [f for f in (build / 'assets').rglob('*') if f.is_file()]
     nodes = {f.name for f in tables if f.parent == build / 'assets/hit-nodes'}
     assert nodes == {f'{family}.{suffix}' for family in ('Male', 'Female')
-                     for suffix in ('nodes', 'pose', 'motion', 'actions', 'grenade', 'sniper')}
+                     for suffix in ('nodes', 'pose', 'motion', 'actions', 'grenade', 'sniper', 'smg')}
     maps = [f for f in tables if f.name in ('warehouse.txt', 'navigation.txt')]
-    assert len(maps) == 26 and len(tables) == 51
+    assert len(maps) == 26 and len(tables) == 53
     assert sum(f.name == "cover.txt" for f in tables) == 13
     assert (build / 'server-static').read_bytes() == (root / 'build/server-static').read_bytes()
     subprocess.run([sys.executable, str(root / 'tests/network.py')], check=True,
