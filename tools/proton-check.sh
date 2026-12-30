@@ -14,6 +14,10 @@ case "${1:-}" in
     *) echo 'Usage: tools/proton-check.sh launcher|win32|win64|local-lobby|local-lobby32|windows-check [game arguments...]' >&2; exit 2 ;;
 esac
 test -x "$proton/proton" && test -d "$game/Binaries" || { echo "Missing Proton or game files" >&2; exit 1; }
+case ${SA2_WINDOWS_VERSION:-} in
+    ""|win7|win8|win81|win10|win11) ;;
+    *) echo "Unsupported Windows compatibility profile" >&2; exit 2 ;;
+esac
 graphics=(--setenv LIBGL_ALWAYS_SOFTWARE 1 --setenv PROTON_USE_WINED3D 1)
 if [[ -n ${SA2_RENDER_NODE:-} ]]; then
     [[ $SA2_RENDER_NODE =~ ^/dev/dri/renderD[0-9]+$ && -c $SA2_RENDER_NODE ]] ||
@@ -58,9 +62,21 @@ exec bwrap --die-with-parent --new-session --unshare-all --hostname localhost --
     --chdir /local/game --setenv STEAM_COMPAT_DATA_PATH /local/pfx \
     --setenv STEAM_COMPAT_CLIENT_INSTALL_PATH /local/steam \
     --setenv SteamAppId 0 --setenv SteamGameId 0 --setenv PROTON_LOG 1 \
+    --setenv SA2_WINDOWS_VERSION "${SA2_WINDOWS_VERSION:-}" \
     --setenv PROTON_LOG_DIR /local "${graphics[@]}" \
     xvfb-run -a -s '-screen 0 1280x800x24' /bin/bash -c '
     ip address show lo
+    if [[ -n $SA2_WINDOWS_VERSION ]]; then
+        mkdir /local/profile
+        if ! PROTON_LOG_DIR=/local/profile timeout 90 /local/proton/proton run winecfg -v "$SA2_WINDOWS_VERSION" > /local/profile.log 2>&1 ||
+           ! PROTON_LOG_DIR=/local/profile timeout 30 /local/proton/proton run winecfg -v >> /local/profile.log 2>&1 ||
+           ! grep -qx "$SA2_WINDOWS_VERSION" <(cat /local/profile.log /local/profile/steam-0.log | tr -d "\r"); then
+            echo "Could not confirm the requested Windows profile."
+            tail -12 /local/profile.log
+            exit 1
+        fi
+        echo "Confirmed Proton compatibility profile $SA2_WINDOWS_VERSION"
+    fi
     if test -x /local/server; then
         SA2_LOG_CONNECTIONS=1 /local/server --assets /local/assets --bind 127.0.0.1 --port 7450 > /local/server.log 2>&1 &
         server=$!

@@ -78,3 +78,18 @@ The following measurements come from the checker under GE-Proton11-20 with DXVK 
 The Win64 [access violation](https://learn.microsoft.com/en-us/shows/Inside/C0000005) occurred after the error dialog. It does not explain why both builds displayed that dialog. Filtering each Proton loader log by the game's process ID showed MSVCR100, MSVCR120, MSVCP120, D3D9, DirectInput 8, X3DAudio, XAPOFX, Bink and PhysX extensions loading on both architectures. Neither game logged a module import error or wrote a UE3 game log.
 
 DXVK detected the Radeon for both games. Switching from software rendering removed the earlier 32-bit Vulkan enumeration failure. Giving the private namespace a resolvable hostname removed its hostname warning. A Win64 comparison with GE-Proton9-20 also reached the same error. These changes left the connection count at zero. No supported fix for the underlying startup failure was identified. The offline environment cannot distinguish a required external service from a runtime compatibility issue.
+
+### Windows compatibility and large address support
+
+Both copies of Win32 SA2.exe have COFF characteristics `0x0123`. Both copies of Win64 have `0x0023`. Each includes the [large address aware flag](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#characteristics) `0x0020`. A fresh extraction of each game executable from the 7z matched the RAR sample byte for byte. No 4 GB patch was applied.
+
+Set `SA2_WINDOWS_VERSION=win7` or `SA2_WINDOWS_VERSION=win8` on either Windows checker command above. The script asks Wine to set the version in a disposable prefix, checks the reported version before launch and stores that log separately. These are Proton compatibility profiles. Native Windows Event Viewer records remain unavailable here.
+
+| Profile | Build | First dialog | Process exit | Status | Lobby connections |
+| --- | --- | ---: | ---: | --- | ---: |
+| win7 | Win32 | 1101 ms | 6959 ms | `0x1` | 0 |
+| win8 | Win32 | 1101 ms | 6934 ms | `0x1` | 0 |
+| win7 | Win64 | 901 ms | 5797 ms | `0xc0000005` | 0 |
+| win8 | Win64 | 901 ms | 5796 ms | `0xc0000005` | 0 |
+
+All four screenshots show the same dialog value `0x70020000`. The Windows child status and the Win64 exception address are separate observations. There is no evidence identifying the displayed value as an address. None of these four Proton logs showed a module import error or a matching Discord, Steam overlay, RTSS, ReShade or NVIDIA capture overlay DLL. Host graphics settings and runtimes were left untouched.
