@@ -36,7 +36,9 @@ Selecting a public room sends `CQ_JoinRoom <id> <family>` on the game connection
 
 ### Primary rifle selection
 
-A client choosing the AK47 sends `CQ_Primary AK47` after its greeting and before creating or joining a room. The server only accepts M4A1 or AK47 outside a room. M4A1 remains the default. Leaving clears the choice. Slot zero remains the primary slot.
+A client choosing the AK47 sends `CQ_Primary AK47` after its greeting and before creating or joining a room. The server accepts M4A1, AK47 or M16 outside a room. M4A1 remains the default. Leaving clears the choice. Slot zero remains the primary slot.
+
+Servers advertising `M16` accept `CQ_M16` to enable the optional `M16 <mask>` after the AK mask and before SP1. It uses the same row order and timer conversion as AK. Send it before battle readiness for the first snapshot. Select with `CQ_Primary M16`. Older peers see M4A1 instead.
 
 Snapshots with at least one AK47 include a trailing `AK <mask>` after the pawn rows. Bit zero refers to the first row. The bit stays set when that player switches to a sidearm or knife. For active AK47s the wire encodes the remaining draw and reload times as equivalent M4A1 times so older SA2R4 clients can animate them. New clients restore the AK47 durations before playing the animations. Damage, weapon timing and spread are determined on the server.
 

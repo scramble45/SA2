@@ -68,11 +68,14 @@ with ExitStack() as stack:
 
     s1, a = join('test', 'Alice', primary='AK47')
     until(a, lambda line: b'AI-1' in line)
-    s2, b = join('test', 'Bob')
+    s2, b = join('test', 'Bob', primary='M16')
     other, c = join('other', 'Claire')
     snap = until(a, lambda line: b'Bob' in line)
     assert snap[-2:] == [b'AK', b'1']
     assert until(b, lambda line: b'Alice' in line)[-2:] == [b'AK', b'1']
+    s2.sendall(b'CQ_M16\n')
+    assert until(b, lambda line: b'M16' in line)[-4:] == [b'AK', b'1', b'M16', b'2']
+    assert until(a, lambda line: b'Bob' in line)[-2:] == [b'AK', b'1']
     assert b'AI-1' not in snap and b'Alice' in snap and b'Claire' not in snap
     assert b'Alice' not in until(c, lambda line: b'Claire' in line)
     observer = stack.enter_context(socket.create_connection(address, 2))

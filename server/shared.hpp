@@ -34,6 +34,9 @@ inline constexpr Tuning loadout[] = {
 // Multiplayer SA2Weapon_AK47 #134. Both reload clips transfer at 87.5%.
 inline constexpr Tuning ak47Tuning{
     "AK47", 30, 150, 85, 7750, .12001f, 3.024f, 1.22f, 2.646f, 2.646f, {.1f, .2f, .327f, 2.1f, 3, 50}};
+// Multiplayer SA2Weapon_M16 #21, transfer times scaled to the three-second reload.
+inline constexpr Tuning m16Tuning{
+    "M16", 30, 150, 64, 7430, .108f, 3.f, 1.221f, 2.541177f, 2.596238f, {.1f, .3f, .333f, 2.08f, 3, 70}};
 constexpr int maxPlayers = 16, autoRespawnDelay = 10, quickRespawnDelay = 2;
 enum Key {
     Forward = 1,
@@ -104,8 +107,12 @@ constexpr float gravityZ = -1500, walkSpeed = 180;
 enum class Movement { Grounded, Falling, Climbing, Inactive };
 struct Pawn {
     int character = 0, weapon = M4A1;
-    bool ak47 = false;
-    const Tuning &item(int slot) const { return ak47 && slot == M4A1 ? ak47Tuning : loadout[slot]; }
+    bool ak47 = false, m16 = false;
+    const Tuning &item(int slot) const {
+        if (slot == M4A1 && m16)
+            return m16Tuning;
+        return ak47 && slot == M4A1 ? ak47Tuning : loadout[slot];
+    }
     const Tuning &item() const { return item(weapon); }
     float draw = 0;
     bool heavy = false, emptyReload = false;

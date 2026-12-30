@@ -150,6 +150,33 @@ static void testCadence(const World &w, const Navigation &nav) {
     assert(p.ammo == 11);
 }
 
+static void testM16(const World &w, const Navigation &nav) {
+    Match match(w, nav, 100, 0);
+    assert(match.join(1, "M16"));
+    auto &p = match.players.at(1);
+    p.m16 = true;
+    match.spawn(p);
+    assert(p.item().damage == 64 && p.item().reach == 7430 && p.reserve == 150);
+    unsigned mask;
+    match.snapshot(&mask);
+    assert(mask == 1);
+    for (int remaining : {12, 0}) {
+        p.ammo = remaining;
+        p.action.keys = Reload;
+        match.attack(p);
+        p.action.keys = 0;
+        assert(p.reload == 3);
+        for (int tick = 1; tick < (remaining ? 153 : 156); ++tick)
+            match.attack(p);
+        assert(p.ammo == remaining);
+        match.attack(p);
+        assert(p.ammo == 30 && p.reload > 0);
+        while (p.reload)
+            match.attack(p);
+    }
+    assert(p.reserve == 102);
+}
+
 static void testAK(const World &w, const Navigation &nav) {
     Match match(w, nav, 100, 0);
     assert(match.join(1, "AK") && match.join(2, "M4"));
@@ -183,6 +210,7 @@ static void testAK(const World &w, const Navigation &nav) {
 int main() {
     World w("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
+    testM16(w, nav);
     testAK(w, nav);
     testDamage(w, nav);
     testSpread(w, nav);

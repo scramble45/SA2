@@ -641,26 +641,33 @@ struct Match {
         out << '\n';
         return out.str();
     }
-    std::string snapshot() const {
+    std::string snapshot(unsigned *m16Mask = nullptr, bool includeM16 = false) const {
+        unsigned mask = 0;
         std::ostringstream out;
         out << std::fixed << std::setprecision(4) << "S " << ticks << ' ' << scores[0] << ' '
             << scores[1] << ' ' << limit << ' ' << intermission << ' ' << players.size();
         unsigned rifles = 0, index = 0;
         for (auto &[id, p] : players) {
+            if (p.m16)
+                mask |= 1u << index;
             if (p.ak47)
                 rifles |= 1u << index;
             ++index;
-            if (p.ak47 && p.weapon == M4A1) {
+            if ((p.ak47 || p.m16) && p.weapon == M4A1) {
                 // Older clients validate timers against M4A1 limits.
                 Pawn wire = p;
-                wire.draw *= loadout[M4A1].swap / ak47Tuning.swap;
-                wire.reload *= reloadTime / ak47Tuning.reload;
+                wire.draw *= loadout[M4A1].swap / p.item().swap;
+                wire.reload *= reloadTime / p.item().reload;
                 out << ' ' << wire;
             } else
                 out << ' ' << static_cast<const Pawn &>(p);
         }
         if (rifles)
             out << " AK " << rifles;
+        if (m16Mask)
+            *m16Mask = mask;
+        if (includeM16 && mask)
+            out << " M16 " << mask;
         return out.str() + "\n";
     }
 };

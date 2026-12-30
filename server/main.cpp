@@ -9,7 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
-    bool ak47 = false, sendSpread = false, sendGrenades = false;
+    bool ak47 = false, m16 = false, sendM16 = false, sendSpread = false, sendGrenades = false;
     int chats = 0;
     int requests = 0, mapID = 1, character = -1;
     std::deque<Input> queue;
@@ -151,7 +151,13 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 G4\n";
+                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16\n";
+                    return true;
+                }
+                if (tag == "CQ_M16") {
+                    if (in >> extra)
+                        return false;
+                    c.sendM16 = true;
                     return true;
                 }
                 if (tag == "CQ_G400") {
@@ -169,8 +175,9 @@ int main(int argc, char **argv) try {
                 if (c.room.empty()) {
                     if (tag == "CQ_Primary") {
                         std::string rifle;
-                        if (!(in >> rifle) || in >> extra || (rifle != "AK47" && rifle != "M4A1"))
+                        if (!(in >> rifle) || in >> extra || (rifle != "AK47" && rifle != "M16" && rifle != "M4A1"))
                             return false;
+                        c.m16 = rifle == "M16";
                         c.ak47 = rifle == "AK47";
                         return true;
                     }
@@ -269,6 +276,7 @@ int main(int argc, char **argv) try {
                     if (m.roomID != number || m.mapID != c.mapID ||
                         !m.enter(c.id, c.name, c.output, c.character))
                         return false;
+                    m.players.at(c.id).m16 = c.m16;
                     m.players.at(c.id).ak47 = c.ak47;
                     reserved.erase(c.requested);
                     c.room = c.requested;
@@ -304,7 +312,7 @@ int main(int argc, char **argv) try {
                     room.depart(c.id);
                     if (room.players.empty())
                         rooms.erase(c.room);
-                    c.ak47 = false;
+                    c.m16 = c.ak47 = false;
                     c.requested.clear();
                     c.room.clear();
                     c.resetInput();
@@ -312,7 +320,7 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 if (tag != "I")
-                    return room.command(c.id, tag, in, c.output, battleSerial);
+                    return room.command(c.id, tag, in, c.output, battleSerial, c.sendM16);
                 if (!room.loaded.count(c.id) || room.intermission)
                     return true;
                 Input a;
@@ -348,7 +356,8 @@ int main(int argc, char **argv) try {
         for (auto &[key, room] : rooms) {
             bool wasPlaying = room.battle != 0;
             room.advance();
-            auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot() : "";
+            unsigned m16Mask = 0;
+            auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot(&m16Mask) : "";
             std::string grenades;
             if (!room.grenadeEvents.empty() || !snap.empty() ||
                 std::any_of(room.grenades.begin(), room.grenades.end(),
@@ -368,6 +377,10 @@ int main(int argc, char **argv) try {
                         c.output += grenades;
                     if (room.loaded.count(id) && !snap.empty()) {
                         c.output += snap;
+                        if (c.sendM16 && m16Mask) {
+                            c.output.pop_back();
+                            c.output += " M16 " + std::to_string(m16Mask) + "\n";
+                        }
                         if (c.sendSpread) {
                             // Only the owner needs the full precision reticle state.
                             const auto &p = room.players.at(id);
