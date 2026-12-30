@@ -60,6 +60,50 @@ inline constexpr Tuning extraPistols[] = {
      {.3f, .4f, .60f, 2.15f, 4, 30}},
     {"B93R", 15, 45, 38, 5500, .096f, 2.3152f, .97f, 1.810995f, 1.448354f,
      {.3f, .4f, .64f, 1.96f, 5, 20, .1f}}};
+// WX1 IDs are one based, with zero reserved for the legacy loadouts.
+// Multiplayer package defaults. Timings are seconds, reserve excludes the
+// loaded magazine. The two pumps reload one round at a time.
+enum class FireAction { Auto, Bolt, SelfLoading, Pump, Launcher };
+struct Primary {
+    Tuning item;
+    FireAction action;
+    int pellets = 1;
+    float open = 0, close = 0;
+};
+inline constexpr Primary primaries[] = {
+    {{"AK103", 30, 150, 92, 7750, .12001f, 2.9248f, 1.2418f, 2.9248f*.797501f, 2.9248f*.852501f,
+      {.1f,.2f,.35f,2.1f,3,75}}, FireAction::Auto},
+    {{"Dragunov", 5, 25, 205, 9870, .312f, 3.216f, .993f, 3.216f*.9f, 3.216f*.825f,
+      {4,4,1,1.24f,0,30,4}}, FireAction::SelfLoading},
+    {{"Famas", 30, 120, 69, 7320, .096f, 3.084f, .982f, 3.084f*.8125f, 3.084f*.8125f,
+      {.1f,.2f,.3f,2.2f,3,20}}, FireAction::Auto},
+    {{"KSG12", 14, 70, 77, 5230, .797f, .5f, 1.042f, .25375f, .25375f,
+      {.4f,.4f,.5f,1.74f,19,30,.4f}}, FireAction::Pump, 5, .504f, 1.02f},
+    {{"M249", 100, 300, 76, 5430, .096f, 4.356f, 1.187f, 4.356f*.897501f, 4.356f*.897501f,
+      {.3f,.5f,.41f,2.1f,7,50,.1f}}, FireAction::Auto},
+    {{"M870", 8, 40, 75, 5100, .92f, .612f, 1.042f, .612f*.77f, .612f*.77f,
+      {.39f,.39f,.5f,1.74f,17,30,.39f}}, FireAction::Pump, 6, .55f, .9f},
+    {{"P90", 50, 200, 52, 6430, .096f, 3.61f, 1.019f, 3.61f*.915f, 3.61f*.9725f,
+      {.3f,.3f,.34f,2.14f,5,15,.1f}}, FireAction::Auto},
+    {{"PSG1", 5, 15, 200, 9870, .252f, 3.11f, 1.014f, 3.11f*.9425f, 3.11f*.945f,
+      {.9f,1,.05f,2,1,20,.9f}}, FireAction::SelfLoading},
+    {{"SSG69", 10, 50, 195, 9870, 1.176f, 2.82f, .922f, 2.82f*.94f, 2.82f*.94f,
+      {2,2,1,1.84f,0,20,2}}, FireAction::Bolt},
+    {{"WinchesterM73", 3, 27, 320, 9870, .7625f, 2.5f, .863f, 2.5f*.923568f, 2.8f*.923568f,
+      {2,2,1,1.54f,0,20,2}}, FireAction::Bolt},
+    {{"RPG7", 1, 99, 260, 3600, 1, 3.5f, 1.2f, 2.24f, 2.24f,
+      {.39f,.39f,.5f,1.74f,17,30,.39f}}, FireAction::Launcher}
+};
+struct Blade {
+    Tuning item;
+    float heavyDamage, heavyTime, contact, heavyContact;
+};
+inline constexpr Blade blades[] = {
+    {loadout[Gurkha], 250, 1.08f, .25996f, .45f},
+    {{"CombatKnife", 0, 0, 40, 75, .312f, 0, .514f, 0, 0, knifeSpread}, 150, .912f, .075f, .481f},
+    {{"TigerStripe", 0, 0, 63, 95, .5f, 0, .6f, 0, 0, knifeSpread}, 150, .9f, .1f, .35f},
+    {{"Axe", 0, 0, 160, 78, .66f, 0, .813f, 0, 0, knifeSpread}, 250, .92f, .18504f, .2788f}
+};
 constexpr int maxPlayers = 16, autoRespawnDelay = 10, quickRespawnDelay = 2;
 enum Key {
     Forward = 1,
@@ -100,6 +144,7 @@ struct HitEvent {
     bool critical = false;
     Vec point, direction;
     bool head = false, lethal = false;
+    int damage = 0, node = -1;
     bool located() const { return direction.dot(direction) > .99f; }
     bool read(std::istream &in) {
         if (!(in >> from >> to >> slot >> critical) || slot < M4A1 || slot > Gurkha)
@@ -108,13 +153,18 @@ struct HitEvent {
             direction = {};
             return true;
         }
-        return (in >> point >> direction >> head >> lethal) && point.len() < 101000 &&
-               std::abs(direction.len() - 1) < .001f && critical == (head || lethal);
+        if (!(in >> point >> direction >> head >> lethal) || !(point.len() < 101000) ||
+            !(std::abs(direction.len() - 1) < .001f) || critical != (head || lethal))
+            return false;
+        damage = 0;
+        node = -1;
+        return (in >> std::ws).eof() ||
+               (in >> damage >> node && damage >= 0 && damage <= 100 && node >= -1 && node < 23);
     }
     std::string line() const {
         std::ostringstream out;
         out << std::setprecision(8) << "H " << from << ' ' << to << ' ' << slot << ' ' << critical
-            << ' ' << point << ' ' << direction << ' ' << head << ' ' << lethal << '\n';
+            << ' ' << point << ' ' << direction << ' ' << head << ' ' << lethal << ' ' << damage << ' ' << node << '\n';
         return out.str();
     }
 };
@@ -135,17 +185,34 @@ struct Pawn {
     int signalClip = -1;
     float signalAge = 0;
     int movementGroup(bool grenade = false) const {
-        return grenade ? 3 : weapon != M4A1 ? weapon : mp5 ? 4 : trg ? 5 : 0;
+        return grenade ? 3 : weapon != M4A1 ? weapon : mp5 || primary == 7 ? 4 : sniper() ? 5 : 0;
     }
     bool ak47 = false, m16 = false, trg = false, magnum = false, mp5 = false, cm901 = false;
     Pistol pistol = Pistol::Standard;
+    unsigned primary = 0, melee = 0;
+    enum ShellStage { Insert, Open, Close } shell = Insert;
+    bool extended() const { return (weapon == M4A1 && primary) || (weapon == Gurkha && melee); }
+    FireAction actionType() const {
+        return primary ? primaries[primary - 1].action : trg ? FireAction::Bolt : FireAction::Auto;
+    }
+    bool pump() const { return weapon == M4A1 && actionType() == FireAction::Pump; }
+    int zoomStates() const { return primary == 8 ? 2 : 3; }
+    float strikeDuration() const {
+        return heavy ? blades[melee].heavyTime : blades[melee].item.interval;
+    }
     int sight = 0; // ADS1: stock, mounted, aiming.
-    bool supportsSight() const { return !ak47 && !m16 && !mp5 && !trg; }
+    bool supportsSight() const { return !primary && !ak47 && !m16 && !mp5 && !trg; }
     bool baseRifle() const { return supportsSight() && !cm901; }
     int zoom = 0;
     int scopedShot = -1; // -1 when the peer lacks shot-time scope data
-    bool sniper() const { return trg && weapon == M4A1; }
+    bool sniper() const {
+        return weapon == M4A1 && (actionType() == FireAction::Bolt || actionType() == FireAction::SelfLoading);
+    }
     const Tuning &item(int slot) const {
+        if (slot == M4A1 && primary)
+            return primaries[primary - 1].item;
+        if (slot == Gurkha && melee)
+            return blades[melee].item;
         if (slot == USP45 && pistol != Pistol::Standard)
             return extraPistols[unsigned(pistol) - 1];
         if (slot == USP45 && magnum)
@@ -166,6 +233,12 @@ struct Pawn {
         return cm901 && weapon == M4A1 && sight == 2 ? cmAimed : item().spread;
     }
     float reloadDuration() const {
+        if (pump() && shell != Insert) {
+            auto &pump = primaries[primary - 1];
+            return shell == Open ? pump.open : pump.close;
+        }
+        if (weapon == M4A1 && primary == 10 && emptyReload)
+            return 2.8f;
         return weapon == USP45 && pistol == Pistol::B93R && emptyReload ? 2.30f : item().reload;
     }
     float draw = 0;
@@ -193,7 +266,7 @@ struct WeaponSpread {
         bool moving = p.vel.dot(p.vel) > 0 || (keys & (Forward | Back | Left | Right | Jump));
         float target = p.duck ? s.crouched : moving && !(keys & Walk) ? s.moving : s.standard;
         if (p.sniper())
-            target = p.zoom && !moving && p.ground ? 0.f : 2.f;
+            target = p.zoom && !moving && p.ground ? 0.f : s.standard;
         if (jumpingOrClimbing || p.reload > 0)
             movement = 2;
         movement += std::clamp(target - movement, -3 * dt, 3 * dt);
@@ -204,8 +277,8 @@ struct WeaponSpread {
     // a nonzero nMaxPerturb, which enables the calculation but does not cap it.
     int width(const Pawn &p) const {
         // A scoped, motionless TRG21 zeros movement spread immediately.
-        float drift = p.sniper() ? (p.zoom && p.ground && p.vel.dot(p.vel) == 0 ? 0.f : 2.f) : movement;
-        float value = std::max(drift, firing) * (p.ground ? 1.f : 1.8f);
+        float drift = p.sniper() ? (p.zoom && p.ground && p.vel.dot(p.vel) == 0 ? 0.f : p.item().spread.standard) : movement;
+        float value = std::max(drift, firing) * (p.ground ? 1.f : p.pump() ? 1.2f : 1.8f);
         return p.spreadProfile().minimum + int(std::min(value * 40, 200.f));
     }
 };

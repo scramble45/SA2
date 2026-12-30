@@ -28,6 +28,8 @@ struct Peer : net::Stream {
             return false;
         return room.sites.has_value() == bomb && (!bomb || mapSites || room.mapID == 4);
     }
+    bool sendWX = false;
+    unsigned primary = 0, melee = 0;
     bool cm901 = false, sendCM = false;
     bool mp5 = false, sendMP5 = false;
     bool magnum = false, sendMG = false, sendPT = false;
@@ -218,7 +220,7 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 R1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1 PT1 CM1" +
+                    c.output += "W " + std::to_string(c.id) + " SP1 R1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1 PT1 CM1 WX1" +
                                 (lock ? "" : " LC1") +
                                 (!objectives.empty() ? " B1 B2" : "") + (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
@@ -298,6 +300,12 @@ int main(int argc, char **argv) try {
                     if (in >> extra)
                         return false;
                     c.sendSignals = true;
+                    return true;
+                }
+                if (tag == "CQ_WX1") {
+                    if (in >> extra)
+                        return false;
+                    c.sendWX = true;
                     return true;
                 }
                 if (tag == "CQ_CM1") {
@@ -388,10 +396,27 @@ int main(int argc, char **argv) try {
                         c.pistol = Pistol(1 + (it - std::begin(extraPistols)));
                         return true;
                     }
+                    if (tag == "CQ_Melee" && c.sendWX) {
+                        std::string name;
+                        if (!(in >> name) || in >> extra)
+                            return false;
+                        for (unsigned i = 0; i < std::size(blades); ++i)
+                            if (name == blades[i].item.name) {
+                                c.melee = i;
+                                return true;
+                            }
+                        return false;
+                    }
                     if (tag == "CQ_Primary") {
                         std::string rifle;
-                        if (!(in >> rifle) || in >> extra ||
-                            (rifle != "AK47" && rifle != "M16" && rifle != "TRG21" &&
+                        if (!(in >> rifle) || in >> extra)
+                            return false;
+                        c.primary = 0;
+                        if (c.sendWX)
+                            for (unsigned i = 0; i < std::size(primaries); ++i)
+                                if (rifle == primaries[i].item.name)
+                                    c.primary = i + 1;
+                        if (!c.primary && (rifle != "AK47" && rifle != "M16" && rifle != "TRG21" &&
                              rifle != "M4A1" && !(c.sendCM && rifle == "CM901") && !(c.sendMP5 && rifle == "MP5")))
                             return false;
                         c.cm901 = rifle == "CM901";
@@ -537,6 +562,8 @@ int main(int argc, char **argv) try {
                     joined.trg = c.trg;
                     joined.mp5 = c.mp5;
                     joined.cm901 = c.cm901;
+                    joined.primary = c.primary;
+                    joined.melee = c.melee;
                     joined.m16 = c.m16;
                     joined.ak47 = c.ak47;
                     joined.ammo = joined.magazines[M4A1] = joined.item(M4A1).capacity;
@@ -598,6 +625,7 @@ int main(int argc, char **argv) try {
                     if (room.players.empty())
                         rooms.erase(c.room);
                     c.pistol = Pistol::Standard;
+                    c.primary = c.melee = 0;
                     c.cm901 = c.mp5 = c.magnum = c.trg = c.m16 = c.ak47 = false;
                     c.requested.clear();
                     c.room.clear();
@@ -609,7 +637,7 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 if (tag != "I")
-                    return room.command(c.id, tag, in, c.output, battleSerial, c.sendM16, c.sendSR, c.sendMG, c.sendMP5, c.sendPT, c.sendCM);
+                    return room.command(c.id, tag, in, c.output, battleSerial, c.sendM16, c.sendSR, c.sendMG, c.sendMP5, c.sendPT, c.sendCM, c.sendWX);
                 if (!room.loaded.count(c.id) || room.intermission || room.roundPause)
                     return true;
                 Input a;
@@ -666,6 +694,7 @@ int main(int argc, char **argv) try {
                     bit <<= 1;
                 }
             auto signals = snap.empty() ? std::string{} : room.signalState();
+            auto wx = snap.empty() ? std::string{} : room.arsenalState();
             auto cm = snap.empty() ? std::string{} : room.cm901State();
             auto mp5 = snap.empty() ? std::string{} : room.mp5State();
             auto pt = snap.empty() ? std::string{} : room.pistolState();
@@ -677,6 +706,11 @@ int main(int argc, char **argv) try {
                 std::any_of(room.grenades.begin(), room.grenades.end(),
                             [](const G400 &g) { return g.slowed; }))
                 grenades = room.grenadeUpdate();
+            auto extendedGrenades = room.grenadeEvents.empty() ? std::string{} : room.grenadeUpdate(true);
+            unsigned rockets = 0;
+            for (size_t i = 0; i < room.grenades.size() && i < 32; ++i)
+                if (room.grenades[i].rocket)
+                    rockets |= 1u << i;
             for (auto &[id, c] : peers)
                 if (c.room == key) {
                     if (wasPlaying && !room.battle) {
@@ -717,8 +751,13 @@ int main(int argc, char **argv) try {
                         if (flags)
                             c.output += "SN_KillAwards " + std::to_string(flags) + "\n";
                     }
-                    if (c.sendGrenades && room.loaded.count(id))
-                        c.output += grenades;
+                    if (c.sendGrenades && room.loaded.count(id) && !grenades.empty()) {
+                        c.output += c.sendWX && !extendedGrenades.empty() ? extendedGrenades : grenades;
+                        if (c.sendWX && rockets) {
+                            c.output.pop_back();
+                            c.output += " RX " + std::to_string(rockets) + "\n";
+                        }
+                    }
                     if (room.loaded.count(id) && !snap.empty()) {
                         if (room.sites)
                             c.output += room.bombState(id);
@@ -749,6 +788,10 @@ int main(int argc, char **argv) try {
                         if (c.sendPT && !pt.empty()) {
                             c.output.pop_back();
                             c.output += pt + "\n";
+                        }
+                        if (c.sendWX && !wx.empty()) {
+                            c.output.pop_back();
+                            c.output += wx + "\n";
                         }
                         if (c.sendSight && mounted) {
                             c.output.pop_back();

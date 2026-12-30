@@ -119,6 +119,7 @@ struct Fighter : Pawn {
         scopedShot = 0;
         zoomTick = -100;
         scopePressed = false;
+        shell = Insert;
         contacts = 0;
         trigger = heavy = emptyReload = transferred = pendingReload = false;
         draw = reload = cool = 0;
@@ -166,7 +167,8 @@ struct Match {
         enum Kind { Throw, Bounce, Explode, Damage, Kill } kind;
         int owner;
         Vec pos;
-        int victim = 0;
+        int victim = 0, damage = 0;
+        bool rocket = false;
     };
     std::vector<GrenadeEvent> grenadeEvents;
     Match(const World &w, const Navigation &n, int goal = 100, int bots = 2)
@@ -400,12 +402,21 @@ struct Match {
         p.cool += p.item().interval;
         p.shield = 0;
         p.spread.fired = true;
-        Vec direction = shotDirection(p);
-        bulletWhip(p, direction);
-        auto impact = traceShot(p, direction, true);
-        if (!impact.target && impact.distance < p.item().reach)
-            worldImpacts.push_back({p.eye() + direction * impact.distance, direction, impact.distance});
-        applyHit(p, direction, impact);
+        if (p.weapon == M4A1 && p.actionType() == FireAction::Launcher) {
+            auto &rocket = grenades.emplace_back(p, 0);
+            rocket.rocket = true;
+            return;
+        }
+        int pellets = p.pump() ? primaries[p.primary - 1].pellets : 1;
+        for (int i = 0; i < pellets; ++i) {
+            Vec direction = shotDirection(p);
+            if (!i)
+                bulletWhip(p, direction);
+            auto impact = traceShot(p, direction, true);
+            if (!impact.target && impact.distance < p.item().reach)
+                worldImpacts.push_back({p.eye() + direction * impact.distance, direction, impact.distance});
+            applyHit(p, direction, impact);
+        }
     }
     static void hurt(Fighter &p, int damage) {
         if (!p.hp || p.shield > 0)
@@ -446,6 +457,7 @@ struct Match {
         float distance, weight;
         int location = 0;
         bool through = false;
+        int node = -1;
     };
     void sampleHitPose(Fighter &p) {
         if (hitTables)
@@ -490,8 +502,10 @@ struct Match {
                 if (!t.pose.ready)
                     sampleHitPose(t);
                 float distance = best.distance;
-                if (auto *node = hitTables->forPawn(t).trace(t.pose, o - t.pos, dir, distance))
-                    best = {&t, distance, node->factor, node->location};
+                const auto &geometry = hitTables->forPawn(t);
+                if (auto *node = geometry.trace(t.pose, o - t.pos, dir, distance))
+                    best = {&t, distance, node->factor, node->location, false,
+                            int(node - geometry.nodes.data())};
                 continue;
             }
             float h = t.height();
@@ -540,18 +554,19 @@ struct Match {
             return false;
         auto &t = *impact.target;
         float weight = impact.weight;
-        float base = p.heavy ? 250 : p.item().damage;
+        float base = p.heavy ? blades[p.melee].heavyDamage : p.item().damage;
         float roll = .8f + std::uniform_real_distribution<float>(0, .4f)(rng);
         int damage = int(base * (roll * weight));
         // SA2Pawn.AdjustDamage caps the roll at 100, even if the last
         // fraction of an armor point is all that is left. Gurkha bypasses AP.
         if (p.weapon != Gurkha && impact.location == 2)
             damage = absorb(t, damage);
+        int lost = std::min(t.hp, damage);
         hurt(t, damage);
         p.hits++;
         Vec point = p.eye() + dir * impact.distance;
         bool head = weight > 1;
-        events += HitEvent{p.id, t.id, p.weapon, head || !t.hp, point, dir, head, !t.hp}.line();
+        events += HitEvent{p.id, t.id, p.weapon, head || !t.hp, point, dir, head, !t.hp, lost, impact.node}.line();
         if (!t.hp) {
             creditKill(p, t, head, impact.through, p.weapon == Gurkha);
             if (p.sniper() && p.zoom && ticks - p.zoomTick < 6)
@@ -572,7 +587,7 @@ struct Match {
         return damage - int(absorbed);
     }
     void detonate(const G400 &g) {
-        grenadeEvents.push_back({GrenadeEvent::Explode, g.owner, g.pos});
+        grenadeEvents.push_back({GrenadeEvent::Explode, g.owner, g.pos, 0, 0, g.rocket});
         auto shooter = players.find(g.owner);
         if (shooter == players.end())
             return;
@@ -582,11 +597,12 @@ struct Match {
             int damage = int(g.damage(world, target));
             if (!damage)
                 continue;
+            int before = target.hp;
             // SA2Pawn.TakeRadiusDamage and G400_DmgType.DoubleRadiusDamage.
-            for (int pass = 0; pass < 2 && target.hp; ++pass)
+            for (int pass = 0; pass < (g.rocket ? 1 : 2) && target.hp; ++pass)
                 hurt(target, absorb(target, damage));
             grenadeEvents.push_back({target.hp ? GrenadeEvent::Damage : GrenadeEvent::Kill,
-                                     g.owner, g.pos, id});
+                                     g.owner, g.pos, id, before - target.hp, g.rocket});
             if (id == g.owner)
                 continue;
             ++shooter->second.hits;
@@ -623,6 +639,8 @@ struct Match {
         if (!p.ammo && p.reserve) {
             p.draw = 0;
             p.emptyReload = true;
+            if (p.pump())
+                p.shell = Pawn::Open;
             p.reload = p.reloadDuration();
         }
     }
@@ -661,7 +679,7 @@ struct Match {
         }
         if (p.sniper()) {
             if ((keys & Alternate) && !p.scopePressed)
-                p.desiredZoom = (p.desiredZoom + 1) % 3;
+                p.desiredZoom = (p.desiredZoom + 1) % p.zoomStates();
             p.scopePressed = keys & Alternate;
         }
         if (p.draw > 0) {
@@ -675,8 +693,10 @@ struct Match {
         p.cool = p.cool > 0 ? p.cool - dt : 0;
         if (p.weapon == Gurkha) {
             if (p.contacts > 0) {
-                float elapsed = (p.heavy ? 1.08f : item.interval) - p.cool;
-                float contact = p.heavy ? .45f : p.contacts == 2 ? .25996f : .85996f;
+                float elapsed = p.strikeDuration() - p.cool;
+                auto &blade = blades[p.melee];
+                float contact = p.heavy ? blade.heavyContact :
+                                !p.melee && p.contacts == 1 ? .85996f : blade.contact;
                 if (elapsed >= contact) {
                     p.contacts--;
                     // Each contact samples its base aim once before the four
@@ -697,7 +717,7 @@ struct Match {
                         // Keep the first scenery candidate unless a later ray hits a pawn.
                         if (wall.swing < 0 && impact.distance < item.reach)
                             wall = {p.eye() + dir * impact.distance, dir, impact.distance,
-                                    p.heavy ? 2 : 1 - p.contacts, p.id};
+                                    p.heavy ? 2 : p.melee ? 0 : 1 - p.contacts, p.id};
                     }
                     if (wall.swing >= 0)
                         worldImpacts.push_back(wall);
@@ -705,8 +725,8 @@ struct Match {
             }
             if (p.cool <= 0 && (keys & (Fire | Alternate))) {
                 p.heavy = keys & Alternate;
-                p.contacts = p.heavy ? 1 : 2;
-                p.cool = p.heavy ? 1.08f : item.interval;
+                p.contacts = p.heavy || p.melee ? 1 : 2;
+                p.cool = p.strikeDuration();
                 p.shots++;
                 p.shield = 0;
             }
@@ -715,20 +735,30 @@ struct Match {
         if (p.reload > 0) {
             p.reload = std::max(0.f, p.reload - dt);
             float mark = p.emptyReload ? item.emptyNotify : item.partialNotify;
-            if (!p.transferred && p.reloadDuration() - p.reload >= mark) {
-                int n = std::min(item.capacity - p.ammo, p.reserve);
+            if (!p.transferred && p.shell == Pawn::Insert && p.reloadDuration() - p.reload >= mark) {
+                int n = std::min(p.pump() ? 1 : item.capacity - p.ammo, p.reserve);
                 p.ammo += n;
-                p.reserve -= n;
+                if (p.weapon != M4A1 || p.actionType() != FireAction::Launcher)
+                    p.reserve -= n;
                 p.transferred = true;
+            }
+            if (p.pump() && p.shell != Pawn::Close) {
+                bool stop = p.ammo && (keys & Fire);
+                if (!p.reload || stop) {
+                    p.shell = stop || !p.reserve || p.ammo == item.capacity ? Pawn::Close : Pawn::Insert;
+                    p.reload = p.reloadDuration();
+                    p.transferred = false;
+                }
             }
             if (p.reload > 0)
                 return;
+            p.shell = Pawn::Insert;
             // SA2WeapPistol.Active rechecks held input after ReloadMagazine.
             p.trigger = false;
         }
         if (!p.trigger && p.cool < 0)
             p.cool = 0;
-        bool automatic = (p.weapon == M4A1 && !p.trg) ||
+        bool automatic = (p.weapon == M4A1 && p.actionType() == FireAction::Auto) ||
                          (p.weapon == USP45 && p.pistol == Pistol::B93R);
         bool pressed = (keys & Fire) && (!p.trigger || automatic);
         p.trigger = keys & Fire;
@@ -741,6 +771,8 @@ struct Match {
             p.pendingReload = false;
             p.lowerSight();
             p.emptyReload = !p.ammo;
+            if (p.pump())
+                p.shell = Pawn::Open;
             p.reload = p.reloadDuration();
             p.transferred = false;
         } else {
@@ -751,7 +783,8 @@ struct Match {
             }
             if (pressed && p.ammo) {
                 fire(p);
-                p.zoom = 0; // Restore the selected level after cycling the bolt.
+                if (p.actionType() != FireAction::SelfLoading)
+                    p.zoom = 0; // Restore the selected level after cycling the bolt.
             }
         }
     }
@@ -877,12 +910,16 @@ struct Match {
         else if (ticks >= 600 * 60)
             intermission = 360;
     }
-    std::string grenadeUpdate() const {
+    std::string grenadeUpdate(bool extended = false) const {
         std::ostringstream out;
         out << std::setprecision(8);
-        for (const auto &e : grenadeEvents)
+        for (const auto &e : grenadeEvents) {
             out << "G4E " << ticks << ' ' << int(e.kind) << ' ' << e.owner << ' ' << e.victim << ' '
-                << e.pos << '\n';
+                << e.pos;
+            if (extended)
+                out << ' ' << e.damage << ' ' << e.rocket;
+            out << '\n';
+        }
         // Pair the event batch with its own tick's hand and projectile state.
         out << "G4 " << ticks << ' ' << players.size();
         for (const auto &[id, p] : players)
@@ -946,12 +983,26 @@ struct Match {
         return mask ? " PT1 " + std::to_string(mask) : "";
     }
     std::string secondaryState() const { return loadoutMask(" MG1 ", &Pawn::magnum); }
+    std::string arsenalState() const {
+        std::string values;
+        bool used = false;
+        for (auto &[id,p] : players) {
+            unsigned code = p.primary | (p.melee << 4);
+            if (p.primary && p.sniper() && p.hp)
+                code |= (unsigned(p.zoom) << 6) | (unsigned(p.scopedShot == 1) << 8);
+            if (p.pump() && p.reload)
+                code |= unsigned(p.shell) << 9;
+            used |= code != 0;
+            values += " " + std::to_string(code);
+        }
+        return used ? " WX1" + values : "";
+    }
     std::string cm901State() const { return loadoutMask(" CM1 ", &Pawn::cm901); }
     std::string mp5State() const {
         return loadoutMask(" MP5 ", &Pawn::mp5);
     }
     std::string snapshot(unsigned *m16Mask = nullptr, bool includeM16 = false, bool includeSR = false, bool includeMG = false,
-                         bool includeMP5 = false, bool includePT = false, bool includeCM = false) const {
+                         bool includeMP5 = false, bool includePT = false, bool includeCM = false, bool includeWX = false) const {
         unsigned mask = 0;
         std::ostringstream out;
         out << std::fixed << std::setprecision(4) << "S " << ticks << ' ' << scores[0] << ' '
@@ -967,7 +1018,7 @@ struct Match {
                 // Older clients validate timers against M4A1 limits.
                 Pawn wire = p;
                 wire.draw *= loadout[M4A1].swap / p.item().swap;
-                wire.reload *= reloadTime / p.item().reload;
+                wire.reload *= reloadTime / p.reloadDuration();
                 out << ' ' << wire;
             } else
                 out << ' ' << static_cast<const Pawn &>(p);
@@ -988,6 +1039,8 @@ struct Match {
             out << cm901State();
         if (includePT)
             out << pistolState();
+        if (includeWX)
+            out << arsenalState();
         return out.str() + "\n";
     }
 };

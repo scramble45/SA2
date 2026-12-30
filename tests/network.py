@@ -31,7 +31,7 @@ with ExitStack() as stack:
                 return row
         raise AssertionError(tag)
 
-    def join(room, name, target=address, goal=100, opening=b'', primary='', secondary=''):
+    def join(room, name, target=address, goal=100, opening=b'', primary='', secondary='', melee=''):
         for _ in range(60):
             try:
                 sock = stack.enter_context(socket.create_connection(target, 2))
@@ -42,6 +42,8 @@ with ExitStack() as stack:
             raise RuntimeError('Server did not start')
         stream = stack.enter_context(sock.makefile('rb'))
         option = f'CQ_Primary {primary}\n' if primary else ''
+        if melee:
+            option = f'CQ_WX1\nCQ_Melee {melee}\n' + option
         if primary == 'CM901':
             option = 'CQ_CM1\n' + option
         if primary == 'MP5':
@@ -114,6 +116,17 @@ with ExitStack() as stack:
         selected = until(stream, lambda line: line.split()[33] == b'1')
         assert selected[-2:] == field and list(map(int, selected[21:23])) == [rounds, spare]
         side.close()
+        stream.close()
+    for gun, blade, wx, ammo in [('M249', 'CombatKnife', 21, (100, 300)),
+                                  ('M870', 'TigerStripe', 38, (8, 40)),
+                                  ('RPG7', 'Axe', 59, (1, 99))]:
+        peer, stream = join('WX' + gun, 'User', primary=gun, melee=blade)
+        row = expect(stream, b'S')
+        assert row[-3:] == [b'WX1', str(wx).encode(), b'0'] and tuple(map(int, row[21:23])) == ammo
+        peer.sendall(b'I 1 1536 0 0\n')
+        row = until(stream, lambda line: line.split()[33] == b'2')
+        assert row[-3:] == [b'WX1', str(wx).encode(), b'0']
+        peer.close()
         stream.close()
     rifle, rifle_stream = join('Sight', 'CMUser', primary='CM901', secondary='B93R')
     ready = expect(rifle_stream, b'S')

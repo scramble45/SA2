@@ -42,6 +42,7 @@ struct G400 {
     int owner, team;
     Vec pos, vel;
     int ticks = 0;
+    bool rocket = false;
     bool resting = false, bounced = false;
     Vec contactPoint, lastSound;
     static constexpr float radius = .2f, fuse = 2.012f;
@@ -125,6 +126,19 @@ struct G400 {
     int remaining = 0;
     bool step(const World &world, const std::vector<const Pawn *> &pawns = {}) {
         bounced = slowed = false;
+        if (rocket) {
+            // RPG7 uses a straight swept flight, without bounce or gravity.
+            Vec delta = vel * dt, normal;
+            float first = 1;
+            for (const auto &box : world.boxes)
+                contact(box, pos, delta, first, normal);
+            for (auto *p : pawns)
+                if (p->hp && p->team != team)
+                    first = std::min(first, pawnEntry(*p, pos, delta));
+            pos = pos + delta * first;
+            ++ticks;
+            return first < 1 || normal.dot(normal) > 0 || ticks >= 120;
+        }
         if (ticks * dt >= fuse)
             return false;
         ++ticks;
