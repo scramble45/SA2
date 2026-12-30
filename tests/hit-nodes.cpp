@@ -146,6 +146,60 @@ static void killAwards() {
     assert(A::choose(A::wall) == A::None);
 }
 
+static void stackedShots(World world, const Navigation &nav, HitTables &tables) {
+    using A = KillAwards;
+    world.boxes.clear();
+    // SA2Weapon.CalcWeaponFire stops at the first valid pawn. Shotgun
+    // CustomFire instead traces each pellet separately, five or six per shell.
+    for (unsigned primary : {0u, 4u, 6u}) { // TRG21, KSG12, M870
+        Match m(world, nav, 100, 0);
+        m.hitTables = &tables;
+        assert(m.join(1, "Shooter"));
+        auto &s = m.players.at(1);
+        s.trg = !primary;
+        s.primary = primary;
+        m.spawn(s);
+        s.pos = {};
+        s.yaw = s.pitch = 0;
+        if (s.trg)
+            s.desiredZoom = s.zoom = 1;
+        for (int id = 2; id <= 4; ++id) {
+            assert(m.join(id, "Target" + std::to_string(id)));
+            auto &target = m.players.at(id);
+            target.team = 1 - s.team;
+            target.character = 1;
+            target.shield = target.yaw = target.pitch = 0;
+            // Align the heads. The closest target has the highest ID.
+            target.pos = {float(60 * (5 - id)), 0, 0};
+        }
+        s.action.keys = Fire;
+        m.attack(s);
+        int expected = s.trg ? 1 : 3;
+        assert(s.shots == 1 && s.ammo == s.item().capacity - 1);
+        assert(s.hits == expected && s.kills == expected && m.scores[s.team] == expected);
+        unsigned flags = A::bit(A::First) | A::bit(A::Head);
+        if (!s.trg)
+            flags |= A::bit(A::Double) | A::bit(A::Multi);
+        assert(s.killFlags == flags && A::choose(flags) == A::First);
+        // Every lethal hit must carry a separate H/K pair in the feed.
+        std::istringstream feed(m.events);
+        std::string row;
+        for (int i = 0; i < expected; ++i) {
+            auto &target = m.players.at(4 - i);
+            assert(!target.hp && target.deaths == 1 && target.awards.revenge == s.id);
+            assert(std::getline(feed, row) && row.rfind("H ", 0) == 0);
+            std::istringstream payload(row.substr(2));
+            HitEvent event;
+            assert(event.read(payload) && event.from == s.id && event.to == target.id);
+            assert(event.head && event.lethal && event.damage == 100 && event.node >= 0);
+            assert(std::getline(feed, row) && row.rfind("K Shooter " + target.name + " 1 0 ", 0) == 0);
+        }
+        assert(!std::getline(feed, row));
+        if (s.trg)
+            assert(m.players.at(2).hp == 100 && m.players.at(3).hp == 100);
+    }
+}
+
 int main() {
     killAwards();
     World world("build/assets/warehouse.txt");
@@ -155,6 +209,7 @@ int main() {
     HitTables tables;
     tables.load("build/assets");
     assert(tables.enabled);
+    stackedShots(world, nav, tables);
     Match m(world, nav, 100, 0);
     m.hitTables = &tables;
     assert(m.join(1, "One") && m.join(2, "Two"));

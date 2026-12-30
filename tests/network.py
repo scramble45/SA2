@@ -257,6 +257,41 @@ with ExitStack() as stack:
         'box -500 -500 -100 500 500 0\nspawn 0 0 0 31 0\nspawn 1 140 0 0 0\n')
     arena, local = launch('--assets', str(fixture), '--goal', '1', '--fill', '0')
 
+    # Stack three enemies at the fixture's only blue start. Each fires
+    # down to leave spawn protection. The shooter steps clear of teammates.
+    shooter, feed = join('stacked', 'Pump', local, 1, primary='M870', melee='Axe')
+    group = [join('stacked', f'Stack{i}', local, 1, b'CQ_KillAwards\nI 1 64 0 -1.54\nI 2 0 0 0\n'
+                  if i % 2 == 0 else b'') for i in range(5)]
+    until(feed, lambda line: int(line.split()[1]) >= 20 and
+          all(f'Stack{i} 2 '.encode() in line for i in (0, 2, 4)))
+    shooter.sendall(b'CQ_KillAwards\n' + b''.join(f'I {i} 1 0 0\n'.encode() for i in range(1, 6))
+                    + b'I 6 0 0 0\n')
+    until(feed, lambda line: float(line.split()[11]) > 25 and float(line.split()[14]) == 0)
+    shooter.sendall(b'I 7 64 0 0\n')
+    for reader in (feed, group[0][1]):
+        flags, victims = [], []
+        for _ in range(80):
+            row = reader.readline().split()
+            assert row, 'stacked kill test disconnected'
+            if row[0] == b'SN_KillAwards':
+                flags.append(int(row[1]))
+            elif row[0] == b'K':
+                assert row[1] == b'Pump'
+                victims.append(row[2])
+            elif row[0] == b'S' and int(row[5]):
+                assert row[2:4] == [b'1', b'0'] and row[23] == b'3'
+                break
+        else:
+            raise AssertionError('no stacked kill result')
+        assert sorted(victims) == [b'Stack0', b'Stack2', b'Stack4'], victims
+        # First Blood, Head, Double and Multi go only to the shooter.
+        expected = (1 << 12) | (1 << 1) | (1 << 3) | (1 << 4)
+        assert flags == ([expected] if reader is feed else []), flags
+    for peer, reader in [(shooter, feed), *group]:
+        reader.close()
+        peer.close()
+    print('One M870 shell delivered three kills and private combo flags at the team goal')
+
     # Spawn 31 units above the floor. The sixth tick's jump is in the air.
     # The player lands by tick 13, inside the nine-tick input gap allowance.
     # Replaying Jump on missing ticks would send this player back into the air.

@@ -1,5 +1,6 @@
 #include "match.hpp"
 #include <cassert>
+#include <set>
 using namespace sa;
 static void replacementChecks(World &world) {
     Navigation nav("build/assets/navigation.txt");
@@ -51,6 +52,46 @@ static void goalChecks(World &world) {
     match.tick();
     match.creditKill(owner, match.players.at(2));
     assert(match.scores[owner.team] == 1 && !match.intermission);
+}
+
+static void stackedBlasts(World &world) {
+    using A = KillAwards;
+    Navigation nav("build/assets/navigation.txt");
+    world.boxes.clear();
+    // A point-blank blast kills three enemies and its owner. A suicide
+    // between two enemies in player ID order must not split the combo.
+    for (bool rocket : {false, true})
+        for (int ownerID : {2, 3, 1, 4}) {
+            Match match(world, nav, 100, 0);
+            for (int id = 1; id <= 6; ++id) {
+                assert(match.join(id, "Player" + std::to_string(id)));
+                auto &p = match.players.at(id);
+                p.team = id != ownerID && id != 5;
+                p.shield = id == 6 ? 4 : 0;
+                p.pos = {float(id * 10), 0, 0};
+            }
+            auto &owner = match.players.at(ownerID);
+            G400 blast(owner, 0);
+            blast.pos = {0, 0, 64};
+            blast.rocket = rocket;
+            match.detonate(blast);
+            assert(!owner.hp && owner.deaths == 1 && owner.kills == 3 && owner.hits == 3);
+            assert(match.scores[0] == 3 && !match.scores[1]);
+            assert(owner.killFlags == (A::bit(A::First) | A::bit(A::Double) | A::bit(A::Multi)));
+            assert(A::choose(owner.killFlags) == A::First);
+            assert(A::choose(owner.killFlags & ~A::bit(A::First)) == A::Multi);
+            assert(!owner.awards.count); // death still ends the chain
+            assert(match.players.at(5).hp == 100 && match.players.at(6).hp == 100);
+            assert(match.grenadeEvents.size() == 5);
+            std::set<int> victims;
+            for (const auto &e : match.grenadeEvents) {
+                if (e.kind == Match::GrenadeEvent::Explode)
+                    continue;
+                assert(e.kind == Match::GrenadeEvent::Kill && e.damage == 100 && e.rocket == rocket);
+                assert(e.owner == ownerID && victims.insert(e.victim).second);
+            }
+            assert(victims == std::set<int>({1, 2, 3, 4}));
+        }
 }
 
 static void matchChecks(World &world) {
@@ -225,6 +266,7 @@ int main() {
     assert(g.damage(world, p) == 0);
     matchChecks(world);
     goalChecks(world);
+    stackedBlasts(world);
     replacementChecks(world);
     std::cout << "G400 pin, hold, throw, enemy contact, flight, fuse, bounce, cover and falloff passed\n";
 }

@@ -591,24 +591,30 @@ struct Match {
         auto shooter = players.find(g.owner);
         if (shooter == players.end())
             return;
-        for (auto &[id, target] : players) {
+        auto applyBlast = [&](Fighter &target) {
             if (!target.active || target.shield > 0)
-                continue;
+                return;
             int damage = int(g.damage(world, target));
             if (!damage)
-                continue;
+                return;
             int before = target.hp;
             // SA2Pawn.TakeRadiusDamage and G400_DmgType.DoubleRadiusDamage.
             for (int pass = 0; pass < (g.rocket ? 1 : 2) && target.hp; ++pass)
                 hurt(target, absorb(target, damage));
             grenadeEvents.push_back({target.hp ? GrenadeEvent::Damage : GrenadeEvent::Kill,
-                                     g.owner, g.pos, id, before - target.hp, g.rocket});
-            if (id == g.owner)
-                continue;
+                                     g.owner, g.pos, target.id, before - target.hp, g.rocket});
+            if (target.id == g.owner)
+                return;
             ++shooter->second.hits;
             if (!target.hp)
                 creditKill(shooter->second, target);
-        }
+        };
+        // A single blast can also kill its owner. Credit the whole group
+        // before died() clears the streak, independent of player ID order.
+        for (auto &[id, target] : players)
+            if (id != g.owner)
+                applyBlast(target);
+        applyBlast(shooter->second);
     }
     void advanceGrenades() {
         if (grenades.empty())
