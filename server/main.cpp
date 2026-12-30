@@ -436,7 +436,7 @@ int main(int argc, char **argv) try {
                         return false;
                     c.sendSight = true;
                     auto &player = room.players.at(c.id);
-                    player.sight = player.baseRifle() ? mode : 0;
+                    player.setSight(mode);
                     return true;
                 }
                 if (tag == "CQ_Radio") {
@@ -523,7 +523,7 @@ int main(int argc, char **argv) try {
                 for (const auto &[id, p] : room.players) {
                     if (p.sight && p.baseRifle()) {
                         mounted |= bit;
-                        if (p.sight == 2 && p.hp && p.weapon == M4A1 && !p.draw && !p.reload && !p.holdingG400)
+                        if (p.sight == 2 && p.canAimSight())
                             aiming |= bit;
                     }
                     bit <<= 1;

@@ -91,16 +91,29 @@ struct Fighter : Pawn {
     float lastFloorZ = 0;
     int landing = 0;
     std::vector<Vec> route, flybys;
+    bool canAimSight() const {
+        return hp && baseRifle() && weapon == M4A1 && !draw && !reload && !holdingG400 &&
+               (signalClip < 0 || signalAge >= 1.5f);
+    }
+    void setSight(int mode) {
+        sight = !baseRifle() ? 0 : mode == 2 && !canAimSight() ? 1 : mode;
+    }
+    void lowerSight() {
+        if (sight == 2)
+            sight = 1;
+    }
     void handSignal(int code) {
         // Go, backup, no, OK, hold. The fourth radio menu is voice only.
         static constexpr int commands[] = {0,1,1,1,4,0, 0,0,1,1,3,3, 3,0,2,3,2,2};
         if (code < 0 || code >= 18 || signalClip >= 0 || !hp || draw > 0 || reload > 0 ||
             cool > 0 || (holdingG400 && grenade.stage != G400Hand::Ready))
             return;
+        lowerSight();
         signalClip = 10 * movementGroup(holdingG400) + 2 * commands[code] + duck;
         signalAge = 0;
     }
     void resetWeapon() {
+        lowerSight();
         signalClip = -1;
         zoom = desiredZoom = 0;
         scopedShot = 0;
@@ -399,6 +412,7 @@ struct Match {
             return;
         p.hp = std::max(0, p.hp - damage);
         if (!p.hp) {
+            p.lowerSight();
             p.dead = autoRespawnDelay;
             p.deaths++;
             p.awards.died();
@@ -723,6 +737,7 @@ struct Match {
         if (p.pendingReload) {
             p.zoom = 0;
             p.pendingReload = false;
+            p.lowerSight();
             p.reload = item.reload;
             p.emptyReload = !p.ammo;
             p.transferred = false;

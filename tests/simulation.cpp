@@ -30,16 +30,41 @@ int main() {
     assert(w.clear(a.pos, 128) && w.clear(b.pos, 128));
     m.fire(a);
     assert(a.ammo == 29 && a.hits == 1 && b.hp < 100 && b.armor < 100);
+    a.setSight(2);
+    assert(a.sight == 2);
     a.action.keys = Reload;
     m.tick();
     assert(a.pendingReload && !a.reload);
     a.action.keys = 0;
     for (int i = 0; i < 6; i++)
         m.tick();
-    assert(a.reload > 2.91 && !a.pendingReload);
+    assert(a.reload > 2.91 && !a.pendingReload && a.sight == 1);
+    a.setSight(2);
+    assert(a.sight == 1);
     for (int i = 0; i < 176; i++)
         m.tick();
-    assert(a.ammo == 30 && a.reserve == 149);
+    assert(a.ammo == 30 && a.reserve == 149 && a.sight == 1);
+    {
+        Fighter copy = a;
+        copy.setSight(2);
+        assert(copy.sight == 2);
+        copy.handSignal(0);
+        assert(copy.sight == 1);
+        copy.setSight(2);
+        assert(copy.sight == 1);
+        copy.signalClip = -1;
+        copy.setSight(2);
+        Match::hurt(copy, 100);
+        assert(!copy.hp && copy.sight == 1);
+        copy.setSight(2);
+        assert(copy.sight == 1);
+        m.spawn(copy);
+        assert(copy.hp && copy.sight == 1);
+        copy.setSight(2);
+        copy.action.keys = SelectG400;
+        m.attack(copy);
+        assert(copy.holdingG400 && copy.sight == 1);
+    }
     b.pos = {2150, 50, 1242};
     Vec d = b.eye() - a.eye();
     assert(w.trace(a.eye(), d.unit()) < d.len());

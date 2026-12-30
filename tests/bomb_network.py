@@ -106,6 +106,28 @@ with ExitStack() as stack:
             break
     else:
         raise AssertionError('Remote sight was not aimed')
+    # The observer must see the rifle lower for a pistol and stay down
+    # after the M4A1 finishes drawing without another aim request.
+    host.write(b'I 2 1024 0 0\n')
+    for _ in range(30):
+        snap = expect(guest, 'S')
+        if snap[-3:] == ['ADS1', '1', '0']:
+            break
+    else:
+        raise AssertionError('Pistol selection did not lower the optic')
+    assert snap[33] == '1', 'Expected USP45'
+    host.write(b'I 3 512 0 0\n')
+    start_tick = int(snap[1])
+    while int(snap[1]) < start_tick + 100:
+        snap = expect(guest, 'S')
+        assert snap[-3:] == ['ADS1', '1', '0'], 'Stale aim after re-equipping rifle'
+    assert snap[33] == '0' and float(snap[34]) == 0, 'M4A1 must finish drawing'
+    host.write(b'CQ_ADS1 2\n')
+    for _ in range(30):
+        if expect(guest, 'S')[-3:] == ['ADS1', '1', '1']:
+            break
+    else:
+        raise AssertionError('Could not re-aim after switching')
     host.write(b'CQ_ADS1 1\n')
     for _ in range(30):
         if expect(guest, 'S')[-3:] == ['ADS1', '1', '0']:
