@@ -16,6 +16,7 @@ struct PoseBank {
     std::map<std::string, Clip> clips;
     std::vector<Rig::Skin> vertices;
     size_t bones = 0;
+    std::vector<Vec> pivots; // Movement banks supply bind pivots. Socket pivot is zero.
 
     static void readBytes(std::istream &file, void *data, size_t size) {
         if (!file.read(static_cast<char *>(data), size))
@@ -30,6 +31,7 @@ struct PoseBank {
             h[3] != expected)
             throw std::runtime_error("Invalid character skeleton");
         bones = h[2];
+        pivots.assign(bones, Vec{});
         vertices.resize(count);
         if (count)
             readBytes(file, vertices.data(), count * sizeof(Rig::Skin));
@@ -70,6 +72,56 @@ struct PoseBank {
         if (file.peek() != EOF)
             throw std::runtime_error("Unexpected character pose data");
     }
+    // UE3 LerpQuat takes the shorter arc. Work in the relative frame so
+    // mirrored skin matrices and right-handed attachments use the same math.
+    static Matrix interpolate(const Matrix &a, const Matrix &b, float t, Vec pivot = {}) {
+        if (t <= 0)
+            return a;
+        if (t >= 1)
+            return b;
+        float r[3][3]; // B * transpose(A)
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                r[i][j] =
+                    b[4 * i] * a[4 * j] + b[4 * i + 1] * a[4 * j + 1] + b[4 * i + 2] * a[4 * j + 2];
+        Segment q;
+        float trace = r[0][0] + r[1][1] + r[2][2];
+        if (trace > 0) {
+            q.w = .5f * std::sqrt(1 + trace);
+            q.axis = Vec{r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1]} * (.25f / q.w);
+        } else {
+            // Near a half turn, recover the largest axis component first.
+            int i = r[0][0] > r[1][1] ? 0 : 1;
+            if (r[2][2] > r[i][i])
+                i = 2;
+            int j = (i + 1) % 3, k = (i + 2) % 3;
+            float v[3];
+            v[i] = .5f * std::sqrt(1 + 2 * r[i][i] - trace);
+            float scale = .25f / v[i];
+            v[j] = (r[i][j] + r[j][i]) * scale;
+            v[k] = (r[i][k] + r[k][i]) * scale;
+            q.axis = {v[0], v[1], v[2]};
+            q.w = (r[k][j] - r[j][k]) * scale;
+        }
+        q.axis = q.axis * (q.w < 0 ? -t : t);
+        q.w = 1 - t + std::abs(q.w) * t;
+        float inv = 1 / std::sqrt(q.axis.dot(q.axis) + q.w * q.w);
+        q.axis = q.axis * inv;
+        q.w *= inv;
+        Matrix out{};
+        for (int j = 0; j < 3; ++j) {
+            Vec axis = q.rotate({a[j], a[j + 4], a[j + 8]});
+            out[j] = axis.x;
+            out[j + 4] = axis.y;
+            out[j + 8] = axis.z;
+        }
+        Vec center = transform(a, pivot) * (1 - t) + transform(b, pivot) * t;
+        Vec offset = center - transform(out, pivot, 0);
+        out[3] = offset.x;
+        out[7] = offset.y;
+        out[11] = offset.z;
+        return out;
+    }
     void sample(const Clip &clip, float phase, Matrices &out, bool loop = false) const {
         // Movement clips have a final stride interval from the last key back
         // to the first. The lobby tracks contain an explicit end key.
@@ -81,8 +133,7 @@ struct PoseBank {
         out.resize(bones);
         for (size_t i = 0; i < bones; i++) {
             const auto &first = clip.rows[a * bones + i], &last = clip.rows[b * bones + i];
-            for (int j = 0; j < 12; j++)
-                out[i][j] = first[j] * (1 - k) + last[j] * k;
+            out[i] = interpolate(first, last, k, pivots[i]);
         }
     }
     static Vec transform(const Matrix &m, Vec p, float w = 1) {

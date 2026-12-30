@@ -151,6 +151,7 @@ struct Locomotion : PoseBank {
         readBytes(data, joints.data(), joints.size() * sizeof(Joint));
         for (size_t i = 0; i < joints.size(); ++i) {
             const auto &j = joints[i];
+            pivots[i] = j.pivot;
             if (j.parent >= (i ? i : 1) || j.upper > 1 || !(j.pivot.len() < 10000))
                 throw std::runtime_error("Invalid movement joint");
         }
@@ -331,8 +332,7 @@ struct Locomotion : PoseBank {
 
     void blend(const Matrices &other, float alpha) {
         for (size_t i = 0; i < bones; ++i)
-            for (int j = 0; j < 12; ++j)
-                current[i][j] += (other[i][j] - current[i][j]) * alpha;
+            current[i] = interpolate(current[i], other[i], alpha, pivots[i]);
     }
 
     void ground(State &state, int weapon, int mode, float speed, float dt, StrideSpan *span) {

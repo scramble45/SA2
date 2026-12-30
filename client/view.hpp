@@ -458,10 +458,10 @@ struct FirePose {
         a = (p.duck * keys + int(t)) * stride;
         b = (p.duck * keys + std::min(int(t) + 1, keys - 1)) * stride;
         if (hasSocket) {
-            for (size_t i = 0; i < motion.size(); ++i) {
-                float rest = i % 5 == 0 ? 1.f : 0.f;
-                float value = sockets[a / stride][i] * (1 - mix) + sockets[b / stride][i] * mix;
-                motion[i] = rest + (value - rest) * weight;
+            motion = PoseBank::interpolate(sockets[a / stride], sockets[b / stride], mix);
+            if (weight < 1) {
+                constexpr PoseBank::Matrix rest{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+                motion = PoseBank::interpolate(rest, motion, weight);
             }
         }
     }

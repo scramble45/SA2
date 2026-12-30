@@ -104,7 +104,48 @@ static void footsteps() {
         assert(local.tick(pawn, Forward, Movement::Falling, !i) < 0);
 }
 
+// Compare to the analytic shortest-arc nlerp angle, including rotations
+// across the +/-180 seam and each dominant component of a near half turn.
+static void rigidBlend() {
+    auto setColumn = [](PoseBank::Matrix &m, int j, Vec v) {
+        m[j] = v.x;
+        m[j + 4] = v.y;
+        m[j + 8] = v.z;
+    };
+    Vec pivot{15, -9, 42}, travel{11, 22, -7};
+    for (Vec axis : {Vec{1, 0, 0}, Vec{0, 1, 0}, Vec{0, 0, 1}, Vec{2, -3, 5}.unit()})
+        for (float sign : {-1.f, 1.f}) {
+            auto pose = [&](float angle, float t) {
+                PoseBank::Matrix m{};
+                for (int j = 0; j < 3; ++j) {
+                    Vec v = j == 0 ? Vec{1, 0, 0} : j == 1 ? Vec{0, 1, 0} : Vec{0, 0, sign};
+                    setColumn(m, j,
+                              v * std::cos(angle) + cross(axis, v) * std::sin(angle) +
+                                  axis * (axis.dot(v) * (1 - std::cos(angle))));
+                }
+                setColumn(m, 3, travel * t - PoseBank::transform(m, pivot, 0));
+                return m;
+            };
+            float start = 170 * pi / 180;
+            auto a = pose(start, 0);
+            for (float degrees : {-340.f, -179.f, 0.f, 75.f, 179.f, 181.f}) {
+                float delta = degrees * pi / 180;
+                auto b = pose(start + delta, 1);
+                float half = .5f * std::remainder(delta, 2 * pi);
+                for (float t : {0.f, .25f, .5f, .75f, 1.f}) {
+                    float angle =
+                        start + 2 * std::atan2(t * std::sin(half), 1 - t + t * std::cos(half));
+                    auto actual = PoseBank::interpolate(a, b, t, pivot);
+                    auto expected = pose(angle, t);
+                    for (size_t i = 0; i < actual.size(); ++i)
+                        assert(std::abs(actual[i] - expected[i]) < .0001f);
+                }
+            }
+        }
+}
+
 int main() {
+    rigidBlend();
     footsteps();
     Pawn p;
     Locomotion absent;

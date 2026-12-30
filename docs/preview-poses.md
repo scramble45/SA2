@@ -63,7 +63,7 @@ All values in the pose file are little-endian. No alignment padding is used.
 | Clip header | `<16sIf` | Zero-padded ASCII name, sample count, duration in seconds |
 | Clip data | `float32[samples][matrices][3][4]` | Row-major affine transforms acting on column vectors |
 
-Each clip header is immediately followed by its data. Find clips by name. Body records use the corresponding `soldier.bin` order excluding its last four rifle batches. The matrices already include the PSK axis conversion for the body. To skin a point, transform its rest XYZ with each indexed matrix and sum using the four weights. For the weapon, multiply its existing model-space vertices directly by the final matrix, once. Apply the same world placement to body and weapon. To interpolate, calculate `time / duration * (sampleCount - 1)` and blend the adjacent rows. Use a loop for idle poses, and play select once before switching to its corresponding idle.
+Each clip header is immediately followed by its data. Find clips by name. Body records use the corresponding `soldier.bin` order excluding its last four rifle batches. The matrices already include the PSK axis conversion for the body. To skin a point, transform its rest XYZ with each indexed matrix and sum using the four weights. For the weapon, multiply its existing model-space vertices directly by the final matrix, once. Apply the same world placement to body and weapon. To interpolate, calculate `time / duration * (sampleCount - 1)` and use `PoseBank::interpolate` on adjacent transforms. Lobby clips blend translations linearly and rotations along the shorter quaternion arc. Use a loop for idle poses, and play select once before switching to its corresponding idle.
 
 ## Checks
 

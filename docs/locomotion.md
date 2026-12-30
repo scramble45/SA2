@@ -48,6 +48,8 @@ The sampler rotates horizontal velocity into facing space, shares a stride phase
 
 Jump blending retains the equipped weapon above the `Point001` or `Spine-Point001` branch and the `Bip_IK_hand_Root` branch. The upper body follows the animated spine pivot. With a world pointer, a downward trace supplies the floor distance during descent. Without it, the sampler estimates a return to the takeoff height. The character-specific vertical aim profiles use each bone's center-up and center-down rotation and translation, retaining parent motion and moving WeaponPoint with its helper.
 
+The renderer and server hit geometry sample adjacent keys and crossfade movement using normalized shortest-arc quaternion interpolation. This follows the sign convention of UE3 build 10897 in `UnMath.h` (`LerpQuat`). Each relative rotation is computed between two mesh-space transforms with the same handedness. The sampler interpolates the transformed bind pivot separately so a bent limb rotates around its joint. The weapon socket uses its origin. The baked clips still differ from UE3's full parent-local animation graph.
+
 These are reconstructed playback rules. The network snapshot gives velocity and stance, so the sampler infers walking versus running at the midpoint of the two simulation speeds. It treats speeds up to five units per second as stationary. It interpolates mesh transforms and restores the axes around each pivot. Weapon changes and jumps use a 0.15 s transition. Pitch maps linearly to the vertical profile over ±90°. Full hand IK, the native turn-in-place graph, horizontal aim lag and specialized ladder animation remain outside this sampler. Firing, knife strikes and death use the existing separate action paths.
 
 ## Drawing and reloading
