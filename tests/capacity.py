@@ -46,7 +46,11 @@ async def join(stack, port, i, arena):
     return reader, send
 
 
-async def measure(pid, clients, seconds):
+async def measure(pid, clients, seconds, grenades):
+    blasts = [0] * PLAYERS
+    if grenades:
+        for _, send in clients:
+            send("CQ_G400")
     intervals = []
     packets = [0] * PLAYERS
     totals = [0] * PLAYERS
@@ -60,6 +64,8 @@ async def measure(pid, clients, seconds):
             if now < start:
                 continue
             totals[i] += len(data)
+            if data.startswith(b'G4E ') and data.split()[2] == b'2':
+                blasts[i] += 1
             if data.startswith(b'S '):
                 assert data.split(maxsplit=7)[6] == b'16'
                 packets[i] += 1
@@ -80,6 +86,9 @@ async def measure(pid, clients, seconds):
                 keys = FORWARD | FIRE | RESPAWN | (LEFT if (frame // 65 + i) % 2 else RIGHT)
                 if frame % 110 == 0:
                     keys |= JUMP
+                if grenades and frame < 220:
+                    # Hold all 32 pins until the measurement window begins.
+                    keys = 8192 | (FIRE if frame < 95 else 0)
                 send(f'I {frame + 1} {keys} {angle:.5f} -0.04')
         after, peak = usage(pid)
         elapsed = time.monotonic() - before
@@ -98,9 +107,12 @@ async def measure(pid, clients, seconds):
           f'min snapshots/s {min(packets) / elapsed:.2f}, '
           f'p99 gap {intervals[int(.99 * len(intervals))]:.2f} ms')
     assert min(packets) > seconds * 18
+    if grenades:
+        print(f'Grenade blasts received per player {min(blasts)}–{max(blasts)}')
+        assert min(blasts) >= 16
 
 
-async def run(maps, seconds):
+async def run(maps, seconds, grenades):
     with socket.socket() as sock:
         sock.bind((LOCAL, 0))
         port = sock.getsockname()[1]
@@ -122,14 +134,17 @@ async def run(maps, seconds):
             raise RuntimeError('Local server did not start')
         clients = [await join(stack, port, i, maps[i // 16]) for i in range(PLAYERS)]
         print(f'{PLAYERS} players on maps {maps}')
-        await measure(server.pid, clients, seconds)
+        await measure(server.pid, clients, seconds, grenades)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seconds', type=int, default=20)
     parser.add_argument('--maps', type=int, nargs=2, choices=range(1, 14), default=[1, 2])
+    parser.add_argument('--grenades', action='store_true', help='start with simultaneous G400 throws')
     args = parser.parse_args()
+    if args.grenades and args.seconds < 4:
+        parser.error('Allow at least four seconds for grenade detonation')
     if args.seconds < 1:
         parser.error('Use a positive test duration')
-    asyncio.run(run(args.maps, args.seconds))
+    asyncio.run(run(args.maps, args.seconds, args.grenades))
