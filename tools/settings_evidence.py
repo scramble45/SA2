@@ -205,8 +205,13 @@ def fog(p, defaults):
         start = d.get('StartDistance', 0)
         if e.kind == 'HeightFogComponent':
             return (1, start, d['Density'], d.get('Height', 0), 0, 1, *rgb(d['LightColor']))
+        color = rgb(d['OppositeLightColor'])
+        # The fixed-function renderer has one fog color. On night maps use
+        # the blue inscattering light rather than the warm opposing horizon.
+        if p.stem.startswith(('Final_Salvatore_', 'Final_First_5min_')):
+            color = rgb(d['LightInscatteringColor'])
         return (2, start, d['FogDensity'], d.get('FogHeight', 0), d['FogHeightFalloff'],
-                d['FogMaxOpacity'], *rgb(d['OppositeLightColor']))
+                d['FogMaxOpacity'], *color)
     return (0,)*9
 
 

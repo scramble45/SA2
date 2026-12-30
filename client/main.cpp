@@ -428,7 +428,8 @@ struct Game {
             camera.pitch = -.43f;
         }
         view.blood.update(clock);
-        view.scene(camera, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f);
+        view.scene(camera, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f,
+                   tick * dt + clock - updated);
         for (auto &[pid, p] : pawns)
             if (!p.hp && p.dead >= 5) {
                 view.fallen(p, world, delta, clock);

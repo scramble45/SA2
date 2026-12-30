@@ -139,7 +139,86 @@ struct Track {
                 {lerp(x.x, y.x), lerp(x.y, y.y), lerp(x.z, y.z)}};
     }
 };
+// Matinee tracks are relative to the airframe's initial transform. The exported
+// geometry is already in world space, including each child rotor's initial yaw.
+struct Flight {
+    struct Key {
+        float time;
+        Vec pos, angles, leave, spin, arrive, turn;
+    };
+    struct Rotor {
+        Vec center, axis;
+        float rate;
+    };
+    Vec pivot;
+    float yaw = 0;
+    Rotor rotors[2];
+    std::vector<Key> keys;
+    void read(std::string path) {
+        std::ifstream file(path + "flight.txt");
+        if (!file)
+            return;
+        file >> pivot >> yaw;
+        for (auto &r : rotors)
+            file >> r.center >> r.axis >> r.rate;
+        Key k;
+        while (file >> k.time >> k.pos >> k.angles >> k.leave >> k.spin >> k.arrive >> k.turn) {
+            if (!keys.empty() && keys.back().time >= k.time)
+                throw std::runtime_error("Invalid flight keys");
+            keys.push_back(k);
+        }
+        if (keys.size() < 2 || keys.front().time != 0)
+            throw std::runtime_error("Incomplete flight path");
+    }
+    Transform at(float time) const {
+        time = std::fmod(std::max(time, 0.f), keys.back().time);
+        auto next = std::upper_bound(keys.begin(), keys.end(), time,
+                                     [](float t, const Key &k) { return t < k.time; });
+        const Key &a = *std::prev(next), &b = *next;
+        float dt = b.time - a.time, t = (time - a.time) / dt, u = 1 - t;
+        auto curve = [&](Vec x, Vec out, Vec y, Vec in) {
+            return x * (u * u * (1 + 2 * t)) + out * (dt * u * u * t) + y * (t * t * (1 + 2 * u)) -
+                   in * (dt * u * t * t);
+        };
+        return {curve(a.pos, a.leave, b.pos, b.arrive), curve(a.angles, a.spin, b.angles, b.turn)};
+    }
+    void draw(GLuint base, float time) const {
+        if (keys.empty())
+            return;
+        auto f = at(time);
+        glPushMatrix();
+        glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_LIGHTING_BIT);
+        glTranslatef(pivot.x, pivot.y, pivot.z);
+        glRotatef(yaw, 0, 0, 1);
+        glTranslatef(f.pos.x, f.pos.y, f.pos.z);
+        glRotatef(f.angles.z, 0, 0, 1);
+        glRotatef(-f.angles.y, 0, 1, 0);
+        glRotatef(-f.angles.x, 1, 0, 0);
+        glRotatef(-yaw, 0, 0, 1);
+        glTranslatef(-pivot.x, -pivot.y, -pivot.z);
+        glEnable(GL_LIGHTING);
+        GLfloat ambient[] = {.58f, .62f, .69f, 1}, diffuse[] = {.65f, .63f, .59f, 1};
+        glLightModelfv(GL_LIGHT_MODEL_AMBIENT, ambient);
+        glLightfv(GL_LIGHT0, GL_DIFFUSE, diffuse);
+        glCallList(base);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        for (int i = 0; i < 2; i++) {
+            const auto &r = rotors[i];
+            glPushMatrix();
+            glTranslatef(r.center.x, r.center.y, r.center.z);
+            glRotatef(std::fmod(time * r.rate, 360.f), r.axis.x, r.axis.y, r.axis.z);
+            glTranslatef(-r.center.x, -r.center.y, -r.center.z);
+            glCallList(base + 1 + i);
+            glPopMatrix();
+        }
+        glPopAttrib();
+        glPopMatrix();
+    }
+};
 struct LevelView {
+    Flight flight;
     using Select = void(APIENTRY *)(GLenum);
     Select active = (Select)SDL_GL_GetProcAddress("glActiveTexture");
     Select client = (Select)SDL_GL_GetProcAddress("glClientActiveTexture");
@@ -148,7 +227,7 @@ struct LevelView {
     int lastMip = -1, lastLight = -1;
     std::vector<GLuint> textures;
     ~LevelView() {
-        glDeleteLists(layers, 4);
+        glDeleteLists(layers, parts.size());
         glDeleteTextures(1, &atlas);
         glDeleteTextures(textures.size(), textures.data());
     }
@@ -167,13 +246,15 @@ struct LevelView {
         readBytes(in, magic, 4);
         if (std::string(magic, 4) != "WH02")
             throw std::runtime_error("Rebuild Warehouse map");
-        layers = glGenLists(4);
+        flight.read(path);
+        layers = glGenLists(parts.size());
         int layer = -1;
         while (in.peek() != EOF) {
             uint32_t header[4];
             readBytes(in, header, sizeof header);
             auto [pass, n, w, h] = header;
-            if (pass > 3 || n > 12000000 || !w || !h || w > 4096 || h > 4096)
+            if (pass >= parts.size() || (pass >= 4 && flight.keys.empty()) || n > 12000000 || !w ||
+                !h || w > 4096 || h > 4096)
                 throw std::runtime_error("Invalid Warehouse batch");
             // Texture creation must happen outside display list recording.
             pixels.resize(size_t(w) * h * 4);
@@ -216,8 +297,8 @@ struct LevelView {
         GLuint id;
         std::vector<float> v;
     };
-    std::array<std::vector<Part>, 4> parts;
-    void draw(const Environment &env, float height) {
+    std::array<std::vector<Part>, 7> parts;
+    void draw(const Environment &env, float height, float time = 0) {
         if (lastMip != prefs.texture) {
             for (auto tex : textures)
                 mip(tex, prefs.texture);
@@ -259,6 +340,7 @@ struct LevelView {
         active(GL_TEXTURE1);
         glDisable(GL_TEXTURE_2D);
         active(GL_TEXTURE0);
+        flight.draw(layers + 4, time);
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE);
         glColor4f(.70f, .80f, 1, .045f * (1 - .27f * prefs.effect));
@@ -436,7 +518,7 @@ struct View {
         glLightModelfv(GL_LIGHT_MODEL_AMBIENT, k);
         glLightfv(GL_LIGHT0, GL_DIFFUSE, d);
     }
-    void scene(const Pawn &p, float aspect, float kick) {
+    void scene(const Pawn &p, float aspect, float kick, float time = 0) {
         glClearColor(.69, .79, .87, 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glEnable(GL_TEXTURE_2D);
@@ -461,7 +543,7 @@ struct View {
         Vec eye = p.eye();
         glTranslatef(-eye.x, -eye.y, -eye.z);
         glLightfv(GL_LIGHT0, GL_POSITION, dir);
-        level.draw(env, eye.z);
+        level.draw(env, eye.z, time);
     }
     std::map<int, Corpse> corpses;
     std::map<int, Impact> impacts;

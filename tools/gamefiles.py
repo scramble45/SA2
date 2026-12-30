@@ -87,6 +87,8 @@ def inventory(root=ROOT):
         prefix = "" if name == maps[0] else "maps/" + name + "/"
         add(prefix + "warehouse.bin")
         add(prefix + "light.rgb")
+        if name == "Salvatore":
+            add(prefix + "flight.txt")
         if name in SCENES:
             add(prefix + "camera.txt")
             continue

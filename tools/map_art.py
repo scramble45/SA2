@@ -36,11 +36,31 @@ class MapLibrary(Library):
             image.thumbnail((limit, limit), Image.Resampling.LANCZOS)
             return image
 
+    @lru_cache(maxsize=4096)
+    def masked(self, name):
+        """Material instances usually inherit their blend mode from a shared parent."""
+        seen = set()
+        while name and name not in seen:
+            seen.add(name)
+            try:
+                pkg, i = self.lookup(name)
+                props = pkg.properties(i)[0]
+            except (KeyError, ValueError, struct.error):
+                break
+            if props.get('bIsMasked') or props.get('BlendMode') == 'BLEND_Masked':
+                return True
+            if not props.get('Parent'):
+                break
+            name = pkg.path(props['Parent'])
+        return False
+
     def sky(self, p, idx, props):
         """Bake the sky instance's gradient and both cloud masks at time zero."""
         params = {}
         e = p.exports[idx]
-        for field in ('VectorParameterValues', 'TextureParameterValues'):
+        for field in ('VectorParameterValues', 'TextureParameterValues', 'ScalarParameterValues'):
+            if field not in props:
+                continue
             values = props[field]
             pos = p.data.find(values, e.offset) + 4
             for _ in range(struct.unpack_from('<I', values)[0]):
@@ -49,20 +69,52 @@ class MapLibrary(Library):
         def color(key):
             return np.array(params[key][:3], dtype='f4')
 
+        w, h = (2048, 1024) if params.get('MoonTexture') else (512, 256)
         m1, m2 = [np.asarray(self.pixels(p.path(params['Cloud_MaskTexture'+k]), 512)
-                     .convert('L').resize((512, 256)), dtype='f4')/255 for k in ('1', '2')]
-        t = np.linspace(0, 1, 256, dtype='f4')[:, None, None]
+                     .convert('L').resize((w, h)), dtype='f4')/255 for k in ('1', '2')]
+        t = np.linspace(0, 1, h, dtype='f4')[:, None, None]
         # Day01 maps each hemisphere from pole (0) to horizon (1).
         middle = color('Middle_Color')
         sky = (middle + (color('Zenith_Color') - middle)*np.maximum(0, 1-2*t)
                + (color('Horizontal_Color') - middle)*np.maximum(0, 2*t-1))
         mask = (1-(1-m1)*(1-m2))[:, :, None]
-        rgb = sky*(1-mask) + mask*color('CloudBrightness_Color')
+        if '_Night' in e.name:
+            # The bright orange cloud highlight is a daytime contribution. Both
+            # night domes have Sun_Scale=0. Shade clouds by moonlight instead.
+            moon = color('Moon_Color') if 'Moon_Color' in params else color('Middle_Color')
+            moon = moon / max(.01, moon.max())
+            horizon = np.maximum(0, 2*t-1)
+            sky = sky * (1-horizon) + color('Middle_Color') * horizon
+            rgb = sky * (1 - .45*mask) + moon * (.025*mask + .05*mask**3)
+            if params.get('MoonTexture'):
+                # Project the original sprite onto the dome. Match the angular
+                # aspect ratio of the UVs at the moon's elevation.
+                img = self.pixels(p.path(params['MoonTexture']), 512)
+                cx = .5 + params['MoonPosition_X']
+                cy = .5 - params['MoonPosition_Y']
+                y, x = np.ogrid[:h, :w]
+                u = (x / w - cx) * 2*np.pi * np.sin(cy*np.pi/2)
+                v = (y / h - cy) * np.pi/2
+                size = .67 * params['Moon_Scale']
+                ix, iy = [np.clip(((.5 + q/size)*img.width).astype(int),0,img.width-1)
+                          for q in (u,v)]
+                pixel = np.asarray(img.rotate(params['Moon_Rotation']), dtype='f4')[iy, ix]/255
+                light = pixel[:,:,:3] * pixel[:,:,3:] * params['Moon_Intensity']
+                halo = np.exp(-18*(u*u+v*v)/size**2)[:,:,None]
+                rgb += moon * (light + halo*.085) * (1-.65*mask)
+        else:
+            rgb = sky*(1-mask) + mask*color('CloudBrightness_Color')
         return Image.fromarray(np.rint(np.clip(rgb, 0, 1)**(1/2.2)*255).astype('u1')).convert('RGBA')
 
     @lru_cache(maxsize=2048)
     def texture(self, material):
         if material in self.composites:
+            return material
+        # A night sky material references the moon as well as the sky gradient.
+        # Treating its first texture parameter as diffuse stretches the moon over the dome.
+        if material.startswith('COM_Nature_SkyA.') and '_Night' in material:
+            p, i = self.lookup(material)
+            self.composites[material] = self.sky(p, i, p.properties(i)[0])
             return material
         tex = self.diffuse(material)
         if tex or not material:
@@ -271,13 +323,52 @@ def placements(directory, stats, lib, meshes):
 
 
 def pass_for(mesh, material):
-    if re.search(r'(skydome|skysphere|nature_sky)', mesh, re.I):
+    if re.search(r'(skydome|skydoom|skysphere|nature_sky)', mesh, re.I):
         return 0
-    if re.search(r'(grass|decal|leaf|leaves|foliage|tree|bush)', mesh, re.I):
+    if re.search(r'(grass|decal|leaf|leaves|foliage|(?<!s)tree|bush)', mesh, re.I):
         return 2
     if re.search(r'(lightshaft|lightbeam|tracer|fog[0-9vy]|lensflare)', mesh+' '+material, re.I):
         return 3
     return render_pass(mesh)
+
+
+def track(pkg, index, name):
+    data = pkg.properties(index)[0][name]
+    start = pkg.data.index(data, pkg.exports[index].offset)
+    tags, end = pkg.tags(start, start + len(data))
+    points = tags['Points']
+    offset = pkg.data.index(points, start, end) + 4
+    rows = []
+    for _ in range(struct.unpack_from('<I', points)[0]):
+        row, offset = pkg.tags(offset, end)
+        rows.append(row)
+    return rows
+
+
+def helicopter(directory, output):
+    """Export the relative Matinee transform keys and both independent rotor axes."""
+    pkg = Package(directory / 'Final_Salvatore_ArtData3.umap')
+    parts = {}
+    for i in range(46, 54):
+        actor = pkg.properties(i)[0]
+        component = actor['StaticMeshComponent']
+        parts[pkg.stem, component] = 4 if i <= 51 else i - 47
+    body = pkg.properties(51)[0]
+    with (output / 'flight.txt').open('w') as stream:
+        print(*body['Location'], body['Rotation'][1] * 360 / 65536, file=stream)
+        for actor, index, axis in [(52, 71, 2), (53, 75, 0)]:
+            props = pkg.properties(actor)[0]
+            m = np.array(matrix(_placement(pkg.exports[actor], props)))
+            direction = m[:, axis] / np.linalg.norm(m[:, axis])
+            first, last = track(pkg, index, 'FloatTrack')
+            rate = (last['OutVal']-first['OutVal']) / (last['InVal']-first['InVal'])
+            print(*props['Location'], *direction, rate, file=stream)
+        for pos, rot in zip(track(pkg, 64, 'PosTrack'), track(pkg, 64, 'EulerTrack'), strict=True):
+            if pos['InVal'] != rot['InVal']:
+                raise ValueError('Unpaired flight keys')
+            print(pos['InVal'], *(v for k in ('OutVal','LeaveTangent','ArriveTangent')
+                                  for row in (pos, rot) for v in row[k]), file=stream)
+    return parts
 
 
 def write_map(content, directory, output, limit):
@@ -285,11 +376,14 @@ def write_map(content, directory, output, limit):
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         staging = Path(temporary)
         build_map(content, directory, staging, limit)
+        if (staging / 'flight.txt').exists():
+            (staging / 'flight.txt').replace(output / 'flight.txt')
         for name in ('light.rgb', 'warehouse.bin', 'warehouse.json'):
             (staging/name).replace(output/name)
 
 
 def build_map(content, directory, output, limit):
+    dynamic = helicopter(directory, output) if directory.name == 'Salvatore' else {}
     stats = Counter()
     lib = MapLibrary(content, directory)
     meshes = {}
@@ -312,10 +406,17 @@ def build_map(content, directory, output, limit):
         for material, slot, verts in meshes[ref]:
             if slot < len(overrides) and overrides[slot]:
                 material = overrides[slot]
+            if directory.name == 'Salvatore' and '_NightRow_' in material:
+                # The outer dome is a lower detail alternative, not a second opaque sky.
+                continue
             tex = lib.texture(material)
             if not tex:
                 untextured[material or ref] += 1
             layer = pass_for(ref, material)
+            if layer == 1 and lib.masked(material):
+                layer = 2
+            if key in dynamic:
+                layer = dynamic[key]
             section = dict(material=material, slot=slot, texture=tex, layer=layer, vertices=len(verts))
             entry['sections'].append(section)
             batches[layer, tex].append((section, verts, m, key))
@@ -368,7 +469,7 @@ def check_map(output):
             raise ValueError('Incorrect map header')
         while header := f.read(16):
             layer, count, w, h = struct.unpack('<4I', header)
-            if (layer > 3 or not 0 < count <= 2000000 or count % 3
+            if (layer > (6 if (output / "flight.txt").exists() else 3) or not 0 < count <= 2000000 or count % 3
                     or not 0 < min(w, h) <= max(w, h) <= 4096):
                 raise ValueError('Invalid draw batch')
             f.seek(w*h*4, 1)

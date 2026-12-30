@@ -38,6 +38,14 @@ struct Environment {
         float d = kind == 1 ? density
                             : density * .001f *
                                   std::exp(std::clamp(falloff * (height - z) * .001f, -2.f, 2.f));
+        // Exponential height fog never reaches a solid wall. Match its half
+        // distance with fixed-function exponential fog including the clear near range.
+        if (kind == 2 && d > 0) {
+            float half = start + 1.f / (d * std::max(.001f, opacity));
+            glFogi(GL_FOG_MODE, GL_EXP);
+            glFogf(GL_FOG_DENSITY, .693147f / half);
+            return;
+        }
         glFogf(GL_FOG_START, start);
         glFogf(GL_FOG_END, start + std::clamp(1 / std::max(.000001f, d * opacity), 1900.f, 45000.f));
     }

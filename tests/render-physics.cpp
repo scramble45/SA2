@@ -165,6 +165,24 @@ int main() {
         }
     }
     prefs.preset(0);
+    {
+        View view(arena(11));
+        const auto &flight = view.level.flight;
+        assert(flight.keys.size() == 27);
+        assert((flight.at(0).pos - flight.at(30).pos).len() < .01f);
+        assert(flight.at(16.63f).pos.z < -110);
+        assert(flight.rotors[0].rate == -2880 && flight.rotors[1].rate == 2880);
+        Pawn camera;
+        camera.pos = {1200, -900, 732};
+        camera.yaw = .64f;
+        camera.pitch = .63f;
+        Post post;
+        for (int i : {0, 1}) {
+            view.scene(camera, referenceAspect, 0, i * 16.63f);
+            post.apply(&view.env);
+            saveScreen("flight-" + std::to_string(i));
+        }
+    }
     for (const std::string code : {"Lobby", "First_5min", "WaveDefence"}) {
         Arena scene{14, code, code};
         std::ifstream in("assets/" + scene.directory() + "camera.txt");
