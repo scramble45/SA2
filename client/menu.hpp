@@ -1300,14 +1300,25 @@ struct Lobby : Equipment {
             if (button(1030, 693, 248, 48, "TEST VOICE"))
                 sound.play(d.killStyle ? "sa1-Headshot" : "Headshot");
         } else if (category == 0) {
-            cycle("FIELD OF VIEW", d.fov, {"SA1   85", "SA2   90"});
-            labelAt(788, 380, 26, "QUICK PRESETS", gold);
-            if (button(790, 433, 230, 48, "ORIGINAL     SA1"))
+            int degrees = d.fieldOfView();
+            slider("FIELD OF VIEW", degrees, Options::minFov, Options::maxFov);
+            int actual = int(std::lround(360.f / pi * std::atan(horizontalTangent(degrees, stageAspect()))));
+            labelAt(788, 312, 22, "16:9 BASE     /     CURRENT HORIZONTAL VIEW   " +
+                    std::to_string(actual) + " DEG", muted);
+            int bx = 790;
+            for (int angle : {85, 90, 100, 110, 120}) {
+                if (button(bx, 355, 91, 44, std::to_string(angle), degrees == angle))
+                    degrees = angle;
+                bx += 99;
+            }
+            d.setFieldOfView(degrees);
+            labelAt(788, 441, 26, "QUICK PRESETS", gold);
+            if (button(790, 488, 230, 48, "ORIGINAL     SA1"))
                 d.style(0);
-            if (button(1030, 433, 248, 48, "REALITY     SA2"))
+            if (button(1030, 488, 248, 48, "REALITY     SA2"))
                 d.style(1);
-            labelAt(790, 515, 23, "CHANGES RESOLUTION, FIELD OF VIEW AND SOUND STYLE", muted);
-            labelAt(790, 557, 23, "SA1     1280 x 960          /          SA2     1280 x 720", paper);
+            labelAt(790, 567, 23, "CHANGES RESOLUTION, FIELD OF VIEW AND SOUND STYLE", muted);
+            labelAt(790, 609, 23, "SA1     1280 x 960          /          SA2     1280 x 720", paper);
         } else if (category == 1) {
             cycle("CONTROL PROFILE", d.profile, {"1", "2"});
             auto &c = d.input();

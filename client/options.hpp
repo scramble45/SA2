@@ -171,6 +171,13 @@ struct Options {
     int m4Sight = 0, ssaa = 0;
     Controls profiles[2];
     Controls &input() { return profiles[profile]; }
+    // Preserve the two values used by earlier settings files. Other
+    // selections store the horizontal angle at the 16:9 reference aspect.
+    static constexpr int minFov = 70, maxFov = 120;
+    int fieldOfView() const { return fov == 0 ? 85 : fov == 1 ? 90 : std::clamp(fov, minFov, maxFov); }
+    void setFieldOfView(int angle) {
+        fov = angle == 85 ? 0 : angle == 90 ? 1 : std::clamp(angle, minFov, maxFov);
+    }
     // Append to the persisted retail indices so saved caps keep their meaning.
     static constexpr int uncapped = 3;
     int cap() const { return fps == uncapped ? 0 : fps == 0 ? 120 : fps == 1 ? 84 : 62; }
@@ -227,7 +234,7 @@ struct Options {
         SETTING(hitStyle, 0, 1);
         SETTING(footStyle, 0, 1);
         SETTING(killStyle, 0, 1);
-        SETTING(fov, 0, 1);
+        SETTING(fov, 0, maxFov);
         SETTING(blood, 0, 1);
         SETTING(health, 0, 1);
         SETTING(hand, 0, 1);
@@ -282,6 +289,8 @@ struct Options {
             if (values.count(key) && values[key] >= low && values[key] <= high)
                 v = values[key];
         });
+        if (fov > 1 && fov < minFov)
+            fov = 1;
         for (auto &p : profiles)
             for (auto &k : p.keys)
                 if (!Controls::allowed(k))

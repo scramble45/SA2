@@ -133,6 +133,27 @@ int main() {
     assert(input.consume(M4A1, false, false, true) == Alternate);
     assert(input.consume(M4A1, false, false, true) == 0);
     Options initial;
+    assert(initial.fieldOfView() == 90);
+    Options angle;
+    for (int degrees = 70; degrees <= 120; ++degrees) {
+        angle.setFieldOfView(degrees);
+        assert(angle.write());
+        Options check;
+        check.read();
+        assert(check.fieldOfView() == degrees && !check.differentDisplay(initial));
+        if (degrees == 85 || degrees == 90)
+            assert(check.fov == (degrees == 90));
+    }
+    for (int invalid : {-1, 2, 69, 121}) {
+        std::ofstream(Options::path()) << "fov=" << invalid << "\n";
+        Options check;
+        check.read();
+        assert(check.fieldOfView() == 90);
+    }
+    angle.style(0);
+    assert(angle.fieldOfView() == 85);
+    angle.style(1);
+    assert(angle.fieldOfView() == 90);
     assert(initial.width == 1280 && initial.height == 720 && initial.mode == 1 && initial.cap() == 62);
     int table[][7] = {
         {0, 0, 0, 0, 0, 0, 0}, {0, 1, 1, 1, 1, 1, 1}, {1, 1, 2, 2, 2, 2, 1}, {1, 1, 3, 3, 3, 3, 2}};

@@ -39,7 +39,7 @@ void checkSpawnScene(const std::string &name) {
 }
 int main() {
     for (float aspect : {referenceAspect, 2560.f / 1080, 3440.f / 1440, 32.f / 9})
-        for (float fov : {75.f, 85.f, 90.f})
+        for (float fov : {70.f, 75.f, 85.f, 90.f, 103.f, 110.f, 120.f})
             assert(std::abs(horizontalTangent(fov, aspect) / aspect -
                             horizontalTangent(fov, referenceAspect) / referenceAspect) < .00001f);
     assert(SDL_Init(SDL_INIT_VIDEO) == 0);

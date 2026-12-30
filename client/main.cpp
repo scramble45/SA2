@@ -1286,7 +1286,7 @@ struct Game {
             sightSound(observedAim.aim.active);
         float ads = watching ? observedAim.aim.amount : self.hp && mounted ? precision.amount : 0;
         if (ads > 0) {
-            float base = prefs.fov ? 90.f : 85.f;
+            float base = prefs.fieldOfView();
             widening = ((camera.cm901 ? 57 : 38) - base) * ads;
         }
         bool sniper = self.hp && self.sniper();
@@ -1294,13 +1294,13 @@ struct Game {
         Vec bob = self.hp && !scoped ? localSteps.sample(fraction, prefs.weaponBob) : Vec{};
         camera.pos.z += bob.x;
         if (sniper) {
-            float base = prefs.fov ? 90.f : 85.f;
+            float base = prefs.fieldOfView();
             float angle = scope.camera.fov(scope.level, clock, base);
             if (scope.level || angle != base)
                 widening = angle - base;
         }
         if (watching && scoped)
-            widening = (camera.zoom == 2 ? 7.f : 20.f) - (prefs.fov ? 90.f : 85.f);
+            widening = (camera.zoom == 2 ? 7.f : 20.f) - prefs.fieldOfView();
         float kick = camera.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f;
         lastCamera = camera;
         lastCamera.pitch += kick;
@@ -1362,7 +1362,7 @@ struct Game {
         Vec forward = pick.direction, right = look(yaw + pi * .5f), up = cross(forward, right);
         right = right * std::cos(roll) - up * std::sin(roll);
         up = cross(forward, right);
-        float f = hud.width * .5f / horizontalTangent((prefs.fov ? 90 : 85) + widening, ratio);
+        float f = hud.width * .5f / horizontalTangent(prefs.fieldOfView() + widening, ratio);
         for (auto &[n, p] : pawns) {
             if (n == id || !p.hp || !self.hp)
                 continue;
@@ -1882,7 +1882,7 @@ int main(int argc, char **argv) try {
                             if (g.scope.level)
                                 speed /= 1.f + 3.f * g.scope.level; // SA2PlayerInput, sniper mode
                             if (g.precision.amount > 0) {
-                                float base = prefs.fov ? 90.f : 85.f;
+                                float base = prefs.fieldOfView();
                                 speed *= g.precision.world(base, g.self.cm901) / base;
                             }
                             if (ctrl.acceleration)

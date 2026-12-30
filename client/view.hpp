@@ -1221,7 +1221,7 @@ struct View {
             float distance = (p.eye() - Vec{-2463.153f, -548.694f, 1253.05f}).len();
             nearPlane = std::max(2.f, 105 - distance);
         }
-        lens((prefs.fov ? 90 : 85) + widening, aspect, nearPlane);
+        lens(prefs.fieldOfView() + widening, aspect, nearPlane);
         glRotatef(roll * 180 / pi, 1, 0, 0);
         glRotatef((p.pitch + kick) * 180 / pi, 0, 1, 0);
         glRotatef(-p.yaw * 180 / pi, 0, 0, 1);

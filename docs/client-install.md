@@ -113,6 +113,10 @@ For the TRG21, use v0.1.27 game data and a server advertising SR1. Merge the upd
 
 ## Graphics and upgrades
 
+Use **Options → Handling → Field of View** for a 70–120 degree slider or the 85, 90, 100, 110 and 120 shortcuts. Press **Apply** to save. The default stays at 90. The slider sets horizontal FOV at 16:9. Ultrawide shows extra scenery at the sides. Scope and sight magnification remain fixed.
+
+The inventory saves your character for each team, last team, primary, sidearm and melee weapon in `build/sa2-loadout.ini`. Keep that file and `build/sa2-settings.ini` when upgrading. Launch flags override the corresponding slots for that session.
+
 For v0.1.75, keep the v0.1.74 game files and merge the private `SA2-Update-v0.1.75.zip` into the installation root on Linux or Windows. Install the new client separately. The update adds local lighting for characters and weapons, scope glass and the original environment captures. The client falls back to simpler lighting and lens shading without these optional files. A full v0.1.75 installation already includes them.
 
 For v0.1.74, install the updated client and matching private game files on each machine. If you already have the full v0.1.73 data, extract `SA2-Update-v0.1.74.zip` alongside the existing `build` folder, merging folders and replacing changed files. This data update includes the weapons, CM901 attachment materials, combat HUD, and corrected ramp, wall and floor collision. It leaves the executable, configuration and settings alone. Without matching collision files, your client can disagree with the server about where you can walk.
