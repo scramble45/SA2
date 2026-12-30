@@ -38,6 +38,16 @@ Each of the 18 `build/assets/preview/<prefix>soldier.dyn` text files begins with
 
 The drag response is an approximation. The original preview sets actor physics to `PHYS_None`. Its physics asset is assigned, but no hair body explicitly enables `bAlwaysFullAnimWeight`. The check in `SA2Pawn` and the field descriptions in `Engine.u` exports 27983 and 28461 leave continuous physics blending unconfirmed. For the added motion the runtime assumes gravity of 980 mesh units per second squared, damping ratio 0.65, input scale 0.12, a cap of one third of each nominal angle and time steps of at most 1/120 s. It does not solve hair collisions or reproduce a native PhysX simulation.
 
+## Movement in a match
+
+The movement bank supplies the stride, weapon actions and secondary animation. The jump blend transfers the female rigs' hair and chest helper transforms relative to their animated head and upper spine into the active weapon pose. The gun keeps its grip during takeoff and landing.
+
+On top of those poses, each living player has a damped response to acceleration, braking, rotation, stance changes, takeoff and landing. Translation stays in world space until the pose is evaluated. The solver bends three spine segments and counter-rotates the neck and head at their posed pivots. Descendants and the weapon socket inherit each parent's rotation. The male skeletons have two bone orderings. The spine index in the movement bank determines the neck index. Gaps over 250 ms, large position corrections and abrupt turns reset the response.
+
+The swing caps come from the constraints in `PC_TP_Male_PhysicsAsset` (exports 63, 64, 68, 67 and 70) and `PC_TP_Female_PhysicsAsset` (104–108). The lower spine uses 10° on male rigs and 7° on female rigs. The next four caps are 10°, 5°, 5° and 10°. Response strengths, damping and distribution across the joints are estimates. Live players still use animation-driven arms and legs. The separate corpse solver takes over on death.
+
+Both the client and server apply the same correction before sampling the 23 damage nodes. `tests/locomotion.cpp` compares the rendered and server centers over 120 steps per character, checks the reparented tracks and compares the response at 30, 60, 144 and 240 Hz. Network timing and interpolation can still produce differences between peers.
+
 ### Verification
 
 For each generated pose, start from zero yaw, turn at 4 rad/s for 0.4 s and hold still. At 60 Hz the rifle idle test moved the most affected hair vertex by 6.51 mesh units on Leona and 4.07 on Viper relative to the same clip without drag. Across all nine preview clips for both characters the residual difference fell below 0.003 mesh units after one second at rest. Only matrices 31–34 on Leona and 11–13 and 15–17 on Viper changed. A separate test with identity transforms and a mirrored Y axis confirmed that the other 16 families' matrices stayed unchanged during the turn.

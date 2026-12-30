@@ -2,6 +2,62 @@
 #include "shared.hpp"
 
 namespace sa {
+// Inertial response of a living, animated pawn. Keep velocity changes in
+// world space until sampling, so turning the view cannot reverse momentum.
+// Components of sway are horizontal deflection and vertical compression.
+struct BodyMotion {
+    struct Spring {
+        Vec offset, speed;
+        void step(Vec impulse, float elapsed, float frequency) {
+            // Exact solution for constant acceleration over this interval.
+            // Solve about the forced equilibrium to avoid frame-rate bias.
+            const float d = frequency * .72f, w = frequency * .694f;
+            const float decay = std::exp(-d * elapsed);
+            const float c = std::cos(w * elapsed), s = std::sin(w * elapsed) / w;
+            const float stiffness = d*d + w*w;
+            Vec equilibrium = impulse * (1.f / (elapsed * stiffness));
+            Vec before = offset - equilibrium;
+            offset = (before * (c + d*s) + speed * s) * decay + equilibrium;
+            speed = (speed * (c - d*s) - before * (stiffness*s)) * decay;
+            if (offset.len() < .000001f && speed.len() < .00001f)
+                offset = speed = {};
+        }
+    };
+    Spring sway, twist;
+    Vec velocity, position;
+    float yaw = 0;
+    bool started = false, grounded = true, duck = false;
+
+    void update(const Pawn &p, float elapsed) {
+        const float turn = std::remainder(p.yaw - yaw, 2*pi);
+        if (!started || elapsed < 0 || elapsed > .25f || std::abs(turn) > pi/2 ||
+            (p.pos - position).len() > 64 + elapsed * std::max(p.vel.len(), velocity.len())) {
+            sway = twist = {};
+        } else if (elapsed > 0) {
+            Vec dv = p.vel - velocity;
+            // Free fall carries the entire skeleton. Only takeoff, impacts,
+            // changes in support and changes of stance bend the spine.
+            if (!p.ground && (!grounded || p.vel.z <= 0))
+                dv.z = 0;
+            const float stance = p.duck == duck ? 0.f : p.duck ? -180.f : 180.f;
+            dv.z = std::clamp(dv.z + stance, -900.f, 900.f);
+            sway.step({-dv.x * .007f, -dv.y * .007f, dv.z * .004f}, elapsed, 21.f);
+            twist.step({0, 0, -turn * 5.f}, elapsed, 25.f);
+        }
+        started = true;
+        velocity = p.vel;
+        position = p.pos;
+        grounded = p.ground;
+        duck = p.duck;
+        yaw = p.yaw;
+    }
+
+    Vec angles() const {
+        Vec f = look(yaw), right{-f.y, f.x, 0};
+        return {-sway.offset.dot(right), sway.offset.dot(f), twist.offset.z};
+    }
+};
+
 // Extra inertia from rotating a lobby actor. The pose already includes the
 // authored secondary motion, so a resting preview must pass through unmodified.
 class Dynamics {

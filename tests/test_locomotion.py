@@ -111,6 +111,16 @@ class Locomotion(unittest.TestCase):
                 joints = np.fromfile(f, JOINT, count)
                 self.assertTrue((joints['parent'][1:] < np.arange(1, count)).all())
                 self.assertTrue(np.isfinite(joints['pivot']).all())
+                female = '/f_' in prefix
+                neck = spine + (4 if female else 55)
+                self.assertEqual(labels[neck], 'Bip001-Neck001' if female else 'Bip001-Neck1')
+                self.assertEqual(labels[neck+1], 'Bip001-Head001' if female else 'Bip001-Head1')
+                self.assertEqual(joints['parent'][neck], spine+3)
+                self.assertEqual(joints['parent'][neck+1], neck)
+                if female:
+                    self.assertEqual((labels[9], labels[42]), ('Ani_Hair_Root', 'BoneHair_F_R03'))
+                    self.assertEqual(labels[94:96], ['Bone001-Breast-L001', 'Bone001-Breast-R001'])
+                    np.testing.assert_array_equal(joints['parent'][[9, 94, 95]], [8, 6, 6])
                 self.assertEqual(joints['upper'][helper], 1)
                 self.assertEqual(joints['upper'][labels.index('Bip001-L-Foot001')], 0)
                 aim = np.fromfile(f, '<f4', 12*count*7).reshape(6, 2, count, 7)

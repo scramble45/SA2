@@ -47,6 +47,7 @@ struct Locomotion : PoseBank {
         bool scoped = false, shotScoped = false;
         float shotStart = -100, primaryStart = 0;
         Matrices lastPrimary, primaryFrom;
+        BodyMotion body;
         Dynamics hair;
     };
   private:
@@ -364,6 +365,81 @@ struct Locomotion : PoseBank {
         }
     }
 
+    // Transfer the original jump's secondary tracks into the active gun
+    // stance. Both skin matrices have mirrored axes, so transpose cancels
+    // the old parent's rotation without changing the child's handedness.
+    void jumpHelpers() {
+        if (joints.size() != 117)
+            return;
+        auto attach = [&](int first, int last, int parent) {
+            const auto &from = extra[parent], &to = current[parent];
+            for (int i = first; i <= last; ++i)
+                for (int j = 0; j < 4; ++j) {
+                    Vec v = column(extra[i], j);
+                    if (j == 3)
+                        v = v - column(from, 3);
+                    Vec local{v.dot(column(from, 0)), v.dot(column(from, 1)), v.dot(column(from, 2))};
+                    setColumn(current[i], j, transform(to, local, j == 3));
+                }
+        };
+        attach(9, 42, 8);  // Ani_Hair_Root through BoneHair_F_R03
+        attach(94, 95, 6); // left and right chest helpers on Spine003
+    }
+
+    // Bend at the actual posed pivots. Inherit each correction through
+    // the hierarchy so hands, equipment and the head stay attached.
+    void applyMotion(const BodyMotion &motion) {
+        Vec angles = motion.angles();
+        float compression = motion.sway.offset.z;
+        if ((!angles.dot(angles) && !compression) || (joints.size() != 81 && joints.size() != 117))
+            return;
+        const bool female = joints.size() == 117;
+        // Male rigs with leg bones first place the spine at 17 instead of 3.
+        const size_t neck = spine + (female ? 4 : 55);
+        if (neck + 1 >= joints.size() || joints[neck].parent != spine + 3 ||
+            joints[neck + 1].parent != neck)
+            return;
+        const Matrix identity{1,0,0,0, 0,1,0,0, 0,0,1,0};
+        correction.resize(joints.size());
+        for (size_t i = 0; i < joints.size(); ++i) {
+            Matrix &change = correction[i];
+            change = i ? correction[joints[i].parent] : identity;
+            if (!joints[i].upper)
+                continue;
+            // PC_TP_{Male,Female}_PhysicsAsset. Lower spine has 10/7
+            // degrees of swing, mid 10, upper and neck 5, head 10.
+            float share = 0, flex = 0, swing = 0, twist = 0;
+            if (i == spine + 1) {
+                share = .55f; flex = .7f; swing = twist = female ? 7 : 10;
+            } else if (i == spine + 2) {
+                share = .35f; flex = -.3f; swing = 10; twist = 5;
+            } else if (i == spine + 3) {
+                share = .1f; flex = -.4f; swing = 5;
+            } else if (i == neck) {
+                share = -.4f; swing = twist = 5;
+            } else if (i == neck + 1) {
+                share = -.35f; swing = 10; twist = 20;
+            }
+            if (swing) {
+                Vec axis{angles.x * share, angles.y * share + compression * flex, 0};
+                float lateral = axis.len();
+                if (lateral > swing * pi / 180)
+                    axis = axis * (swing * pi / (180 * lateral));
+                axis.z = std::clamp(angles.z * share, -twist * pi / 180, twist * pi / 180);
+                float half = axis.len() * .5f;
+                Segment turn;
+                turn.axis = axis * (half > .00001f ? .5f * std::sin(half) / half : .5f);
+                turn.w = std::cos(half);
+                Vec pivot = transform(change, transform(current[i], joints[i].pivot));
+                for (int j = 0; j < 3; ++j)
+                    setColumn(change, j, turn.rotate(column(change, j)));
+                setColumn(change, 3, pivot + turn.rotate(column(change, 3) - pivot));
+            }
+            compose(current[i], change);
+        }
+        compose(current.back(), correction[helper]);
+    }
+
     void jump(State &state, const Pawn &p, float time, const World *world) {
         std::string prefix = jumps[state.jump];
         auto &start = clips.at(prefix + "Start");
@@ -396,18 +472,21 @@ struct Locomotion : PoseBank {
             PoseBank::sample(clips.at(ready(state.weapon, p.duck)), 0, current);
         Vec pivot = joints[spine].pivot;
         Vec shift = transform(extra[spine], pivot) - transform(current[spine], pivot);
+        // Preserve the unmodified walking pose for the landing crossfade.
+        if (p.ground)
+            correction = current;
+        jumpHelpers();
         for (size_t i = 0; i < bones; ++i) {
             if (i < joints.size() && !joints[i].upper)
                 std::swap(current[i], extra[i]);
             else {
-                extra[i] = current[i];
                 setColumn(current[i], 3, column(current[i], 3) + shift);
             }
         }
         if (p.ground) {
             // Blend the landing compression back into the current stride.
             float k = std::clamp((time - state.landed - .5f * land.seconds) / .15f, 0.f, 1.f);
-            blend(extra, k);
+            blend(correction, k);
         }
     }
 
@@ -566,6 +645,8 @@ struct Locomotion : PoseBank {
         }
         const auto *profile = aim.data() + (2 * weapon + (p.pitch < 0)) * joints.size();
         adjust(profile, std::min(1.f, std::abs(p.pitch) * 2 / pi), false);
+        s.body.update(p, delta);
+        applyMotion(s.body);
         s.hair.update(current, time, p.yaw);
         return true;
     }

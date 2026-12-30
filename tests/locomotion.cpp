@@ -1,4 +1,5 @@
 #include "footsteps.hpp"
+#include "hit_nodes.hpp"
 #include <cassert>
 using namespace sa;
 
@@ -144,7 +145,102 @@ static void rigidBlend() {
         }
 }
 
+static void response() {
+    Vec peak;
+    for (int fps : {240, 144, 60, 30}) {
+        BodyMotion motion;
+        Pawn p;
+        motion.update(p, 0);
+        for (int i = 1; i <= fps / 6; ++i) {
+            float k = 6.f * i / fps;
+            p.vel = {0, groundSpeed * k, 0};
+            p.yaw = .5f * k;
+            motion.update(p, 1.f / fps);
+        }
+        Vec a = motion.angles();
+        assert(a.x > .01f && a.z < -.005f);
+        if (fps == 240)
+            peak = a;
+        assert((peak - a).len() < .002f);
+        p.vel = {};
+        for (int i = 0; i < fps; ++i)
+            motion.update(p, 1.f / fps);
+        assert(motion.angles().len() < .00001f);
+        p.ground = false;
+        p.vel.z = -700;
+        motion.update(p, 1.f / fps);
+        p.ground = true;
+        p.vel = {};
+        motion.update(p, 1.f / fps);
+        motion.update(p, 1.f / fps);
+        assert(motion.sway.offset.z > 0);
+        p.pos.x += 500;
+        motion.update(p, 1.f / fps);
+        assert(!motion.sway.offset.len() && !motion.angles().len());
+    }
+}
+
+static void liveBody(Locomotion &m, const World &world, const Family &family, HitTables &tables) {
+    Pawn p;
+    p.character = &family - families.data();
+    HitGeometry geometry;
+    geometry.loadNodes("assets/movement/" + family.prefix() + "soldier", m.bones);
+    HitSkeleton::Pose server;
+    HitGeometry::Centers visible;
+    Locomotion::State actor;
+    for (int step = 0; step < 120; ++step) {
+        float time = step * dt;
+        p.yaw = std::clamp((step - 22) * .05f, 0.f, .9f);
+        p.pitch = .25f * std::sin(time * 4);
+        p.vel.y = step >= 4 && step < 30 ? groundSpeed : 0;
+        p.duck = step >= 33 && step < 45;
+        p.ground = step < 50 || step >= 95;
+        p.vel.z = p.ground ? 0 : jumpZ + gravityZ * (step - 50) * dt;
+        p.pos = p.pos + p.vel * dt;
+        m.evaluate(actor, p, time, &world, -1, 0);
+        valid(m);
+        geometry.place(visible, p, m.current);
+        tables.forPawn(p).sample(server, p, time, world);
+        for (size_t j = 0; j < visible.centers.size(); ++j)
+            assert((visible.centers[j] - server.centers[j]).len() < .01f);
+        if (step == 7 || step == 97) {
+            auto neutral = actor;
+            neutral.body = {};
+            m.evaluate(neutral, p, time, &world, -1, 0);
+            HitGeometry::Centers resting;
+            geometry.place(resting, p, m.current);
+            assert((visible.centers[0] - resting.centers[0]).len() > .05f);
+            assert((visible.centers[17] - resting.centers[17]).len() < .001f);
+        }
+    }
+    if (p.character < 6)
+        return;
+    // The jump helpers keep their animated local rotation under the gun stance.
+    actor = {};
+    p = {};
+    p.ground = false;
+    p.vel = {groundSpeed, 0, jumpZ + gravityZ * .1f};
+    m.evaluate(actor, p, .1f, &world, -1, 0);
+    PoseBank::Matrices authored;
+    auto &clip = m.clips.at("M_F_jump_Start");
+    m.PoseBank::sample(clip, .1f / clip.seconds, authored);
+    for (int joint : {9, 31, 42, 94, 95})
+        for (int x = 0; x < 3; ++x)
+            for (int y = 0; y < 3; ++y) {
+                auto local = [&](const auto &pose) {
+                    int parent = joint < 94 ? 8 : 6;
+                    return PoseBank::transform(pose[parent], Vec{float(x==0),float(x==1),float(x==2)}, false)
+                        .dot(PoseBank::transform(pose[joint], Vec{float(y==0),float(y==1),float(y==2)}, false));
+                };
+                assert(std::abs(local(m.current) - local(authored)) < .0001f);
+            }
+}
+
 int main() {
+    response();
+    HitTables tables;
+    tables.load("assets");
+    assert(tables.enabled);
     rigidBlend();
     footsteps();
     Pawn p;
@@ -300,13 +396,20 @@ int main() {
             assert(p.ground);
         }
 
+        liveBody(m, world, family, tables);
         // The two players must not share secondary hair state.
         p = {};
         apply(13);
         auto original = m.current;
+        Locomotion::State rigid;
+        m.evaluate(rigid, p, 13, &world, -1, 0);
+        rigid.hair = {};
         p.yaw = .5f;
         apply(13.05f);
-        bool moved = m.current != original;
+        assert(m.current != original); // Turning moves every upper body.
+        auto turned = m.current;
+        m.evaluate(rigid, p, 13.05f, &world, -1, 0);
+        bool moved = m.current != turned;
         if (moved)
             ++hair;
         bool hasHair = family.key == "f_red01" || family.key == "f_red02";
