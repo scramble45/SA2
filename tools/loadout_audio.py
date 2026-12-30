@@ -181,7 +181,20 @@ def build(content, output, inspect=False):
                               ('ak-reload', 103, reloads[0]), ('ak-empty-reload', 102, reloads[1])]:
         action = dict(sequence=clip['ArmAnimName'], seconds=clip['Duration'])
         write(key, ak, action['sequence'], timed_clip(anim, ak, action, export=export))
-    if len(manifest) != 31 or len({row.split()[0] for row in manifest}) != len(manifest):
+    m16 = bank('sa2_weapon_m16')
+    rifle = level.Package(weapons / 'SA2Weapon_M16.upk')
+    fire = tagged(rifle, 21, 'FireAnimData', array=True)[0]
+    emit(['m16-shot'], rifle.path(fire['Sound']))
+    for name in cue_waves(m16, 'sa2_weapon_m16.SA2_Weapon_AR_M16_fire_3p_Cue'):
+        key = 'm16-far' if '_far_' in name.lower() else 'm16-near'
+        write(key, m16, name, sfx.sound(m16, name))
+    anim = level.Package(next((root / 'Animation/Anim_Original').rglob('Anim_PC_FP_M16.upk')))
+    reloads = tagged(rifle, 21, 'ReloadAnimData', array=True)
+    for key, export, clip in [('m16-equip', 47, tagged(rifle, 21, 'EquipAnimData')),
+                              ('m16-reload', 37, reloads[0]), ('m16-empty-reload', 48, reloads[1])]:
+        action = dict(sequence=clip['ArmAnimName'], seconds=clip['Duration'])
+        write(key, m16, action['sequence'], timed_clip(anim, m16, action, export=export))
+    if len(manifest) != 37 or len({row.split()[0] for row in manifest}) != len(manifest):
         raise ValueError('Unexpected loadout clip set')
     (out / 'loadout.txt').write_text('\n'.join(manifest)+'\n', encoding='ascii')
     print(f'Exported {len(manifest)} stereo effects to {out}')

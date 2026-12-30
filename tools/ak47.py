@@ -14,33 +14,44 @@ CLIPS = [('idle', 'FP_Idle_AK', 91, 129, 10),
          ('select', 'FP_Select_AK', 101, 134, 1)]
 
 
-def build(archive, out):
+M16_CLIPS = [('idle', 'FP_Idle_M16', 45, 49, 1),
+             ('fire', 'FP_Fire_M16', 44, 58, 1),
+             ('reload', 'FP_Reload2_M16', 48, 59, 1),
+             ('reload1', 'FP_Reload1_M16', 37, 54, 1),
+             ('select', 'FP_Select_M16', 47, 56, 1),
+             ('postfire', 'FP_PostFire_M16', 46, 55, 1)]
+
+
+def build(archive, out, rifle='AK47'):
+    clips, expected = {'AK47': (CLIPS, {1, 3, 4, 7}), 'M16': (M16_CLIPS, {1, 2, 4})}[rifle]
     out.mkdir(parents=True, exist_ok=True)
-    pkg = models.Package(models.ANIMATION.with_name('Anim_PC_FP_AK47.upk'))
+    pkg = models.Package(models.ANIMATION.with_name(f'Anim_PC_FP_{rifle}.upk'))
     batches, joints = [], []
     for part in ('Upper', 'Barrel', 'Stock', 'Magazine'):
-        path = models.RIFLE.replace('M4A1', 'AK47').format(part)
+        path = models.RIFLE.replace('M4A1', rifle).format(part)
+        texture = path.replace('_L0.psk', '_D.tga')
+        if rifle == 'M16' and part == 'Stock':
+            path = path.replace('M16_Stock_000', 'M16_stock_000')
         table = models.chunks(archive.read(path))
         skeleton = models.skeleton(table)
         if not batches:
             bones = skeleton
         elif not np.array_equal(skeleton['f0'], bones['f0']):
-            raise ValueError('Different AK47 skeletons')
+            raise ValueError('Different rifle skeletons')
         weights = models.records(table, 'RAWWEIGHTS', '<f4,<u4,<u4')
         if not np.allclose(weights['f0'], 1):
-            raise ValueError('Expected rigid AK47 parts')
+            raise ValueError('Expected rigid rifle parts')
         selection = {}
-        texture = path.replace('_L0.psk', '_D.tga')
         batches.append(list(models.mesh(archive, path, selection=selection, slot_textures=[texture])))
         joint = np.full(len(weights), 255, dtype='u1')
         joint[weights['f1']] = weights['f2']
         joints.append(joint[sidearms.vertex_order(selection)])
     joints = np.concatenate(joints)
-    if set(joints) != {1, 3, 4, 7}:
-        raise ValueError('Unexpected AK47 weighted joints')
+    if set(joints) != expected:
+        raise ValueError('Unexpected weighted rifle joints')
     models.write(archive, out / 'weapon.bin', batches)
     joints.tofile(out / 'joints.bin')
-    animate(archive, out, bones, pkg, CLIPS, set(joints))
+    animate(archive, out, bones, pkg, clips, set(joints))
 
 
 def animate(archive, out, bones, pkg, clips, weighted, combined=False, blends=()):
@@ -129,3 +140,4 @@ if __name__ == '__main__':
         out = models.ROOT / 'build/assets/AK47'
         build(archive, out)
         hand_rigs(archive, out)
+        build(archive, out.parent / "M16", "M16")

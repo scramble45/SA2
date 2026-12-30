@@ -13,6 +13,21 @@ from tools import g400
 
 
 class AK47(unittest.TestCase):
+    def test_m16(self):
+        with TemporaryDirectory() as folder, source() as archive:
+            out = Path(folder)
+            build(archive, out, 'M16')
+            actions = [line.split()[0] for line in (out / 'motion.txt').read_text().splitlines()]
+            self.assertEqual(Counter(actions), dict(idle=241, fire=11, reload=110, reload1=103,
+                                                    select=34, postfire=60))
+            ids = np.fromfile(out / 'joints.bin', 'u1')
+            self.assertEqual(len(ids), 9907 * 3)
+            self.assertEqual(set(ids), {1, 2, 4})
+            for name, count in [('hands', 89), ('joints', 5)]:
+                data = np.fromfile(out / (name + '.frames'), '<f4').reshape(len(actions), count, 3, 4)
+                self.assertTrue(np.isfinite(data).all())
+                self.assertTrue(np.allclose(np.linalg.det(data[..., :3]), 1, atol=.001))
+
     def test_g400(self):
         with TemporaryDirectory() as folder, source() as archive:
             out = Path(folder)
