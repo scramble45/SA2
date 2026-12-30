@@ -2,6 +2,19 @@
 #include <cassert>
 using namespace sa;
 int main() {
+    {
+        Reticle reticle;
+        std::istringstream batch("0.1 0.51 1 0");
+        assert(reticle.read(batch) && reticle.frame() == 5);
+        Pawn shooter;
+        shooter.ak47 = true;
+        reticle.update(shooter, 0, Movement::Grounded, false);
+        assert(reticle.frame() == 8 && !reticle.spread.fired);
+        for (auto bad : {"-1 0 0 0", "0 1.1 0 0", "0 0 2 0", "0 0 0", "0 0 0 0 junk"}) {
+            std::istringstream input(bad);
+            assert(!reticle.read(input));
+        }
+    }
     World world("build/assets/warehouse.txt");
     world.boxes = {{{-500, -500, -100}, {500, 500, 0}}};
     Pawn p;

@@ -24,6 +24,12 @@ struct PredictedCamera {
 struct Reticle {
     WeaponSpread spread;
     bool jumped = false;
+    bool read(std::istream &in) {
+        std::string extra;
+        return (in >> spread.movement >> spread.firing >> spread.fired >> jumped) &&
+               spread.movement >= 0 && spread.movement <= 2 && spread.firing >= 0 &&
+               spread.firing <= 1 && !(in >> extra);
+    }
     void update(const Pawn &p, int keys, Movement motion, bool takeoff) {
         jumped = motion == Movement::Falling && (jumped || takeoff);
         spread.update(p, keys, jumped || motion == Movement::Climbing);

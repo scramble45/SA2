@@ -36,7 +36,9 @@ def connect(stack, nick):
     print(conn.version(), a.hostname, a.port, flush=True)
     stream = stack.enter_context(conn.makefile('rwb'))
     send(stream, 'SA2R4 '+nick)
-    expect(stream, 'W')
+    welcome = expect(stream, 'W')
+    if nick == 'CheckA' and 'SP1' in welcome:
+        send(stream, 'CQ_Spread')
     return stream
 
 
@@ -65,6 +67,10 @@ with contextlib.ExitStack() as sessions:
     send(alice, 'I 1 65 0 0')
     state = expect(bob, 'S', lambda row: 'CheckA' in row and 'CheckB' in row and row[10]=='1')
     assert state[6]=='2' and int(state[21])<30
+    assert 'SP1' not in state
+    owner = expect(alice, 'S', lambda row: 'CheckB' in row and row[10] == '1')
+    assert owner[-5] == 'SP1' and (float(owner[-3]) > 0 or owner[-2] == '1')
+    print('Owner spread correction and legacy snapshot compatibility passed.')
     for peer in (bob, alice):
         send(peer, 'CQ_LeaveRoom')
         expect(peer, 'SA_LeaveRoom')

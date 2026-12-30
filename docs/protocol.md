@@ -39,3 +39,7 @@ Selecting a public room sends `CQ_JoinRoom <id> <family>` on the game connection
 A client choosing the AK47 sends `CQ_Primary AK47` after its greeting and before creating or joining a room. The server only accepts M4A1 or AK47 outside a room. M4A1 remains the default. Leaving clears the choice. Slot zero remains the primary slot.
 
 Snapshots with at least one AK47 include a trailing `AK <mask>` after the pawn rows. Bit zero refers to the first row. The bit stays set when that player switches to a sidearm or knife. For active AK47s the wire encodes the remaining draw and reload times as equivalent M4A1 times so older SA2R4 clients can animate them. New clients restore the AK47 durations before playing the animations. Damage, weapon timing and spread are determined on the server.
+
+### Owner crosshair correction
+
+A server advertising `W <id> SP1` accepts `CQ_Spread` once the connection has a name. The request enables a private suffix on periodic snapshots, following the optional AK bitmask. The suffix `SP1 <movement> <firing> <fired> <jumped>` contains two spread values and two Boolean flags for the receiving player. The server updates spread before firing, so the final shot in a tick can leave an impulse pending for the next tick. The client replays pending movement inputs and preserves the confirmed firing value and impulse. The initial ready snapshot and snapshots for clients that skip negotiation retain the old layout. On servers without SP1 the client uses the local shot counter fallback.

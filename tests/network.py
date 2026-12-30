@@ -43,7 +43,9 @@ with ExitStack() as stack:
         stream = stack.enter_context(sock.makefile('rb'))
         option = f'CQ_Primary {primary}\n' if primary else ''
         sock.sendall(f'SA2R4 {name}\n{option}CQ_CreateRoom {room} 1 -1\n'.encode())
-        pid = expect(stream, b'W')[1]
+        welcome = expect(stream, b'W')
+        assert b'SP1' in welcome
+        pid = welcome[1]
         created = expect(stream, b'SA_CreateRoom')
         assert created[2:]==[b'0', b'1']
         sock.sendall(b'CQ_JoinRoom '+created[1]+b'\n')
@@ -106,12 +108,19 @@ with ExitStack() as stack:
     observer.sendall(b'CQ_JoinRoom '+rooms[b'other'][0]+b' 1\n')
     assert listing.readline().split()[2]==b'0'
     assert b'Observer' in until(c,lambda line:b'Observer' in line)
+    s1.sendall(b'CQ_Spread\n')
     x = float(snap[11])
     for i in range(1, 18):
         s1.sendall(f'I {i} 65 0 0\n'.encode())
         time.sleep(.017)
     snap = until(b, lambda line: b'Alice 17 ' in line)
     assert float(snap[11]) > x + 20 and int(snap[21]) < 30
+
+    assert b'SP1' not in snap
+    owner = until(a, lambda line: b'Alice 17 ' in line and b'SP1' in line)
+    assert owner[-7:-4] == [b'AK', b'1', b'SP1']
+    assert 0 <= float(owner[-4]) <= 2 and 0 < float(owner[-3]) <= 1
+    assert owner[-2] in (b'0', b'1') and owner[-1] in (b'0', b'1')
 
     # Reuse the same TCP connection. The old room's queued jump and high
     # sequence must not affect the first command after rejoining.

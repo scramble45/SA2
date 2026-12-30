@@ -9,7 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
-    bool ak47 = false;
+    bool ak47 = false, sendSpread = false;
     int chats = 0;
     int requests = 0, mapID = 1, character = -1;
     std::deque<Input> queue;
@@ -149,7 +149,13 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + "\n";
+                    c.output += "W " + std::to_string(c.id) + " SP1\n";
+                    return true;
+                }
+                if (tag == "CQ_Spread") {
+                    if (in >> extra)
+                        return false;
+                    c.sendSpread = true;
                     return true;
                 }
                 if (c.room.empty()) {
@@ -345,8 +351,18 @@ int main(int argc, char **argv) try {
                         p.seq = p.action.seq = 0;
                     }
                     c.output += room.notifications;
-                    if (room.loaded.count(id))
+                    if (room.loaded.count(id) && !snap.empty()) {
                         c.output += snap;
+                        if (c.sendSpread) {
+                            // Only the owner needs the full precision reticle state.
+                            const auto &p = room.players.at(id);
+                            std::ostringstream tail;
+                            tail << std::setprecision(9) << " SP1 " << p.spread.movement << ' '
+                                 << p.spread.firing << ' ' << p.spread.fired << ' ' << p.jumped << '\n';
+                            c.output.pop_back();
+                            c.output += tail.str();
+                        }
+                    }
                 }
             room.notifications.clear();
             if (frame == 0)

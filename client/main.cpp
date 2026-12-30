@@ -176,8 +176,15 @@ struct Game {
             feed(speaker, msg);
             return true;
         }
-        if (kind == "W")
-            return id == 0 && bool(in >> id) && id > 0;
+        if (kind == "W") {
+            if (id || !(in >> id) || id <= 0)
+                return false;
+            std::string capability;
+            while (in >> capability)
+                if (capability == "SP1")
+                    stream.output += "CQ_Spread\n";
+            return true;
+        }
         if (kind == "SA_CreateRoom") {
             int number, code, map;
             if (!(in >> number >> code >> map) || code < 0)
@@ -357,10 +364,17 @@ struct Game {
                 return false;
         unsigned rifles = 0;
         std::string extension;
-        if (in >> extension) {
-            if (extension != "AK" || !(in >> rifles) || rifles >= (1u << n) || in >> extension)
+        Reticle authoritative;
+        in >> extension;
+        if (extension == "AK") {
+            if (!(in >> rifles) || rifles >= (1u << n))
                 return false;
+            extension.clear();
+            in >> extension;
         }
+        bool hasSpread = extension == "SP1";
+        if (!extension.empty() && (!hasSpread || !authoritative.read(in)))
+            return false;
         for (int i = 0; i < n; i++) {
             Pawn &p = rows[i];
             if (!label(p.name, 16) || p.team < 0 || p.team > 1 || !std::isfinite(p.dead) ||
@@ -515,9 +529,21 @@ struct Game {
         updated = clock;
         while (!pending.empty() && pending.front().seq <= self.seq)
             pending.pop_front();
+        if (hasSpread)
+            reticle = authoritative;
         if (!end)
-            for (auto i : pending)
-                predicted.step(world, self, i);
+            for (auto i : pending) {
+                bool takeoff = hasSpread && (i.keys & Jump) && world.canJump(self);
+                Movement motion = predicted.step(world, self, i);
+                if (hasSpread && self.hp)
+                    reticle.update(self, i.keys, motion, takeoff);
+            }
+        // Pending inputs predict movement, but cannot confirm shots or
+        // consume the server's pending firing impulse during a long round trip.
+        if (hasSpread) {
+            reticle.spread.firing = authoritative.spread.firing;
+            reticle.spread.fired = authoritative.spread.fired;
+        }
         for (auto it = view.corpses.begin(); it != view.corpses.end();)
             if (!state.count(it->first) || state.at(it->first).hp || state.at(it->first).dead < 5)
                 it = view.corpses.erase(it);
