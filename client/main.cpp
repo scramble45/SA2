@@ -123,6 +123,7 @@ struct Game {
     std::map<int, RemotePose> shown;
     PredictedCamera predicted;
     Reticle reticle;
+    SceneClock sceneClock;
     std::deque<Input> pending;
     Pawn self;
     int id = 0, tick = 0, a = 0, b = 0, goal = 0, end = 0, seq = 0;
@@ -393,6 +394,7 @@ struct Game {
                 locatedKill = true;
                 killWeapon = e.rocket ? M4A1 : 3;
                 killNotice(pawns.at(e.owner).name, victim.name, false, e.victim, dir);
+                view.impacts[e.victim].scale = Impact::radialScale((center - e.pos).len(), blastRadius);
             }
         }
         return true;
@@ -622,6 +624,7 @@ struct Game {
         }
         if (kind == "SN_EndBattle") {
             inBattle = false;
+            sceneClock = {};
             spectator = {};
             observedAim = {};
             objective = {};
@@ -1308,7 +1311,7 @@ struct Game {
         float kick = camera.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f;
         lastCamera = camera;
         lastCamera.pitch += kick;
-        view.scene(camera, ratio, kick, tick * dt + clock - updated, clock, widening, roll);
+        view.scene(camera, ratio, kick, sceneClock.sample(tick, clock, updated), clock, widening, roll);
         AimPick pick{camera.eye(), look(camera.yaw, camera.pitch + kick), self.team};
         float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
         for (auto &[pid, p] : pawns)
@@ -1835,7 +1838,7 @@ int main(int argc, char **argv) try {
                     Uint64 before = SDL_GetPerformanceCounter();
                     g.clock = float(before - start) / SDL_GetPerformanceFrequency();
                     float frameTime = g.clock - last;
-                    float delta = std::min(.1f, frameTime);
+                    float delta = std::clamp(frameTime, 0.f, .25f);
                     bool activity = false;
                     last = g.clock;
                     SDL_Event ev;
@@ -2018,7 +2021,9 @@ int main(int argc, char **argv) try {
                         break;
                     }
                     if (g.started >= 0 && g.inBattle)
-                        accum += delta;
+                        // The server retains at most six inputs and repeats held
+                        // movement between packets. Avoid predicting discarded inputs.
+                        accum += std::min(delta, 6 * dt);
                     while (accum >= dt) {
                         accum -= dt;
                         int keys = 0;

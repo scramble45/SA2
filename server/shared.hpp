@@ -178,6 +178,7 @@ constexpr float ladderSpeed = 300;
 constexpr float groundSpeed = 330, crouchedPct = .43f, accelRate = 3000, jumpZ = 566, superJumpZ = 10;
 // Game config values unavailable in the supplied build. Keep the existing estimates.
 constexpr float gravityZ = -1500, walkSpeed = 180;
+constexpr float blastRadius = 400; // Shared by G400 and RPG7 in the current damage model.
 enum class Movement { Grounded, Falling, Climbing, Inactive };
 struct Pawn {
     int character = 0, weapon = M4A1;

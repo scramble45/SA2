@@ -62,19 +62,34 @@ struct Impact {
     bool head = false;
     Vec point{};
     bool located = false;
+    float scale = 1;
+    // SA2Pawn.GetRadialImpulseScale, using the explosion's damage radius.
+    static float radialScale(float distance, float radius) {
+        return radius > 0 ? std::clamp(1.f - distance / (2 * radius), 0.f, 1.f) : 0;
+    }
     Vec impulse(bool supported) const {
         // Default__SA2Weapon and the three AT_Original weapon archetypes.
-        return dir * (25.f * (supported ? 1.f : 300.f));
+        return dir * (25.f * scale * (supported ? 1.f : 300.f));
     }
 };
 struct Corpse {
     static constexpr float step = 1.f / 120;
-    std::array<Vec, 18> pos{}, prev{};
+    Rig::Pose pos{}, prev{}, lastPose{};
     std::array<Segment, 18> bones{};
-    std::array<float, 18> radii{};
+    using Weights = std::array<float, 18>;
+    // tools/ragdoll.py inverse_masses, relative to the pelvis. Keep RIG1 files usable.
+    static constexpr Weights maleMassInv = {
+        1.00000f, 0.70204f, 1.52827f, 2.07597f,
+        7.42024f, 5.50265f, 6.26478f, 7.42024f, 5.50265f, 6.26478f,
+        4.15502f, 2.17019f, 3.44705f, 14.28854f, 4.15502f, 2.17019f, 3.44705f, 14.28854f};
+    static constexpr Weights femaleMassInv = {
+        1.00000f, 1.37017f, 2.88946f, 2.23025f,
+        6.42098f, 6.43225f, 7.98954f, 6.42098f, 6.43225f, 7.98954f,
+        3.19412f, 1.86137f, 2.99273f, 9.09267f, 3.19412f, 1.86137f, 2.99273f, 9.09267f};
+    Weights radii{}, inv = maleMassInv;
     struct Joint {
         int a, b;
-        float lo, hi;
+        float lo, hi, share;
     };
     std::vector<Joint> links;
     std::vector<const Box *> near;
@@ -94,6 +109,7 @@ struct Corpse {
         auto &rest = rig.pose(frame);
         yaw = p.yaw;
         bool female = p.character >= 6;
+        inv = female ? femaleMassInv : maleMassInv;
         float upper = female ? 4.34 : 5.34, fore = female ? 3.13 : 4.46, thigh = female ? 7.46 : 7.85,
               calf = female ? 5.66 : 6.81;
         radii = {12,    14,   9,     female ? 8.66f : 11.14f,
@@ -138,7 +154,7 @@ struct Corpse {
             prev[target] = prev[target] - impulse * step;
         auto link = [&](int a, int b, float low = 1, float high = 1) {
             float len = (rest[a] - rest[b]).len() * .7f;
-            links.push_back({a, b, len * low, len * high});
+            links.push_back({a, b, len * low, len * high, inv[a] / (inv[a] + inv[b])});
         };
         for (int i = 1; i < 18; i++)
             link(Rig::parent[i], i);
@@ -166,13 +182,28 @@ struct Corpse {
         link(4, 14, .84f, 1.1f);
         link(7, 10, .84f, 1.1f);
         link(11, 15, .48f, 3.1f);
+        // Unilateral contacts for free limb joints against the trunk, head and
+        // other limbs. Never force the source animation apart in its rest pose.
+        for (int a : {5, 6, 8, 9, 11, 12, 13, 15, 16, 17}) {
+            for (int b = 0; b < a; ++b) {
+                if (Rig::parent[a] == b || Rig::parent[Rig::parent[a]] == b)
+                    continue;
+                float gap = std::min(radii[a] + radii[b], (rest[a] - rest[b]).len() * .7f);
+                links.push_back({a, b, gap, 1e9f, inv[a] / (inv[a] + inv[b])});
+            }
+        }
+        lastPose = pos;
         update(rig);
     }
     void update(const Rig &rig) {
+        // The high refresh path samples between complete, constrained
+        // poses. Verlet's prev is velocity history and may lie inside a wall.
+        auto visible = [&](int i) {
+            return turn(frozen ? pos[i] : lastPose[i] + (pos[i] - lastPose[i]) * float(remainder), -yaw);
+        };
         for (int i = 1; i < 18; i++) {
             int a = Rig::parent[i];
-            bones[i].align(rig.pose(frame)[a], rig.pose(frame)[i], turn(pos[a], -yaw),
-                           turn(pos[i], -yaw));
+            bones[i].align(rig.pose(frame)[a], rig.pose(frame)[i], visible(a), visible(i));
         }
     }
     Vec skin(const Rig::Skin &v, Vec rest) const {
@@ -243,6 +274,56 @@ struct Corpse {
             prev[i] = pos[i] - speed;
         }
     }
+    // Swept interior supports catch bars and edges that fit between two joints.
+    // A support is a point on the segment, not an independent simulated mass.
+    void limb(int a, const Rig::Pose &before) {
+        int b = a + 1;
+        float r = std::min(radii[a], radii[b]);
+        Vec old = before[b] - before[a];
+        int count = 2 * std::clamp(int(std::ceil(std::max(old.len(), (pos[b] - pos[a]).len()) /
+                                               (2 * r))), 1, 10);
+        for (const Box *box : near) {
+            auto outside = [&](float x, float y, float u, float v, float lo, float hi) {
+                return std::min({x, y, u, v}) >= hi + r || std::max({x, y, u, v}) <= lo - r;
+            };
+            if (outside(before[a].x, before[b].x, pos[a].x, pos[b].x, box->lo.x, box->hi.x) ||
+                outside(before[a].y, before[b].y, pos[a].y, pos[b].y, box->lo.y, box->hi.y) ||
+                outside(before[a].z, before[b].z, pos[a].z, pos[b].z, box->lo.z, box->hi.z))
+                continue;
+            // Start at the middle to avoid turning a broad, flat contact
+            // into a strike at one end merely due to sample ordering.
+            for (int sample = 0; sample < count - 1; ++sample) {
+                int j = count / 2 + (sample % 2 ? -(sample + 1) / 2 : sample / 2);
+                float v = float(j) / count, u = 1 - v;
+                Vec start = before[a] + old * v;
+                Vec now = pos[a] * u + pos[b] * v;
+                Vec travel = now - start, normal, push;
+                float t = 1;
+                if (sweep(*box, start, travel, r, t, normal))
+                    push = normal * (.002f - (1 - t) * travel.dot(normal));
+                else {
+                    push = penetration(*box, now, r);
+                    if (push.dot(push) < 1e-10f)
+                        continue;
+                    normal = push.unit();
+                }
+                // Project the contact onto both ends in proportion to their
+                // inverse masses and leverage. Remove only incoming normal speed.
+                float denom = inv[a] * u * u + inv[b] * v * v;
+                float wa = inv[a] * u / denom, wb = inv[b] * v / denom;
+                float inward = std::min(0.f, (now - prev[a] * u - prev[b] * v).dot(normal));
+                Vec history = push + normal * inward;
+                pos[a] = pos[a] + push * wa;
+                pos[b] = pos[b] + push * wb;
+                prev[a] = prev[a] + history * wa;
+                prev[b] = prev[b] + history * wb;
+            }
+        }
+    }
+    void contacts(const Rig::Pose &before) {
+        for (int a : {4, 5, 7, 8, 10, 11, 14, 15})
+            limb(a, before);
+    }
     void simulate(const World &world) {
         if ((pos[0] - center).len() > 48) {
             center = pos[0];
@@ -253,25 +334,35 @@ struct Corpse {
                     box.hi.z >= center.z - 225 && box.lo.z <= center.z + 225)
                     near.push_back(&box);
         }
+        auto checkpoint = pos;
         for (int i = 0; i < 18; i++) {
             Vec last = pos[i];
             pos[i] = last + (last - prev[i]) * .991f + Vec{0, 0, gravityZ * step * step};
             prev[i] = last;
             continuous(i, last);
         }
-        auto checkpoint = pos;
+        contacts(checkpoint);
+        for (int i = 0; i < 18; ++i)
+            continuous(i, checkpoint[i]);
+        checkpoint = pos;
         for (int it = 0; it < 8; it++) {
             for (auto &joint : links) {
                 int a = joint.a, b = joint.b;
                 Vec d = pos[b] - pos[a];
-                float length = std::max(d.len(), .0001f);
+                float squared = d.dot(d);
+                if (squared >= joint.lo * joint.lo && squared <= joint.hi * joint.hi)
+                    continue;
+                if (squared < 1.e-8f)
+                    d = {0, .0001f, 0};
+                float length = d.len();
                 Vec correction = d * (1 - std::clamp(length, joint.lo, joint.hi) / length);
-                float share = a < 3 && b >= 3 ? .22f : .5f;
+                float share = joint.share;
                 pos[a] = pos[a] + correction * share;
                 pos[b] = pos[b] - correction * (1 - share);
             }
             if (it % 2 == 0)
                 continue;
+            contacts(checkpoint);
             for (int i = 0; i < 18; i++) {
                 continuous(i, checkpoint[i]);
                 for (auto box : near) {
@@ -296,10 +387,11 @@ struct Corpse {
     void advance(const Rig &rig, const World &world, float delta) {
         if (frozen)
             return;
-        remainder += 120.0 * std::clamp(delta, 0.f, .1f);
+        remainder += 120.0 * std::clamp(delta, 0.f, .25f);
         while (remainder >= 1.0 - 1e-5 && !frozen) {
+            lastPose = pos;
             simulate(world);
-            remainder -= 1;
+            remainder = std::max(0., remainder - 1);
         }
         update(rig);
     }

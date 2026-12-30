@@ -4,6 +4,26 @@
 #include <map>
 
 namespace sa {
+// Scenery follows match time. A late snapshot can report an earlier time
+// than we showed last frame. Ease out drift without rewinding animated props.
+struct SceneClock {
+    int lastTick = -1;
+    double seconds = 0, last = 0;
+    float sample(int tick, float now, float received) {
+        double target = tick / 60.0 + std::max(0.f, now - received);
+        if (lastTick < 0 || tick < lastTick || now < last)
+            seconds = target;
+        else {
+            double elapsed = now - last;
+            seconds += elapsed;
+            seconds += std::clamp(target - seconds, -.10 * elapsed, .10 * elapsed);
+        }
+        lastTick = tick;
+        last = now;
+        return float(seconds);
+    }
+};
+
 // SA2DeathCameraWork uses separate position and rotation clocks. Camera.ini
 // was not supplied, so the distances, speeds, pitch and exponents are estimates.
 struct DeathCamera {

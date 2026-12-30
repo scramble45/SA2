@@ -5,6 +5,24 @@
 using namespace sa;
 int main() {
     {
+        for (int hz : {5, 30, 60, 144, 1000}) {
+            SceneClock scene;
+            float last = scene.sample(60, 0, 0);
+            for (int frame = 1; frame <= hz * 3; ++frame) {
+                float now = float(frame) / hz;
+                // Deliver a snapshot 100 ms late, then resume normal cadence.
+                int tick = frame < hz ? 60 : frame < hz * 2 ? 114 : 180;
+                float at = frame < hz ? 0 : frame < hz * 2 ? 1 : 2;
+                float t = scene.sample(tick, now, at);
+                assert(t > last && t - last >= .899f / hz && t - last <= 1.101f / hz);
+                assert(scene.sample(tick, now, at) == t);
+                last = t;
+            }
+            assert(std::abs(last - 4) < .0001f);
+            assert(scene.sample(0, 3.1f, 3.1f) == 0); // Reset on a new series.
+        }
+    }
+    {
         CombatHud hud;
         Pawn enemy;
         enemy.id = 8;

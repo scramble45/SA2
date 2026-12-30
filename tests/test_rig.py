@@ -1,5 +1,7 @@
 """Validate the on-disk 18-joint corpse rigs against the original body streams."""
 
+import re
+import sys
 from struct import Struct
 import unittest
 
@@ -35,6 +37,20 @@ def read_rig(name):
 
 @unittest.skipUnless((OUT / 'soldier.rig').exists(), 'Build with python3 tools/ragdoll.py first')
 class RigTests(unittest.TestCase):
+    def test_mass_distribution(self):
+        sys.path.insert(0, str(OUT.parents[1]))
+        try:
+            from tools.ragdoll import inverse_masses, models
+        finally:
+            sys.path.pop(0)
+        if not models.SOURCE.exists():
+            self.skipTest('Source physics assets unavailable')
+        source = (OUT.parents[1] / 'client/ragdoll.hpp').read_text()
+        for gender in ('Male', 'Female'):
+            data = source.split('Weights ' + gender.lower() + 'MassInv = {', 1)[1].split('}', 1)[0]
+            values = [float(s) for s in re.findall(r'(\d+\.\d+)f', data)]
+            np.testing.assert_allclose(values, inverse_masses(models.SOURCE, gender), atol=5.1e-6)
+
     def test_rest_mesh(self):
         for prefix in FAMILIES:
             name = prefix + 'soldier'

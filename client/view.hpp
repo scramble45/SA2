@@ -1322,6 +1322,8 @@ struct View {
             bool supported = p.ground || world.trace(p.pos + Vec{0, 0, 1}, {0, 0, -1}, 9.01f) <= 9;
             corpse.init(rig, world, p, impact.impulse(supported), impact.head, frame,
                         impact.located ? &impact.point : nullptr);
+            // The first frame can straddle death or the last animation key.
+            delta = std::clamp(autoRespawnDelay - p.dead - frame / 6.f, 0.f, delta);
         }
         corpse.advance(rig, world, delta);
         for (int j : {0, 2, 11, 15})

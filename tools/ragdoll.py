@@ -57,6 +57,53 @@ def head_offset(content, gender):
     raise ValueError(f'Missing head body in {path}')
 
 
+def inverse_masses(content, gender):
+    """Map UE3 body masses onto the reduced joints. Common density and scale cancel."""
+    stem = 'PC_TP_' + gender
+    pkg = models.Package(content / characters.PC / 'PC_Third_Person' / stem / (stem + '_PhysicsAsset.upk'))
+    names = joint_names(gender)
+    support = {names[0]: [0], names[1]: [1], names[2]: [2], names[3]: [3],
+               'Bip001-Spine001': [0, 1], 'Bip001-Spine003': [1, 2]}
+    for side, arm, leg in [('L', 4, 10), ('R', 7, 14)]:
+        support[f'Bip001-{side}-Clavicle001'] = [2, arm]
+        for joint in (arm, arm + 1, leg, leg + 1, leg + 2):
+            support[names[joint]] = [joint, joint + 1]
+        support[names[arm + 2]] = [arm + 2]
+    masses = np.zeros(len(names))
+    for i, obj in pkg.exports.items():
+        if obj.kind != 'RB_BodySetup':
+            continue
+        props, _ = pkg.properties(i)
+        anchors = support.pop(props['BoneName'], None)
+        if anchors is None:
+            continue  # Hair has a separate solver.
+        raw = props['AggGeom']
+        start = pkg.data.index(raw, obj.offset, obj.offset + obj.size)
+        end = start + len(raw)
+        shapes, _ = pkg.tags(start, end)
+        volume = 0.
+        for key in ('BoxElems', 'SphereElems', 'SphylElems'):
+            if key not in shapes:
+                continue
+            pos = pkg.data.index(shapes[key], start, end)
+            count, = unpack_from('<I', pkg.data, pos)
+            pos += 4
+            for _ in range(count):
+                shape, pos = pkg.tags(pos, end)
+                if key == 'BoxElems':
+                    volume += shape['X'] * shape['Y'] * shape['Z']
+                else:
+                    radius = shape['Radius']
+                    volume += np.pi * radius**2 * (shape.get('Length', 0.) + 4 * radius / 3)
+        if not np.isfinite(volume) or volume <= 0:
+            raise ValueError('Unsupported body shape for ' + props['BoneName'])
+        # URB_BodyInstance::UpdateMassProperties scales each body before distribution.
+        masses[anchors] += volume**.75 * np.clip(props.get('MassScale', 1.), .01, 100.) / len(anchors)
+    if support or np.any(masses <= 0):
+        raise ValueError('Incomplete physics bodies for ' + gender)
+    return masses[0] / masses
+
+
 def segment_map(bones, gender):
     """Map weighted bones to the child index of the corresponding physical segment."""
     names = joint_names(gender)

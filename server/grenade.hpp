@@ -210,10 +210,10 @@ struct G400 {
             return 0;
         Vec offset = p.pos + Vec{0, 0, p.height() * .5f} - pos;
         float distance = offset.len();
-        if (distance >= 400 ||
+        if (distance >= blastRadius ||
             (distance > 0 && world.trace(pos, offset * (1 / distance), distance) < distance))
             return 0;
-        return 260 * std::min(1.f, (400 - distance) / 300);
+        return 260 * std::min(1.f, (blastRadius - distance) / (blastRadius - 100));
     }
 };
 } // namespace sa
