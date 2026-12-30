@@ -1,0 +1,38 @@
+#include "light_volume.hpp"
+#include <cassert>
+using namespace sa;
+int main() {
+    auto compare = [](Vec a, Vec b) { assert((a - b).len() < .001f); };
+    const unsigned char encoded[] = {0, 128, 255, 129};
+    compare(LightVolume::radiance(encoded), {2.f, 256.f / 255, 0.f});
+    auto sun = look(1, .65f);
+    assert(!LightVolume("assets/missing/").at({}, sun).sampled);
+    LightVolume warehouse("assets/");
+    assert(warehouse.bands[0].points.size() == 2965);
+    auto warm = warehouse.at({2156.84f, -223.465f, 1312}, sun);
+    auto cool = warehouse.at({-1283.353f, 412.775f, 1246.9f}, sun);
+    assert(warm.sampled && warm.visibility < .01f && warm.ambient.x > warm.ambient.z);
+    assert(cool.sampled && cool.visibility > .99f && cool.ambient.x < cool.ambient.z);
+    assert(!warehouse.at({0, 0, -100000}, sun).sampled);
+    int points = 0, sampled = 0;
+    for (const auto &arena : arenas) {
+        std::string path = "assets/" + arena.directory();
+        LightVolume volume(path);
+        World world(path + "warehouse.txt");
+        int coverage = 0;
+        for (const auto &team : world.starts)
+            for (const auto &spawn : team) {
+                ++points;
+                auto light = volume.at(spawn.pos + Vec{0, 0, 70}, sun);
+                if (!light.sampled)
+                    continue;
+                ++coverage;
+                assert(light.visibility >= 0 && light.visibility <= 1);
+                assert(std::isfinite(light.ambient.len()) && std::isfinite(light.diffuse.len()));
+                assert(std::abs(light.direction.len() - 1) < .001f);
+            }
+        assert(coverage > 0);
+        sampled += coverage;
+    }
+    std::cout << "Light volumes sampled at " << sampled << "/" << points << " spawn positions\n";
+}

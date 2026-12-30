@@ -36,3 +36,11 @@ The [archive report](archives.md) records the outer package evidence. These find
 The conversion interprets coefficient bytes with gamma 2.2 and combines the three directional components at equal weights, corresponding to a flat tangent-space normal. It estimates sunlight from the dominant light's color and elevation. The shadow transition uses byte values 120–135 around the midpoint of the distance map. These are renderer choices. The original shader response, normal-mapped specular lighting, exposure and post-processing have not been reproduced exactly.
 
 The inventory describes scene actors and does not apply them a second time to the baked illumination. The atlas does not supply dynamic shadows for moving players.
+
+## Lighting moving meshes
+
+Epic's [UE3 Lightmass character lighting](https://docs.unrealengine.com/udk/Three/Lightmass.html#Character%20lighting) describes dense indirect samples above walkable surfaces and a second coarse grid. The shipped SA2Pawn declares a DynamicLightEnvironmentComponent at line 29. Run `python3 tools/light_volume.py` after extracting the game. This creates a `light-volume.bin` next to each static atlas. Older packs still use constant mesh lighting.
+
+In the supplied 870/109 Level exports, the lighting array ends 73 zero bytes before the export boundary. The converter validates the enclosing box, count and sample size together. It ignores the duplicate object-only sublevel bake found across three maps. Warehouse ArtData export 640 has 2,965 samples with radius 282.84. The three Salvatore art levels and persistent grid together have 2,883. The LV01 header stores the count and the dominant directional light's linear RGB intensity. Each 33-byte record contains XYZ, radius, two direction pairs, three packed color values and a shadow flag.
+
+Characters, bodies and first-person weapons now sample the volume in world space. Nearby probes contribute by squared distance inside their radius, favoring fine probes over the broad grid. All 202 installed PvP spawns had coverage at 70 units above the floor. The packed color interpretation, direction reconstruction, interpolation and reduction to one diffuse direction plus ambient are approximations. This does not reproduce UE3's full light environment or per-pixel dynamic shadowing.

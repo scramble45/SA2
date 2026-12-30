@@ -1,5 +1,6 @@
 #pragma once
 #include "blood.hpp"
+#include "light_volume.hpp"
 #include "materials.hpp"
 #include "ragdoll.hpp"
 #include "render.hpp"
@@ -219,6 +220,7 @@ struct Flight {
 };
 struct LevelView {
     Flight flight;
+    LightVolume volume;
     using Select = void(APIENTRY *)(GLenum);
     Select active = (Select)SDL_GL_GetProcAddress("glActiveTexture");
     Select client = (Select)SDL_GL_GetProcAddress("glClientActiveTexture");
@@ -231,7 +233,7 @@ struct LevelView {
         glDeleteTextures(1, &atlas);
         glDeleteTextures(textures.size(), textures.data());
     }
-    explicit LevelView(std::string path) {
+    explicit LevelView(std::string path) : volume(path) {
         if (!active || !client)
             throw std::runtime_error("OpenGL multitexture is required");
         glEnableClientState(GL_VERTEX_ARRAY);
@@ -518,6 +520,30 @@ struct View {
         glLightModelfv(GL_LIGHT_MODEL_AMBIENT, k);
         glLightfv(GL_LIGHT0, GL_DIFFUSE, d);
     }
+    void actorLight(Vec pos, const Pawn *firstPerson = nullptr) {
+        Vec sun = env.sun.len() > .1f ? env.sun : Vec{-.446f, .568f, .692f};
+        auto sample = level.volume.at(pos, sun);
+        Vec key = sun;
+        if (sample.sampled) {
+            auto a = sample.ambient, d = sample.diffuse;
+            GLfloat fill[] = {a.x, a.y, a.z, 1}, direct[] = {d.x, d.y, d.z, 1};
+            glLightModelfv(GL_LIGHT_MODEL_AMBIENT, fill);
+            glLightfv(GL_LIGHT0, GL_DIFFUSE, direct);
+            key = sample.direction;
+            if (firstPerson) {
+                // The arms use a separate projection with no camera rotation.
+                Vec f = look(firstPerson->yaw, firstPerson->pitch);
+                Vec r = look(firstPerson->yaw + pi * .5f);
+                key = {key.dot(f), key.dot(r), key.dot(cross(f, r))};
+            }
+        } else if (firstPerson) {
+            key = {-.4f, -.54f, 1};
+            light(.91f, .75f);
+        } else
+            light(.92f, .73f);
+        GLfloat dir[] = {key.x, key.y, key.z, 0};
+        glLightfv(GL_LIGHT0, GL_POSITION, dir);
+    }
     void scene(const Pawn &p, float aspect, float kick, float time = 0) {
         glClearColor(.69, .79, .87, 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -606,7 +632,7 @@ struct View {
         corpse.advance(rig, world, delta);
         for (int j : {0, 2, 11, 15})
             shadow(world, corpse.pos[j], j < 3 ? 30 : 18);
-        light(.92f, .73f);
+        actorLight(corpse.pos[1]);
         size_t j = 0;
         std::vector<Vertex> temp;
         for (size_t i = 0; i + 4 < m.soldier.size(); ++i) {
@@ -637,6 +663,7 @@ struct View {
                (f - keys[i - 1]) / (keys[i] - keys[i - 1]);
     }
     void actor(const Pawn &p, float time, float shotAge = 100) {
+        actorLight(p.pos + Vec{0, 0, p.height() * .55f});
         glPushMatrix();
         glTranslatef(p.pos.x, p.pos.y, p.pos.z);
         glRotatef(p.yaw * 180 / pi, 0, 0, 1);
@@ -648,7 +675,6 @@ struct View {
             glTranslatef(-model.rig.centers[0].x, -model.rig.centers[0].y, 0);
         auto &soldier = model.soldier;
         modelDetail(soldier, model.detail);
-        light(.92f, .73f);
         bool moving = std::hypot(p.vel.x, p.vel.y) > 5;
         bool swap = p.hp && p.weapon != M4A1;
         Model &attachment = p.weapon == USP45 ? pistol : knife;
@@ -738,9 +764,7 @@ struct View {
         if (prefs.hand)
             glScalef(1, -1, 1);
         modelDetail(p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife, detail[p.weapon]);
-        GLfloat direction[] = {-.4f, -.54f, 1, 0};
-        glLightfv(GL_LIGHT0, GL_POSITION, direction);
-        light(.91f, .75f);
+        actorLight(p.eye(), &p);
         const auto &spec = loadout[p.weapon];
         auto &track = p.weapon == USP45 ? usp : p.weapon == Gurkha ? kukri : motion;
         float idle = p.weapon == M4A1 ? 8.f : p.weapon == USP45 ? 10.666667f : 28.f;
