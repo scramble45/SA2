@@ -1,6 +1,6 @@
 # Original client startup
 
-The question is whether a lobby endpoint alone lets build 00052 start a match. This remains unverified.
+In the isolated Proton tests below, build 00052 stopped at a CodeMon error before the local lobby accepted any connection. Native Windows behavior and retail protocol compatibility remain open questions.
 
 * REA identified the launcher PE resources as `ev_c28712d8c3f373bb89b0689f3114550d3e929c6b1d42c2487e518d4e79e43921`. See [archive evidence](archives.md) for digests. The game PE resource reader rejected an incompletely file-backed resource range. The Hopper provider exited with code 72 on this host. No native decompilation result is claimed.
 * Local UTF-16LE string inspection plus `objdump -d -M intel` shows the launcher referencing the command-line strings `-LobbyServerIP=`, `-LobbyServerPort=` and `-MessengerServerDomain=` at instructions 0x4081b5, 0x4081d4 and 0x4081f3. The script packages describe separate lobby, messenger and match flows. This does not establish the lobby wire format.
@@ -43,3 +43,38 @@ The probe passes the launcher's lobby arguments to the original executable and c
 These tests leave open whether the native argument parser used those settings or how startup behaves with native Windows or external services. The original files remain unchanged.
 
 There is also a protocol gap. SA2Server #39428 declares separate lobby and messenger endpoints. RestoreLobbyServerConfig calls the native GetFirstLobbyServerIP and GetFirstLobbyServerPort functions. SA2RoomSystem.StartAsClient subsequently starts a separate game connection with map, mode, battle and room data. Our [SA2R4 server](protocol.md) expects a text greeting from the replacement client. The stock transport and handshake remain unverified.
+
+## Windows comparison
+
+Build `make build/SA2-Startup-Check.exe` with x86_64-w64-mingw32-g++ or use the local build. Put the checker next to `SuddenAttack2.exe` in a writable copy of the **original** game folder. The Windows replacement ZIP has a different layout. On Windows 11, double-click the checker for Win64. For Win32, run `.\SA2-Startup-Check.exe --win32` in PowerShell. No Python or client configuration is needed.
+
+The checker verifies the selected game's SHA-256 against [the two supplied copies](archives.md), tests its own temporary loopback TCP listener, then launches the original game with the lobby and messenger arguments. It observes the game for up to 30 seconds and leaves a running game open. Each run replaces `SA2-check-64.txt` or `SA2-check-32.txt` beside the checker. The report contains a hash, local port, dialog timing, process status and TCP connection count. It records no payloads. The listener closes any connection it accepts. It cannot play a match. The checker only listens on loopback. On Windows, the game itself can still use other network connections. Use an offline test machine to match the Proton runs.
+
+On Linux, run the same Windows checker inside the isolated desktop. Omit `SA2_RENDER_NODE` for the software-rendered test. Choose the actual render node for a DXVK test.
+
+```sh
+make build/SA2-Startup-Check.exe
+SA2_RENDER_NODE=/dev/dri/renderD128 tools/proton-check.sh windows-check
+SA2_RENDER_NODE=/dev/dri/renderD128 tools/proton-check.sh windows-check --win32
+```
+
+### Evidence from build 00052
+
+REA GNU objdump file headers identify the PE architectures. The launcher is a separate 32-bit program. The [archive hashes](archives.md) identify the exact game binaries.
+
+| Executable | Architecture | REA evidence |
+| --- | --- | --- |
+| SuddenAttack2.exe | i386 | `ev_b5a6dddb01ead350233686b95d15e41ef52468d996f6d073f7ea4d26de83092e` |
+| Win32/SA2.exe | i386 | `ev_bd065f10025e324bc14ecaf79959c462721f7b12a898253c94d89e36ab132018` |
+| Win64/SA2.exe | x86-64 | `ev_9ab60fd4a4e3f971880bcdb6d5c944fdedf31b99a2eba6fadf0ca5f2b0593365` |
+
+The following measurements come from the checker under GE-Proton11-20 with DXVK on a Radeon RX 7900 XTX. Times are one sample per build, with windows polled every 100 ms. The exit codes here are the Windows child process status. The earlier table shows the shell status from Proton.
+
+| Game | First CodeMon Error | Game exit | Windows status | Additional TCP connections |
+| --- | ---: | ---: | --- | ---: |
+| Win64 | 902 ms | 5875 ms | `0xc0000005` | 0 |
+| Win32 | 1101 ms | 6955 ms | `0x1` | 0 |
+
+The Win64 [access violation](https://learn.microsoft.com/en-us/shows/Inside/C0000005) occurred after the error dialog. It does not explain why both builds displayed that dialog. Filtering each Proton loader log by the game's process ID showed MSVCR100, MSVCR120, MSVCP120, D3D9, DirectInput 8, X3DAudio, XAPOFX, Bink and PhysX extensions loading on both architectures. Neither game logged a module import error or wrote a UE3 game log.
+
+DXVK detected the Radeon for both games. Switching from software rendering removed the earlier 32-bit Vulkan enumeration failure. Giving the private namespace a resolvable hostname removed its hostname warning. A Win64 comparison with GE-Proton9-20 also reached the same error. These changes left the connection count at zero. No supported fix for the underlying startup failure was identified. The offline environment cannot distinguish a required external service from a runtime compatibility issue.

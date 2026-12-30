@@ -20,6 +20,8 @@ build/sa2-client.exe: $(CLIENT) $(SHARED) tools/windows_tls.sh | build
 	WIN_CXX=$(WIN)-g++ bash tools/windows_tls.sh $(FLAGS) $< -o $@ $$( $(WIN)-sdl2-config --cflags --libs ) -lopengl32 -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
 build/sa2-server.exe: $(SERVER) $(SHARED) | build
 	$(WIN)-g++ $(FLAGS) -static $< -o $@ -lws2_32
+build/SA2-Startup-Check.exe: tools/stock_check.cpp server/net.hpp | build
+	$(WIN)-g++ $(FLAGS) -static -s $< -o $@ -lws2_32 -lbcrypt
 build/SDL2.dll: | build
 	cp /usr/$(WIN)/bin/SDL2.dll $@
 data:

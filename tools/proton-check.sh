@@ -9,10 +9,19 @@ case "${1:-}" in
     win32) exe=Binaries/Win32/SA2.exe ;;
     local-lobby32) exe=Binaries/Win32/SA2.exe ;;
     local-lobby) exe=Binaries/Win64/SA2.exe ;;
+    windows-check) exe=SA2-Startup-Check.exe ;;
     win64) exe=Binaries/Win64/SA2.exe ;;
-    *) echo 'Usage: tools/proton-check.sh launcher|win32|win64|local-lobby|local-lobby32 [game arguments...]' >&2; exit 2 ;;
+    *) echo 'Usage: tools/proton-check.sh launcher|win32|win64|local-lobby|local-lobby32|windows-check [game arguments...]' >&2; exit 2 ;;
 esac
-test -x "$proton/proton" && test -f "$game/$exe" || { echo "Missing Proton or game files" >&2; exit 1; }
+test -x "$proton/proton" && test -d "$game/Binaries" || { echo "Missing Proton or game files" >&2; exit 1; }
+graphics=(--setenv LIBGL_ALWAYS_SOFTWARE 1 --setenv PROTON_USE_WINED3D 1)
+if [[ -n ${SA2_RENDER_NODE:-} ]]; then
+    [[ $SA2_RENDER_NODE =~ ^/dev/dri/renderD[0-9]+$ && -c $SA2_RENDER_NODE ]] ||
+        { echo "Expected a GPU render node in /dev/dri" >&2; exit 2; }
+    # DXVK needs read-only driver metadata and a render device, not the host desktop.
+    graphics=(--ro-bind /sys /sys --dev-bind "$SA2_RENDER_NODE" "$SA2_RENDER_NODE"
+              --setenv DXVK_LOG_LEVEL info --setenv DXVK_LOG_PATH /local)
+fi
 run=$(mktemp -d "$PWD/work/probe-$1-XXXXXX")
 mode=$1
 shift
@@ -31,7 +40,11 @@ mkdir -p "$run"/{pfx,home,steam,game/SA2Game/Logs}
 # Proton needs a writable dist.lock. Protect the originals, including logs.
 cp -a --reflink=auto "$proton/." "$run/proton"
 cp -a --reflink=auto "$game"/{Binaries,SuddenAttack2.*,nmcogame.dll} "$run/game/"
-exec bwrap --die-with-parent --new-session --unshare-all --clearenv \
+if [[ $mode == windows-check ]]; then
+    cp "build/$exe" "$run/game/"
+fi
+test -f "$run/game/$exe"
+exec bwrap --die-with-parent --new-session --unshare-all --hostname localhost --clearenv \
     --ro-bind /usr /usr --ro-bind /etc /etc --symlink /usr/bin /bin \
     --symlink /usr/lib /lib --symlink /usr/lib /lib64 --proc /proc --dev /dev \
     --tmpfs /tmp --tmpfs /run --dir /run/user --dir /run/user/1000 \
@@ -45,8 +58,7 @@ exec bwrap --die-with-parent --new-session --unshare-all --clearenv \
     --chdir /local/game --setenv STEAM_COMPAT_DATA_PATH /local/pfx \
     --setenv STEAM_COMPAT_CLIENT_INSTALL_PATH /local/steam \
     --setenv SteamAppId 0 --setenv SteamGameId 0 --setenv PROTON_LOG 1 \
-    --setenv PROTON_LOG_DIR /local --setenv LIBGL_ALWAYS_SOFTWARE 1 \
-    --setenv PROTON_USE_WINED3D 1 \
+    --setenv PROTON_LOG_DIR /local "${graphics[@]}" \
     xvfb-run -a -s '-screen 0 1280x800x24' /bin/bash -c '
     ip address show lo
     if test -x /local/server; then
@@ -73,7 +85,9 @@ exec bwrap --die-with-parent --new-session --unshare-all --clearenv \
     shift
     /local/proton/proton run "$exe" "$@" > /local/stdout 2>&1 &
     p=$!
-    for i in $(seq 1 15); do
+    polls=15
+    [[ $exe == */SA2-Startup-Check.exe ]] && polls=30
+    for i in $(seq 1 "$polls"); do
         sleep 2
         xwininfo -root -tree > /local/windows.$i
         if ! kill -0 $p 2>/dev/null; then wait $p; echo "Proton exit $?" | tee /local/result; break; fi
@@ -81,6 +95,11 @@ exec bwrap --die-with-parent --new-session --unshare-all --clearenv \
     done
     grep -hiE "error|warning|Sudden|SA2" /local/windows.* | sort -u
     tail -c 800 /local/stdout
+    if [[ $exe == */SA2-Startup-Check.exe ]]; then
+        cat /local/game/SA2-check-*.txt
+        grep -q "^Additional TCP connections:" /local/game/SA2-check-*.txt || exit 1
+        grep -q "^Additional TCP connections: 0" /local/game/SA2-check-*.txt && exit 3
+    fi
     if test -f /local/server.log; then
         kill -0 "$server" || { echo "Server stopped. Test inconclusive."; exit 1; }
         after=$(grep -c "^Accepted a TCP connection" /local/server.log)
