@@ -14,8 +14,9 @@ struct Room : Match {
     void notice(std::string key, int id) { notifications += key + " " + std::to_string(id) + "\n"; }
     std::string startNotice(bool fresh) const {
         return "SN_StartBattle " + std::to_string(captain) + " " + std::to_string(battle) +
-               (fresh ? " 1 " : " 0 ") + arena(mapID).source() + " SA2Game.SA2TeamGame " +
-               std::to_string(limit) + " 600\n";
+               (fresh ? " 1 " : " 0 ") + arena(mapID).source() +
+               (sites ? " SA2Game.SA2TeamBombGame " : " SA2Game.SA2TeamGame ") +
+               std::to_string(limit) + (sites ? " 140\n" : " 600\n");
     }
     bool enter(int id, const std::string &name, std::string &reply, int character = -1) {
         if (!join(id, name, character))
@@ -139,7 +140,10 @@ struct Room : Match {
         return true;
     }
     void advance() {
-        if (!battle || loaded.empty()) {
+        if (!battle || loaded.empty() ||
+            (sites && !ticks && std::any_of(players.begin(), players.end(), [](const auto &entry) {
+                return !entry.second.bot && !entry.second.active;
+            }))) {
             grenadeEvents.clear();
             return;
         }

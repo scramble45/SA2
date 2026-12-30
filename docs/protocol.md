@@ -22,7 +22,7 @@ Tests in `tests/lobby.cpp` and `tests/network.py` cover the flow between these p
 
 ## Additional maps and families
 
-The shared catalog in `server/catalog.hpp` enumerates the 13 maps with two-team starts. The game server loads collision and navigation independently of graphics. Map IDs 1 and 4 come from SA2ServerDev, and the other numbers are local. All available maps currently use team deathmatch. In particular, 3Supply's five-round 140-second script preset is still missing. A room keeps its map until the last human leaves. A request for the wrong map returns the current map number, and the client reports which map to select.
+The shared catalog in `server/catalog.hpp` enumerates the 13 maps with two-team starts. The game server loads collision and navigation independently of graphics. Map IDs 1 and 4 come from SA2ServerDev, and the other numbers are local. The default service runs team deathmatch. The opt-in B1 service supports the 3Supply round preset. A room keeps its map until the last human leaves. A request for the wrong map returns the current map number, and the client reports which map to select.
 
 The family field accepts −1 for auto assignment or a zero-based index in the catalog. The server honors the preferred team and model when this maintains team balance. Two friends preferring the same team will be placed on opposite teams. A client missing a remote model falls back to that team's default. Each snapshot ends a pawn record with its family, weapon, draw timer, heavy attack and empty reload flags. Button mask bits 9–10 select a slot (0 retains the current weapon), and bit 11 requests a secondary attack. The kill event includes the weapon, victim ID and impact direction for [local death physics](ragdoll-rig.md). See the [loadout notes](loadout.md) and [sidearm animations](sidearms.md).
 
@@ -81,7 +81,7 @@ A client with gesture files sends `CQ_HS1` when the welcome lists `HS1`. Active 
 
 ### Bomb-mode placement checks
 
-Run `make check-bomb-sites` with the extracted game and generated map collision. This builds private site tables in `build/objectives`. They are currently used by the offline simulation test only. Live matches still use team deathmatch.
+Run `make check-bomb-sites` with the extracted game and generated map collision. This builds private site tables in `build/objectives`. The local server loads them with the optional objective switch below. Fly still uses team deathmatch.
 
 * SA2ServerDev lines 194–201 set map 4 to a target of five rounds and 140 seconds. The 3Supply LD exports 715 and 716 define B and A. A has two convex boxes, including a narrow extension shared by ASupply. The exporter rejects hulls without all eight axis-aligned corners. Site presence does not establish which game modes a map supported.
 * Engine.u Volume line 44 checks the actor center. The simulation adds half the current pawn height to the foot position. [UE3 AVolume::Encompasses](https://github.com/CodeRedModding/UnrealEngine3/blob/601d6a1f50a0a4a67e3ee0c352333783408d1ba7/Development/Src/Engine/Src/UnPhysic.cpp#L2674-L2695) uses a brush point check. The simulation uses the transformed convex bounds, so exact boundary behavior remains unverified.
@@ -94,4 +94,13 @@ The offline round test uses the generated 3Supply collision and both objective s
 
 SA2TeamBombGamePlayerController lines 117–188 check a 100-unit view trace and apply a quarter-second server allowance. The simulation uses 405 ticks for standard defusing and 285 for Techkit or the no-kit fallback. It approximates the two hidden defuse meshes with scaled oriented bounds and checks static occlusion. The package test reads the actual mesh bounds and kit defaults.
 
-SA2TeamBombGameNoServer lines 284–334 and 382–413 supply the elimination and timeout rules. Blue wins simultaneous elimination before planting, red wins afterward. A solo human skips the pre-plant elimination check. The simulation allows the last round tick to complete a plant, replaces the round deadline with the fuse, and resolves fuse expiration before same-tick defusing. These edge orderings are implementation choices. Live room selection, round series, inventory, action replication, effects and UI remain unconnected.
+SA2TeamBombGameNoServer lines 284–334 and 382–413 supply the elimination and timeout rules. Blue wins simultaneous elimination before planting, red wins afterward. A solo human skips the pre-plant elimination check. The simulation allows the last round tick to complete a plant, replaces the round deadline with the fuse, and resolves fuse expiration before same-tick defusing. These edge orderings are implementation choices. Client room selection, kit inventory, effects and UI remain unconnected.
+
+### B1 objective rooms
+
+Run `build/sa2-server --assets build/assets --bomb-sites build/objectives` after `make check-bomb-sites`. This adds B1 to the welcome. The standard hosted server starts without this switch. The following messages are extensions of the replacement protocol.
+
+* Send `CQ_Bomb1 1` before browsing or reserving to select objective rooms, or `CQ_Bomb1 0` for team deathmatch. Room names remain globally unique. Only map 4 supports this preset. The room accepts human players before battle and waits for all participants to load. The start notice identifies SA2Game.SA2TeamBombGame, goal 5 and time 140.
+* Hold bit 16384 in the normal input to attempt planting as red or defusing as blue. Players have standard kits. Objective use suppresses gunfire while handling the objective. The server checks placement and aim. Kills count toward personal statistics. Dead players wait for the next round.
+* Each periodic snapshot is preceded by `B1 tick round remaining fuse site x y z planter defuser result pause progress`. Durations are ticks at 60 Hz. Site 0 is A, 1 is B and 2 means no plant. Positions use world coordinates. Actor IDs default to −1. Result values 0–5 mean playing, red elimination win, blue elimination win, timeout, explosion and defuse. Progress is private to the receiving player.
+* SA2ServerImp lines 580–601 compare each team's accumulated wins plus draws to the target. The current simulation has decisive rounds only. The first team to five wins ends the series. The three-second round pause, six-second final result, disabled spawn protection and no mid-match joining are reconstruction choices. Team switching at halftime and empty-team termination remain unimplemented.

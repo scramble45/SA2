@@ -1,5 +1,6 @@
 #pragma once
 #include "grenade.hpp"
+#include "bomb_round.hpp"
 #include "awards.hpp"
 #include "hit_nodes.hpp"
 #include <map>
@@ -74,6 +75,7 @@ struct Fighter : Pawn {
     bool bot = false, active = true;
     Input action;
     KillAwards awards;
+    BombRound::Kit kit = BombRound::Standard;
     unsigned killFlags = 0;
     HitSkeleton::Pose pose;
     G400Hand grenade;
@@ -125,6 +127,17 @@ struct Match {
     HitTables *hitTables = nullptr;
     std::map<int, Fighter> players;
     int scores[2] = {}, ticks = 0, intermission = 0, limit, fill;
+    static constexpr int objectiveUse = 1 << 14;
+    std::optional<BombSites> sites;
+    BombRound objective;
+    int roundPause = 0;
+    int roundNumber() const { return scores[0] + scores[1] + (objective.winner() < 0); }
+    void enableBomb(BombSites data) {
+        if (!players.empty() || (data.zones[0].empty() && data.zones[1].empty()))
+            throw std::runtime_error("Bomb mode requires an empty room and a site");
+        sites = std::move(data);
+        limit = 5; // SA2ServerDev.InGame3Supply
+    }
     std::mt19937 rng, awardRandom{726};
     bool firstBlood = false;
     std::string events;
@@ -188,7 +201,7 @@ struct Match {
         p.hp = 100;
         p.setArmor(100);
         p.dead = 0;
-        p.shield = 4.f;
+        p.shield = sites ? 0.f : 4.f;
         p.action = {p.seq, 0, p.yaw, 0};
         p.route.clear();
         p.seen = 0;
@@ -269,6 +282,7 @@ struct Match {
                 p.awards.revenge = -1;
         grenades.erase(std::remove_if(grenades.begin(), grenades.end(),
                                       [id](const G400 &g) { return g.owner == id; }), grenades.end());
+        objective.actions.erase(id);
         players.erase(id);
     }
     void remove(int id) {
@@ -501,7 +515,7 @@ struct Match {
         ++killer.kills;
         // SA2TeamGame.ScoreKill locks both team scores at the first goal.
         // The rest of this tick can still award individual grenade kills.
-        if (!intermission && ++scores[killer.team] >= limit)
+        if (!sites && !intermission && ++scores[killer.team] >= limit)
             intermission = 360;
     }
     bool applyHit(Fighter &p, Vec dir, Impact impact) {
@@ -724,6 +738,35 @@ struct Match {
             }
         }
     }
+    std::string bombState(int id) const {
+        const auto &b = objective;
+        auto a = b.actions.find(id);
+        Vec point = b.planted ? b.planted->point : Vec{};
+        std::ostringstream out;
+        out << "B1 " << ticks << ' ' << roundNumber() << ' ' << b.remaining << ' ' << b.fuse
+            << ' ' << (b.planted ? b.planted->site : BombSites::None) << ' ' << point << ' '
+            << b.planter << ' ' << b.defuser << ' ' << int(b.result) << ' ' << roundPause << ' '
+            << (a == b.actions.end() ? 0 : a->second.ticks) << '\n';
+        return out.str();
+    }
+    bool usingObjective(const Fighter &p) const {
+        return (p.action.keys & objectiveUse) && !p.holdingG400 && !p.reload && !p.draw &&
+               p.cool <= 0 && p.team == int(objective.planted.has_value());
+    }
+    void resolveObjective() {
+        std::vector<BombRound::Actor> actors;
+        for (const auto &[id, p] : players)
+            if (p.active)
+                actors.push_back({p, p.kit, usingObjective(p), p.bot});
+        objective.step(world, *sites, actors);
+        int winner = objective.winner();
+        if (winner < 0)
+            return;
+        if (++scores[winner] >= limit)
+            intermission = 360;
+        else
+            roundPause = 180;
+    }
     void tick() {
         worldImpacts.clear();
         for (auto &[id, p] : players) {
@@ -738,9 +781,22 @@ struct Match {
             if (--intermission == 0) {
                 scores[0] = scores[1] = ticks = 0;
                 firstBlood = false;
+                objective = {};
                 for (auto &[id, p] : players) {
                     p.kills = p.deaths = 0;
                     p.awards = {};
+                    spawn(p);
+                }
+            }
+            return;
+        }
+        if (roundPause) {
+            grenades.clear();
+            if (!--roundPause) {
+                objective = {};
+                firstBlood = false;
+                for (auto &[id, p] : players) {
+                    p.awards.count = 0;
                     spawn(p);
                 }
             }
@@ -759,6 +815,8 @@ struct Match {
                     p.hasG400 = false;
                 }
                 p.holdingG400 = false;
+                if (sites)
+                    continue;
                 p.dead -= dt;
                 // Friends matches waive the account points charge. The server
                 // still enforces the original delay, including on repeated taps.
@@ -773,7 +831,11 @@ struct Match {
             if (!p.hp)
                 continue;
             if (p.pos.z < world.minHeight || p.pos.z > world.maxHeight) {
-                spawn(p);
+                if (sites) {
+                    p.shield = 0;
+                    hurt(p, p.hp);
+                } else
+                    spawn(p);
                 continue;
             }
             p.shield = std::max(0.f, p.shield - dt);
@@ -785,14 +847,17 @@ struct Match {
                     p.signalClip = -1;
             }
             sampleHitPose(p);
-            attack(p);
+            if (!sites || !usingObjective(p))
+                attack(p);
             if (p.cool > 0 || p.draw > 0 || p.reload > 0 ||
                 (p.holdingG400 && p.grenade.stage != G400Hand::Ready))
                 p.signalClip = -1;
             if (intermission)
                 break;
         }
-        if (ticks >= 600 * 60)
+        if (sites)
+            resolveObjective();
+        else if (ticks >= 600 * 60)
             intermission = 360;
     }
     std::string grenadeUpdate() const {

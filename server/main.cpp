@@ -9,7 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
-    bool sendSignals = false;
+    bool sendSignals = false, bomb = false;
     bool mp5 = false, sendMP5 = false;
     bool magnum = false, sendMG = false;
     bool trg = false, sendSR = false, sendShotScope = false;
@@ -51,7 +51,7 @@ struct Peer : net::Stream {
 };
 int main(int argc, char **argv) try {
     net::init();
-    std::string bindIP = "127.0.0.1", assets = "assets";
+    std::string bindIP = "127.0.0.1", assets = "assets", bombPath;
     int port = 7450, fill = 2, goal = 100;
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
@@ -63,6 +63,8 @@ int main(int argc, char **argv) try {
             port = std::stoi(argv[++i]);
         else if (arg == "--assets")
             assets = argv[++i];
+        else if (arg == "--bomb-sites")
+            bombPath = argv[++i];
         else if (arg == "--fill")
             fill = std::stoi(argv[++i]);
         else if (arg == "--goal")
@@ -92,6 +94,12 @@ int main(int argc, char **argv) try {
         auto path = assets + "/" + map.directory();
         if (map.id == 1 || std::ifstream(path + "warehouse.txt").good())
             levels.try_emplace(map.id, path);
+    }
+    std::optional<BombSites> supply;
+    if (!bombPath.empty()) {
+        supply.emplace(bombPath + "/3Supply.txt");
+        if (!levels.count(4) || supply->zones[0].empty() || supply->zones[1].empty())
+            throw std::runtime_error("Missing 3Supply objective data");
     }
     bool coverLoaded = std::all_of(levels.begin(), levels.end(), [](const auto &level) {
         return !level.second.world.cover.empty();
@@ -166,7 +174,7 @@ int main(int argc, char **argv) try {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
                     c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1" +
-                                (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
+                                (supply ? " B1" : "") + (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
                 if (tag == "CQ_KillAwards") {
@@ -244,6 +252,14 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 if (c.room.empty()) {
+                    if (tag == "CQ_Bomb1") {
+                        int enabled;
+                        if (!supply || !(in >> enabled) || (enabled != 0 && enabled != 1) ||
+                            in >> extra || !c.requested.empty())
+                            return false;
+                        c.bomb = enabled;
+                        return true;
+                    }
                     if (tag == "CQ_Secondary") {
                         std::string pistol;
                         if (!c.sendMG || !(in >> pistol) || in >> extra ||
@@ -273,8 +289,11 @@ int main(int argc, char **argv) try {
                             return true;
                         }
                         std::ostringstream list;
-                        list << "SA_ListRooms " << rooms.size();
+                        list << "SA_ListRooms " << std::count_if(rooms.begin(), rooms.end(),
+                            [&](const auto &r) { return r.second.sites.has_value() == c.bomb; });
                         for (auto &[name, r] : rooms) {
+                            if (r.sites.has_value() != c.bomb)
+                                continue;
                             int humans = 0;
                             for (auto &[pid, p] : r.players)
                                 humans += !p.bot;
@@ -297,7 +316,7 @@ int main(int argc, char **argv) try {
                             return true;
                         }
                         auto it = rooms.find(code);
-                        if (it == rooms.end()) {
+                        if (it == rooms.end() || it->second.sites.has_value() != c.bomb) {
                             c.output += "SA_RoomList 0\n";
                             return true;
                         }
@@ -320,6 +339,12 @@ int main(int argc, char **argv) try {
                         if (rooms.size() >= 16 && !rooms.count(c.requested))
                             return false;
                         auto it = rooms.find(c.requested);
+                        if ((c.bomb && c.mapID != 4) ||
+                            (it != rooms.end() && it->second.sites.has_value() != c.bomb)) {
+                            c.output += "SA_CreateRoom 0 -1 0\n";
+                            c.requested.clear();
+                            return true;
+                        }
                         if (it == rooms.end() && !reserved.count(c.requested))
                             reserved.emplace(c.requested, ++roomSerial);
                         int room = it == rooms.end() ? reserved.at(c.requested) : it->second.roomID;
@@ -339,7 +364,7 @@ int main(int argc, char **argv) try {
                             return false;
                         auto found = std::find_if(rooms.begin(), rooms.end(),
                                                   [&](auto &kv) { return kv.second.roomID == number; });
-                        if (lock || found == rooms.end()) {
+                        if (lock || found == rooms.end() || found->second.sites.has_value() != c.bomb) {
                             c.output += "SA_JoinRoom 0 -1 0 0\n";
                             return true;
                         }
@@ -354,8 +379,15 @@ int main(int argc, char **argv) try {
                     auto &level = levels.at(c.mapID);
                     Room &m = rooms
                                   .try_emplace(c.requested, level.world, level.nav, goal,
-                                               level.nav.nodes.empty() ? 0 : fill, number, c.mapID)
+                                               c.bomb || level.nav.nodes.empty() ? 0 : fill, number, c.mapID)
                                   .first->second;
+                    if (m.players.empty() && c.bomb)
+                        m.enableBomb(*supply);
+                    if (m.sites.has_value() != c.bomb || (c.bomb && m.battle)) {
+                        c.output += "SA_JoinRoom 0 -1 0 0\n";
+                        c.requested.clear();
+                        return true;
+                    }
                     m.hitTables = hitTables.enabled ? &hitTables : nullptr;
                     if (m.roomID != number || m.mapID != c.mapID ||
                         !m.enter(c.id, c.name, c.output, c.character))
@@ -414,11 +446,13 @@ int main(int argc, char **argv) try {
                 }
                 if (tag != "I")
                     return room.command(c.id, tag, in, c.output, battleSerial, c.sendM16, c.sendSR, c.sendMG, c.sendMP5);
-                if (!room.loaded.count(c.id) || room.intermission)
+                if (!room.loaded.count(c.id) || room.intermission || room.roundPause)
                     return true;
                 Input a;
+                int allowed = 8191 | (c.sendGrenades ? SelectG400 : 0) |
+                              (c.bomb ? Match::objectiveUse : 0);
                 if (!(in >> a.seq >> a.keys >> a.yaw >> a.pitch) || in >> extra ||
-                    a.seq <= c.sequence || a.keys < 0 || a.keys > (c.sendGrenades ? 16383 : 8191) ||
+                    a.seq <= c.sequence || a.keys < 0 || (a.keys & ~allowed) ||
                     !std::isfinite(a.yaw) || !std::isfinite(a.pitch) || std::abs(a.pitch) > 1.56f ||
                     std::abs(a.yaw) > 6.29f || c.queue.size() >= 80)
                     return false;
@@ -441,7 +475,9 @@ int main(int argc, char **argv) try {
             }
             if (!c.room.empty()) {
                 auto &room = rooms.at(c.room);
-                if (!room.intermission && room.loaded.count(c.id))
+                if (room.roundPause)
+                    c.queue.clear();
+                if (!room.intermission && !room.roundPause && room.loaded.count(c.id))
                     c.applyInput(room.players.at(c.id));
             }
             ++it;
@@ -505,6 +541,8 @@ int main(int argc, char **argv) try {
                     if (c.sendGrenades && room.loaded.count(id))
                         c.output += grenades;
                     if (room.loaded.count(id) && !snap.empty()) {
+                        if (room.sites)
+                            c.output += room.bombState(id);
                         c.output += snap;
                         if (c.sendM16 && m16Mask) {
                             c.output.pop_back();
