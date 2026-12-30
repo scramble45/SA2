@@ -12,11 +12,10 @@ struct Game {
     std::map<int, float> footsteps;
     std::map<int, int> feet;
     int streak = 0, selected = 0, previous = 1, killWeapon = 0;
-    bool focused = false, walking = false;
+    bool walking = false;
     void choose(int slot) {
         if (selected == slot)
             return;
-        focused = false;
         previous = selected;
         selected = slot;
     }
@@ -290,7 +289,7 @@ struct Game {
                 newRound = false;
             }
             sound.play("equip", .6f);
-            focused = walking = false;
+            walking = false;
             selected = M4A1;
             previous = USP45;
             shot = -10;
@@ -336,7 +335,7 @@ struct Game {
         if (!end)
             world.move(self, i);
     }
-    void render(float ratio, float delta, bool tab, bool aim, bool paused) {
+    void render(float ratio, float delta, bool tab, bool paused) {
         if (started < 0) {
             hud.loadingScreen(ratio);
             return;
@@ -353,7 +352,7 @@ struct Game {
             camera.pos = target - dir * back - Vec{0, 0, camera.height() - 20};
             camera.pitch = -.43f;
         }
-        view.scene(camera, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f, aim);
+        view.scene(camera, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f);
         for (auto &[pid, p] : pawns)
             if (!p.hp && p.dead >= 5) {
                 view.fallen(p, world, delta, clock);
@@ -370,11 +369,11 @@ struct Game {
         Pawn gunner = self;
         gunner.reload = std::max(0.f, self.reload - (clock - updated));
         gunner.draw = std::max(0.f, self.draw - (clock - updated));
-        view.weapon(gunner, ratio, clock, age, aim);
+        view.weapon(gunner, ratio, clock, age);
         hud.begin(ratio);
         bool enemy = false;
         Vec forward = look(yaw, pitch), right = look(yaw + pi * .5f), up = cross(forward, right);
-        float f = hud.width * .5f / std::tan((aim ? 61 : prefs.fov ? 90 : 85) * pi / 360);
+        float f = hud.width * .5f / std::tan((prefs.fov ? 90 : 85) * pi / 360);
         for (auto &[n, p] : pawns) {
             if (n == id || !p.hp || !self.hp)
                 continue;
@@ -554,15 +553,14 @@ int main(int argc, char **argv) try {
                 SDL_GL_SwapWindow(win);
                 Game g(ui, audio, host, port, room, name, character);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
-                bool playing = true, paused = false, press = false, waitRelease = true;
+                bool playing = true, paused = false;
+                AttackButtons attacks;
                 lobby.switchTo(Lobby::Room);
                 auto menu = [&](bool open) {
-                    g.focused = false;
                     if (g.typing)
                         g.chat(false);
                     paused = open;
-                    press = false;
-                    waitRelease = true;
+                    attacks = {};
                     SDL_SetRelativeMouseMode(open || demo ? SDL_FALSE : SDL_TRUE);
                 };
                 Uint64 start = SDL_GetPerformanceCounter();
@@ -589,8 +587,7 @@ int main(int argc, char **argv) try {
                             if (g.typing && messageText(g.typed))
                                 g.stream.output += "CQ_Chat " + g.typed + "\n";
                             g.chat(!g.typing);
-                            press = false;
-                            waitRelease = true;
+                            attacks = {};
                             continue;
                         }
                         if (g.typing) {
@@ -624,10 +621,7 @@ int main(int argc, char **argv) try {
                                 menu(false);
                             continue;
                         }
-                        if (bound(Shoot) && !waitRelease)
-                            press = true;
-                        if (bound(Zoom) && !ctrl.hold)
-                            g.focused = !g.focused;
+                        attacks.press(bound(Shoot), bound(Special));
                         if (bound(Primary))
                             g.choose(M4A1);
                         if (bound(Pistol))
@@ -657,9 +651,7 @@ int main(int argc, char **argv) try {
                             sensitivity = ctrl.speed();
                         }
                         if (ev.type == SDL_MOUSEMOTION && !demo) {
-                            bool precision =
-                                (ctrl.hold ? ctrl.down(Zoom) : g.focused) && g.self.weapon != Gurkha;
-                            float speed = sensitivity * (precision ? .68f : 1);
+                            float speed = sensitivity;
                             if (ctrl.acceleration)
                                 speed *=
                                     1 +
@@ -675,10 +667,7 @@ int main(int argc, char **argv) try {
                         g.clock - g.updated > 15)
                         throw std::runtime_error("Server connection closed or timed out");
                     auto &ctrl = prefs.input();
-                    if (!ctrl.down(Shoot))
-                        waitRelease = false;
-                    bool aim = !paused && !g.typing && g.self.hp && g.self.weapon != Gurkha &&
-                               (ctrl.hold ? ctrl.down(Zoom) : g.focused);
+                    attacks.release(ctrl.down(Shoot), ctrl.down(Special));
                     if (!paused && !g.typing) {
                         g.yaw = std::remainder(g.yaw + delta * 2.3f *
                                                            (ctrl.down(LookRight) - ctrl.down(LookLeft)),
@@ -698,8 +687,7 @@ int main(int argc, char **argv) try {
                                    ctrl.down(MoveLeft) * Left + ctrl.down(MoveRight) * Right +
                                    ctrl.down(Leap) * Jump + ctrl.down(Crouch) * Duck +
                                    (ctrl.down(Slow) || g.walking) * Walk + ctrl.down(Refill) * Reload +
-                                   (press || (!waitRelease && ctrl.down(Shoot))) * Fire;
-                            press = false;
+                                   attacks.consume(g.selected, ctrl.down(Shoot), ctrl.down(Special));
                         }
                         if (demo)
                             keys = age < .7                 ? Forward
@@ -708,8 +696,6 @@ int main(int argc, char **argv) try {
                                                             : 0;
                         if (!paused && !g.typing) {
                             keys |= (g.selected + 1) << 9;
-                            if (ctrl.down(Zoom))
-                                keys |= Alternate;
                         }
                         g.input(keys);
                     }
@@ -718,7 +704,7 @@ int main(int argc, char **argv) try {
                     SDL_GL_GetDrawableSize(win, &width, &height);
                     canvas.begin(win);
                     bool inOptions = paused && lobby.page == Lobby::Settings;
-                    g.render(canvas.aspect(), delta, !g.typing && ctrl.down(Score), aim,
+                    g.render(canvas.aspect(), delta, !g.typing && ctrl.down(Score),
                              paused && !inOptions);
                     if (!inOptions)
                         g.post.apply(nullptr, prefs.brightness);

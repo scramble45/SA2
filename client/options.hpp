@@ -19,7 +19,7 @@ enum Action {
     ToggleWalk,
     Leap,
     Shoot,
-    Zoom,
+    Special,
     Refill,
     Primary,
     Pistol,
@@ -57,7 +57,7 @@ inline constexpr Binding defaults[ActionCount] = {{"FORWARD", SDL_SCANCODE_W},
                                                   {"TOGGLE WALK", SDL_SCANCODE_CAPSLOCK},
                                                   {"JUMP", SDL_SCANCODE_SPACE},
                                                   {"FIRE", mouseKey + 1},
-                                                  {"FOCUS / STAB", mouseKey + 3},
+                                                  {"SPECIAL ATTACK", mouseKey + 3},
                                                   {"RELOAD", SDL_SCANCODE_R},
                                                   {"PRIMARY", SDL_SCANCODE_1},
                                                   {"PISTOL", SDL_SCANCODE_2},
@@ -117,6 +117,27 @@ struct Controls {
             return "WHEEL DOWN";
         return k > mouseKey ? "MOUSE " + std::to_string(k - mouseKey)
                             : SDL_GetScancodeName(SDL_Scancode(k));
+    }
+};
+// Remember taps across frames shorter than a simulation tick. Returning from a
+// modal screen must never turn the click that dismissed it into an attack.
+struct AttackButtons {
+    bool fire = false, special = false, waitFire = true, waitSpecial = true;
+    void release(bool left, bool right) {
+        waitFire &= left;
+        waitSpecial &= right;
+    }
+    void press(bool left, bool right) {
+        fire |= left && !waitFire;
+        special |= right && !waitSpecial;
+    }
+    int consume(int slot, bool left, bool right) {
+        int keys = (fire || (left && !waitFire)) ? Fire : 0;
+        // Neither of the installed firearm assemblies has a sight.
+        if (slot == Gurkha && (special || (right && !waitSpecial)))
+            keys |= Alternate;
+        fire = special = false;
+        return keys;
     }
 };
 struct Options {

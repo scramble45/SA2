@@ -21,6 +21,8 @@ int main() {
             m.tick();
     };
     place();
+    ticks(90, Alternate);
+    assert(!p.shots && p.ammo == 30 && !p.heavy);
     ticks(1, Fire);
     ticks(1, Reload);
     ticks(150, 0);
@@ -29,8 +31,10 @@ int main() {
     assert(p.ammo == 30 && p.reserve == 149 && p.reload > 0);
     ticks(1, 2 << 9);
     assert(p.weapon == USP45 && p.draw > 0 && !p.reload && p.ammo == 12 && p.reserve == 36);
-    ticks(45, Fire);
-    assert(p.ammo == 12);
+    ticks(45, Alternate);
+    assert(p.ammo == 12 && !p.heavy);
+    ticks(16, Alternate);
+    assert(p.ammo == 12 && !p.heavy);
     ticks(40, Fire);
     assert(p.ammo == 11);
     ticks(1, 0);
@@ -69,6 +73,11 @@ int main() {
     assert(p.heavy && p.hits == hits);
     ticks(2, 0);
     assert(p.hits == ++hits);
+    int before = p.shots;
+    ticks(36, Alternate);
+    assert(p.shots == before);
+    ticks(2, Alternate);
+    assert(p.shots == before + 1 && p.heavy && p.contacts == 1);
     ticks(70, 0);
     place();
     ticks(1, Fire);

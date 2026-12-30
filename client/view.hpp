@@ -332,7 +332,7 @@ struct View {
         glLightModelfv(GL_LIGHT_MODEL_AMBIENT, k);
         glLightfv(GL_LIGHT0, GL_DIFFUSE, d);
     }
-    void scene(const Pawn &p, float aspect, float kick, bool aim) {
+    void scene(const Pawn &p, float aspect, float kick) {
         glClearColor(.69, .79, .87, 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glEnable(GL_TEXTURE_2D);
@@ -351,7 +351,7 @@ struct View {
             float distance = (p.eye() - Vec{-2463.153f, -548.694f, 1253.05f}).len();
             nearPlane = std::max(2.f, 105 - distance);
         }
-        lens(aim ? 61 : prefs.fov ? 90 : 85, aspect, nearPlane);
+        lens(prefs.fov ? 90 : 85, aspect, nearPlane);
         glRotatef((p.pitch + kick) * 180 / pi, 0, 1, 0);
         glRotatef(-p.yaw * 180 / pi, 0, 0, 1);
         Vec eye = p.eye();
@@ -495,12 +495,12 @@ struct View {
         }
         glPopMatrix();
     }
-    void weapon(const Pawn &p, float aspect, float time, float shotAge, bool aim) {
+    void weapon(const Pawn &p, float aspect, float time, float shotAge) {
         glDisable(GL_FOG);
         if (!p.hp)
             return;
         glClear(GL_DEPTH_BUFFER_BIT);
-        lens(aim ? 66 : 75, aspect, .5f);
+        lens(75, aspect, .5f);
         if (prefs.hand)
             glScalef(1, -1, 1);
         modelDetail(p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife, detail[p.weapon]);
@@ -528,8 +528,7 @@ struct View {
         int a = clip[int(frame)], b = clip[std::min(clip.size() - 1, size_t(frame) + 1)];
         float k = prefs.character == 2 ? 0 : frame - int(frame);
         float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
-        glTranslatef(0, (aim ? -5.f : 0.f) + sway * .35f * std::cos(time * 8),
-                     (aim ? 3.f : 0.f) + sway * .36f * std::sin(time * 16));
+        glTranslatef(0, sway * .35f * std::cos(time * 8), sway * .36f * std::sin(time * 16));
         track.at(a, b, k).apply();
         auto &team = arms(p.character);
         modelDetail(team.arms, team.detail);

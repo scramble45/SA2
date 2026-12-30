@@ -3,6 +3,17 @@
 using namespace sa;
 int main() {
     SDL_setenv("SA2_SETTINGS", "build/test-settings.ini", 1);
+    AttackButtons input;
+    input.press(true, true);
+    assert(input.consume(Gurkha, true, true) == 0);
+    input.release(false, false);
+    for (int weapon : {M4A1, USP45, Gurkha}) {
+        input.press(false, true);
+        input.release(false, false);
+        assert(input.consume(weapon, false, false) == (weapon == Gurkha ? Alternate : 0));
+        assert(input.consume(weapon, false, false) == 0);
+        assert(input.consume(weapon, true, true) == (weapon == Gurkha ? Fire | Alternate : Fire));
+    }
     Options initial;
     assert(initial.width == 1280 && initial.height == 720 && initial.mode == 1 && initial.cap() == 62);
     int table[][7] = {

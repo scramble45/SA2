@@ -404,7 +404,7 @@ struct Lobby {
                       look(cam.yaw + pi * .5f) * (speed * (k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A]));
             cam.pos.z += speed * (k[SDL_SCANCODE_SPACE] - k[SDL_SCANCODE_LCTRL]);
             viewport();
-            view.scene(cam, 16.f / 9, 0, false);
+            view.scene(cam, 16.f / 9, 0);
             previewPost.apply(&view.env);
             ui.begin(16.f / 9);
             labelAt(960, 33, 40, scene.title, paper, .5);

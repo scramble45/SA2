@@ -57,7 +57,7 @@ int main() {
             bool render = save || !view.corpses.count(1) || !view.corpses.count(2);
             if (render) {
                 canvas.begin(win);
-                view.scene(camera, canvas.aspect(), 0, false);
+                view.scene(camera, canvas.aspect(), 0);
             }
             for (auto actor : {p, q}) {
                 if (actor.hp)
@@ -92,7 +92,7 @@ int main() {
         cam.pos.z -= 108;
         View view(scene);
         Post post;
-        view.scene(cam, 16.f / 9, 0, false);
+        view.scene(cam, 16.f / 9, 0);
         post.apply(&view.env);
         saveScreen(code);
         std::cout << "Rendered " << code << " from original camera or spawn\n";
