@@ -23,6 +23,8 @@ struct Game {
     BlastShake blastShake;
     FireCamera fireCamera;
     IdleTimer idle;
+    TeamAnnouncements announcer;
+    float briefingUntil = 0;
     LandingCamera landing;
     int landingLevel = 0;
     void choose(int slot) {
@@ -447,7 +449,7 @@ struct Game {
             killNotice(killer, victim, head, victimID, direction);
             return true;
         }
-        int beforeEnd = end, beforeTime = 600 - tick / 60;
+        int beforeTime = 600 - tick / 60;
         int n;
         if (kind != "S" || !(in >> tick >> a >> b >> goal >> end >> n) || n < 1 || n > maxPlayers)
             return false;
@@ -597,24 +599,26 @@ struct Game {
         self = state[id];
         if (spawn || end || !self.hp)
             predicted.previous = self.eye();
-        if (!beforeEnd && end) {
-            sound.clear();
-            sound.music(a == b ? "draw" : ((b > a) == bool(self.team) ? "win" : "lose"), false);
-        }
         int remain = 600 - tick / 60;
-        if (remain > 0 && remain <= 3 && remain != beforeTime)
+        if (!end && remain > 0 && remain <= 3 && remain != beforeTime)
             sound.play("count" + std::to_string(remain));
         if (spawn) {
             reticle = {};
             if (newRound) {
                 idle = {};
+                announcer = {};
                 revengeTarget = -1;
                 sound.scene(hud.level.code);
-                if (tick < 120)
-                    sound.play(self.team ? "briefBlue" : "briefRed", .52f, 0, .25f);
+                briefingUntil = 0;
+                if (!end && tick < 120) {
+                    auto brief = self.team ? "briefBlue" : "briefRed";
+                    sound.play(brief, .52f, 0, .25f);
+                    briefingUntil = clock + .25f + sound.clips.at(brief).size() / 88200.f;
+                }
                 newRound = false;
             }
-            sound.play("equip", .6f);
+            if (!end)
+                sound.play("equip", .6f);
             hurt = -10;
             walking = false;
             grenadeSelected = grenadePressed = false;
@@ -633,6 +637,18 @@ struct Game {
             pitch = self.pitch;
             landing = {};
             pending.clear();
+        }
+        auto cue = announcer.update(self.team, self.hp && clock >= briefingUntil, a, b, goal, end);
+        if (cue != TeamAnnouncements::Silent) {
+            std::string team = self.team ? "TDM-Blue-" : "TDM-Red-";
+            if (cue == TeamAnnouncements::Cheer) {
+                sound.call(team + "Cheer");
+            } else {
+                bool draw = cue == TeamAnnouncements::Draw, won = cue == TeamAnnouncements::Win;
+                sound.clear();
+                sound.music(draw ? "draw" : won ? "win" : "lose", false);
+                sound.call(team + (draw ? "Draw" : won ? "Win" : "Defeat"));
+            }
         }
         if (started < 0) {
             started = clock;
@@ -775,7 +791,7 @@ struct Game {
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
                  clock - killTime < 4 ? kill : "", killWeapon, picked ? pawns.at(picked).name : "",
                  reticle.frame(), killRifle,
-                 hand.stage >= 0 ? int(hand.available) : -1);
+                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing);
         if (idle.remaining && !end && self.hp)
             hud.text(hud.width / 2, 265, 30,
                      "INACTIVE   /   RETURNING TO ROOM IN " + std::to_string(idle.remaining) + "s",

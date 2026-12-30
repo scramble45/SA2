@@ -266,7 +266,8 @@ struct Sound {
     bool call(const std::string &event, float gain = .65f, float pan = 0, float delay = 0) {
         std::string prefix = "call-" + event + "-";
         // Six and seven kills each have two independent cues, not a random node.
-        if ((event.rfind("M-", 0) == 0 || event.rfind("F-", 0) == 0) &&
+        if ((event.rfind("M-", 0) == 0 || event.rfind("F-", 0) == 0 ||
+             event.rfind("TDM-", 0) == 0) &&
             event.substr(2) != "6Kill" && event.substr(2) != "7Kill") {
             auto name = voiceVariant(prefix);
             if (name.empty())

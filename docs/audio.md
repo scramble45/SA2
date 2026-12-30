@@ -14,3 +14,9 @@ The playback test runs the actual mixer into memory on SDL's dummy device. It ch
 The supplied Engine.u sets `Default__SoundNodeRandom.bRandomizeWithoutReplacement` to true. The English male and female Char and Radio packages use equal weights with no override on all 62 random nodes. The client shuffles each voice cue independently, sharing its remaining choices across speakers. The exact pool lifetime across map changes is unverified. The six- and seven-kill announcer variants are separate cues and retain their previous selection logic.
 
 Run `python3 tools/callouts.py` after the base sound export. The cue graph supplies 12 male and eight female death sounds, five male and nine female damage sounds, and three male and four female jump sounds. The first three jump and damage clips for each voice remain in the base bank. The client discovers the available variants at runtime so existing installations can still use their shorter sets.
+
+### Team deathmatch announcer
+
+The English properties of SA2SystemVoiceTDMPackage.Red and Blue point to SystemVoice_Tdm. Each side has one WinnerKillcount and one Draw wave. The win and defeat random nodes import three equally weighted waves each from SystemVoice_Bomb. Run `python3 tools/callouts.py` to export all 16. Older banks keep the result music without the new voices.
+
+SA2GFxHUD_TopScoreBar.UpdateAutoVoice checks the local team's score against GoalScore minus 20. The replacement plays the encouragement once per round when alive, waiting for the initial briefing to finish. The original per-event cooldown configuration is unknown. SA2PlayerController.ClientFinalRoundEnded schedules sound and text together. We use the one-second GetRoundResultDelay fallback because the configured RoundResultDelay was unavailable. The six-second intermission remains a server choice.

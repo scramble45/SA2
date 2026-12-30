@@ -9,7 +9,36 @@ else:
     import level, loadout_audio, models, sfx
 
 
+def team_voices(content):
+    """Resolve the team archetypes, including imported wave leaves of TDM cues."""
+    teams = level.Package(next(content.rglob('SA2SystemVoiceTDMPackage.upk')))
+    tdm = level.Package(next(content.rglob('SystemVoice_Tdm.upk')))
+    bomb = level.Package(next(content.rglob('SystemVoice_Bomb.upk')))
+    banks = {bank.stem.casefold(): bank for bank in (tdm, bomb)}
+    cues = {e.name: i for i, e in tdm.exports.items() if e.kind == 'SoundCue'}
+    for index, team in teams.exports.items():
+        if team.name not in ('Red', 'Blue'):
+            continue
+        props = loadout_audio.tagged(teams, index, 'English')
+        for action in ('Win', 'Defeat', 'Draw', 'Cheer'):
+            field = 'AutoVoice_WinnerKillCountCheerUp' if action == 'Cheer' else 'TDM_' + action
+            package, name = teams.path(props[field]).split('.')
+            if package.casefold() != tdm.stem.casefold():
+                raise ValueError(f'Unexpected team cue bank {package}')
+            node = tdm.properties(cues[name])[0]['FirstNode']
+            leaves = [node]
+            if tdm.exports[node].kind == 'SoundNodeRandom':
+                settings = tdm.properties(node)[0]
+                leaves = [i for i, in level._array(settings['ChildNodes'], 'i')]
+                if list(level._array(settings['Weights'], 'f')) != [(1.,)] * len(leaves):
+                    raise ValueError(f'Unexpected weights on {name}')
+            for leaf in leaves:
+                source, wave = tdm.path(leaf).split('.')
+                yield 'TDM-' + team.name + '-' + action, banks[source.casefold()], wave
+
+
 def sources(content):
+    yield from team_voices(content)
     root = content / 'SA2_Snd/Snd_Original'
     for sex in ('Male', 'Female'):
         for prefix in ('Radio', 'Char', 'KillCombo'):

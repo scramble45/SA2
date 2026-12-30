@@ -206,7 +206,8 @@ struct Hud {
     }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const std::string &kill, int killWeapon,
-              const std::string &enemyName, int reticleFrame, const char *killRifle = nullptr, int grenadeAmmo = -1) {
+              const std::string &enemyName, int reticleFrame, const char *killRifle = nullptr, int grenadeAmmo = -1,
+              bool showResult = true) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -292,8 +293,8 @@ struct Hud {
             } else
                 text(width - 38, 984, 48, "Gurkha", white, 1);
         }
-        if (tab || end)
-            scoreboard(p, all, a, b, end);
+        if (tab || (end && showResult))
+            scoreboard(p, all, a, b, showResult ? end : 0);
     }
     void prompt(Action action, float right, float y, bool quick) {
         auto key = prefs.input().keys[action];

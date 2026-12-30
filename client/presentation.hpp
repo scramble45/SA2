@@ -2,6 +2,28 @@
 #include "shared.hpp"
 
 namespace sa {
+// The server counts down six seconds at 60 Hz. Use its clock so late joiners
+// see the result at the same time as players who witnessed the final kill.
+struct TeamAnnouncements {
+    enum Cue { Silent, Cheer, Win, Defeat, Draw };
+    bool cheered = false, showing = false;
+    Cue update(bool blue, bool canCheer, int redScore, int blueScore, int goal, int remaining) {
+        int ours = blue ? blueScore : redScore, theirs = blue ? redScore : blueScore;
+        if (remaining) {
+            // SA2PlayerController.GetRoundResultDelay fallback is one second.
+            if (showing || remaining > 300)
+                return Silent;
+            showing = true;
+            return ours == theirs ? Draw : ours > theirs ? Win : Defeat;
+        }
+        if (canCheer && !cheered && ours >= goal - 20 && ours < goal) {
+            cheered = true;
+            return Cheer;
+        }
+        return Silent;
+    }
+};
+
 // SA2PlayerInput.NoInputTime is retained outside PlayerWalking. The controller
 // polls once a second while walking, including jumps and falls.
 struct IdleTimer {

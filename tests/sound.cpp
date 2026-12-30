@@ -21,6 +21,19 @@ int main() {
                     assert(heard.count(prefix + std::to_string(i)));
             }
         }
+        for (std::string team : {"TDM-Red-", "TDM-Blue-"}) {
+            for (std::string result : {"Win", "Defeat", "Draw", "Cheer"}) {
+                std::set<const Sound::Sample *> played;
+                int total = result == "Win" || result == "Defeat" ? 3 : 1;
+                for (int i = 0; i < total; ++i) {
+                    auto slot = 1 + sound.next % (sound.voices.size() - 1);
+                    assert(sound.call(team + result));
+                    played.insert(sound.voices[slot].sample);
+                }
+                for (int i = 1; i <= total; ++i)
+                    assert(played.count(&sound.clips.at("call-" + team + result + "-" + std::to_string(i))));
+            }
+        }
         assert(!sound.call("M-Unknown"));
         for (std::string voice : {"M-", "F-"}) {
             for (char group : std::string("ZXCV"))

@@ -3,6 +3,27 @@
 #include <cassert>
 using namespace sa;
 int main() {
+    using T = TeamAnnouncements;
+    for (bool blue : {false, true}) {
+        T team;
+        auto update = [&](int ours, int theirs, int end = 0, bool alive = true) {
+            return team.update(blue, alive, blue ? theirs : ours, blue ? ours : theirs, 100, end);
+        };
+        assert(update(79, 95) == T::Silent);
+        assert(update(80, 95, 0, false) == T::Silent);
+        assert(update(81, 95) == T::Cheer);
+        assert(update(82, 95) == T::Silent);
+        assert(update(100, 95, 359) == T::Silent && !team.showing);
+        assert(update(100, 95, 301) == T::Silent && !team.showing);
+        assert(update(100, 95, 300, false) == T::Win && team.showing);
+        assert(update(100, 95, 297) == T::Silent);
+        team = {};
+        assert(update(70, 100, 240) == T::Defeat);
+        team = {};
+        assert(update(25, 25, 299) == T::Draw);
+        team = {};
+        assert(update(80, 5) == T::Cheer);
+    }
     for (int fps : {30, 60, 144, 360}) {
         IdleTimer timer;
         int calls = 0;
