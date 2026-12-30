@@ -196,6 +196,25 @@ int main() {
                 }
             }
         }
+        // All three additional blades animate the actual attachment socket
+        // over both stance poses. Endpoints return to the unmodified stance.
+        for (unsigned blade : {1u, 2u, 3u})
+            for (bool duck : {false, true})
+                for (bool heavy : {false, true}) {
+                    p = {};
+                    p.id = 100 + blade;
+                    p.weapon = Gurkha;
+                    p.melee = blade;
+                    p.duck = duck;
+                    apply(duck ? 5.f : 1.f);
+                    Vec start = m.position(n, {0, 0, 20});
+                    m.applyMelee(blade, heavy, duck, 0);
+                    m.applyMelee(blade, heavy, duck, 1);
+                    assert((m.position(n, {0, 0, 20}) - start).len() < .0001f);
+                    m.applyMelee(blade, heavy, duck, .4f);
+                    valid(m);
+                    assert((m.position(n, {0, 0, 20}) - start).len() > 1);
+                }
         // Nonzero actor yaw separates local strafing from world velocity.
         for (int w : {0, 1, 2, 4, 5}) {
             std::string type = std::array{"AR", "PT", "KN", "GN", "SMG", "SR"}[w];

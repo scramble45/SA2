@@ -56,7 +56,7 @@ struct Locomotion : PoseBank {
     std::array<Action, 60> signals;
     std::array<Action, 14> actions;
     std::array<Action, 10> grenadeActions;
-    std::array<Action, 12> sniperActions;
+    std::array<Action, 12> sniperActions, meleeActions;
     std::array<Action, 8> smgActions;
     Dynamics initialHair;
     Matrices extra, correction;
@@ -162,6 +162,8 @@ struct Locomotion : PoseBank {
         loadActions(path + ".radio", signals);
         loadActions(path + ".sniper", sniperActions);
         loadActions(path + ".smg", smgActions);
+        if (count)
+            loadActions(path + ".melee", meleeActions);
         if (groups >= 4)
             loadActions(path + ".grenade", grenadeActions);
         // The preview uses the same PSK in the same bone order. Reuse any
@@ -412,6 +414,17 @@ struct Locomotion : PoseBank {
   public:
     bool hasSMG() const { return !smgActions.front().keys.empty(); }
     bool hasSniper() const { return !sniperActions.front().keys.empty(); }
+
+    // The three additional blades have separate primary and heavy additive
+    // actions for each stance. Align each full swing with its weapon timer.
+    void applyMelee(unsigned variant, bool heavy, bool crouched, float phase) {
+        if (!variant || variant > meleeActions.size() / 4 || meleeActions.front().keys.empty())
+            return;
+        const auto &clip = meleeActions[4 * (variant - 1) + 2 * heavy + crouched];
+        float elapsed = std::clamp(phase, 0.f, 1.f) * clip.seconds;
+        applyAction(clip, elapsed, std::min({1.f, elapsed / clip.blend,
+                                             (clip.seconds - elapsed) / clip.blend}));
+    }
 
     static Matrix recoil(Matrix base, const Matrix &delta) {
         // Restore a rigid rotation after linear blending between firing keys.
