@@ -125,6 +125,7 @@ struct Match {
         p.id = id;
         p.name = name;
         p.team = team;
+        p.character = team;
         p.bot = bot;
         spawn(p);
     }
@@ -149,7 +150,23 @@ struct Match {
             if (!players.count(1000 + n))
                 add(1000 + n, "AI-" + std::to_string(n + 1), true);
     }
-    bool join(int id, const std::string &name) {
+    bool join(int id, const std::string &name, int character = -1) {
+        if (character < -1 || character >= int(families.size()))
+            return false;
+        if (character >= 0) {
+            int team = families[character].team;
+            int ours = 0, theirs = 0;
+            for (auto &[pid, t] : players)
+                if (!t.bot) {
+                    if (t.team == team)
+                        ours++;
+                    else
+                        theirs++;
+                }
+            // Do not put both friends on the same side in a two-player match.
+            if (ours > theirs || ours >= 8)
+                character = -1;
+        }
         // Humans take the next bot's team, keeping the teams balanced.
         for (auto it = players.begin(); it != players.end(); ++it)
             if (it->second.bot) {
@@ -159,6 +176,14 @@ struct Match {
         if (players.size() >= maxPlayers)
             return false;
         add(id, name);
+        if (character >= 0) {
+            auto &p = players.at(id);
+            if (p.team != families[character].team) {
+                p.team = families[character].team;
+                spawn(p);
+            }
+            p.character = character;
+        }
         adjustBots();
         return true;
     }
@@ -286,7 +311,7 @@ struct Match {
             if (p.bot)
                 think(p);
             world.move(p, p.action);
-            if (p.pos.z < 900 || p.pos.z > 2200) {
+            if (p.pos.z < world.minHeight || p.pos.z > world.maxHeight) {
                 spawn(p);
                 continue;
             }

@@ -1,4 +1,5 @@
 #pragma once
+#include "catalog.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -47,6 +48,7 @@ struct Input {
     float yaw = 0, pitch = 0;
 };
 struct Pawn {
+    int character = 0;
     int id = 0, team = 0, hp = 100, armor = 100, ammo = 30, reserve = 150, kills = 0, deaths = 0,
         shots = 0, hits = 0, seq = 0;
     std::string name;
@@ -60,12 +62,13 @@ inline std::ostream &operator<<(std::ostream &o, const Pawn &p) {
     return o << p.id << ' ' << p.team << ' ' << p.name << ' ' << p.seq << ' ' << p.pos << ' ' << p.vel
              << ' ' << p.yaw << ' ' << p.pitch << ' ' << p.hp << ' ' << p.armor << ' ' << p.ammo << ' '
              << p.reserve << ' ' << p.kills << ' ' << p.deaths << ' ' << p.shots << ' ' << p.hits << ' '
-             << p.duck << ' ' << p.ground << ' ' << p.reload << ' ' << p.dead << ' ' << p.shield;
+             << p.duck << ' ' << p.ground << ' ' << p.reload << ' ' << p.dead << ' ' << p.shield << ' '
+             << p.character;
 }
 inline std::istream &operator>>(std::istream &i, Pawn &p) {
     return i >> p.id >> p.team >> p.name >> p.seq >> p.pos >> p.vel >> p.yaw >> p.pitch >> p.hp >>
            p.armor >> p.ammo >> p.reserve >> p.kills >> p.deaths >> p.shots >> p.hits >> p.duck >>
-           p.ground >> p.reload >> p.dead >> p.shield;
+           p.ground >> p.reload >> p.dead >> p.shield >> p.character;
 }
 struct Box {
     Vec lo, hi;
@@ -93,6 +96,7 @@ struct Spawn {
     float yaw;
 };
 struct World {
+    float minHeight = 1e7f, maxHeight = -1e7f;
     std::vector<Box> boxes;
     std::vector<Spawn> starts[2];
     explicit World(const std::string &path) {
@@ -109,6 +113,8 @@ struct World {
                 if (!(in >> team >> s.pos >> s.yaw) || team < 0 || team > 1)
                     throw std::runtime_error("Bad spawn");
                 starts[team].push_back(s);
+                minHeight = std::min(minHeight, s.pos.z - 1400);
+                maxHeight = std::max(maxHeight, s.pos.z + 1600);
             } else
                 throw std::runtime_error("Unknown map record");
         }

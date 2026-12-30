@@ -1,8 +1,8 @@
 # What the server restores
 
-The supplied scripts define a client-facing service contract. Running `python3 tools/server_contract.py` records 477 single-line CQ, CN, SA and SN declarations from SA2Server export 39427 in `work/contract.json`. The original transport, numeric identifiers, wire field types, account service, packet ordering across services and native UE3 net driver behavior are not recovered. See [startup tests](startup.md) and [client evidence](scripts.md).
+The supplied scripts define a client-facing service contract. Running `python3 tools/server_contract.py` records 477 single-line CQ, CN, SA and SN declarations from SA2Server export 39428 in `work/contract.json`. The original transport, numeric identifiers, wire field types, account service, packet ordering across services and native UE3 net driver behavior are not recovered. See [startup tests](startup.md) and [client evidence](scripts.md).
 
-The local client and server speak **SA2R2**, a replacement line protocol over TCP. It uses display names and room codes without original login credentials. They reconstruct a subset of the observed request/response and notification flow. The server simulates the match itself, so friends need only one connection. The original SA2RoomSystem also describes a host connecting through a separate Unreal listen server.
+The local client and server speak **SA2R3**, a replacement line protocol over TCP. It uses display names and room codes without original login credentials. They reconstruct a subset of the observed request/response and notification flow. The server simulates the match itself, so friends need only one connection. The original SA2RoomSystem also describes a host connecting through a separate Unreal listen server.
 
 | Evidence in SA2Game.u | Implemented behavior |
 | --- | --- |
@@ -15,6 +15,13 @@ The local client and server speak **SA2R2**, a replacement line protocol over TC
 | Default__SA2Game #3181 and Default__SA2PlayerController #6183 | Four seconds of spawn protection, ten-second network respawn. The standalone script path has a different three-second delay. |
 | Default__SA2Pawn #4716 and M4A1 #127 | Movement, collision dimensions and weapon tuning are reported in the [script notes](scripts.md). Box-based hit regions, gravity and movement integration approximate the engine. |
 
-The default client exchanges `SA2R2 <name>`, `CQ_CreateRoom <code> 1`, `CQ_JoinRoom <id>`, readiness or start, and `CQ_ReadyBattleSuccess <battle>`. The server replies with numeric result fields and notifications. The added `CQ_RoomCurrent` request returns the current roster. The `I` input carries sequence, button mask, yaw and pitch. `S` snapshots contain clock, scores, goal, intermission and pawn state including the acknowledged sequence. `K` reports a kill. Input simulation runs at 60 Hz, snapshots at 20 Hz. These rates and encodings are implementation choices. No client can submit its own position, damage or score. All rooms live in memory.
+The default client exchanges `SA2R3 <name>`, `CQ_CreateRoom <code> <map> <family>`, `CQ_JoinRoom <id>`, readiness or start, and `CQ_ReadyBattleSuccess <battle>`. The server replies with numeric result fields and notifications. The added `CQ_RoomCurrent` request returns the current roster. The `I` input carries sequence, button mask, yaw and pitch. `S` snapshots contain clock, scores, goal, intermission and pawn state including the acknowledged sequence. `K` reports a kill. Input simulation runs at 60 Hz, snapshots at 20 Hz. These rates and encodings are implementation choices. No client can submit its own position, damage or score. All rooms live in memory.
 
 Tests in `tests/lobby.cpp` and `tests/network.py` cover the flow between these programs. Passing them establishes no retail wire compatibility. A 2016 [Warehouse recording around 3:17](https://www.youtube.com/watch?v=opUf8ACVqbo&t=197s) shows a 120-kill room. Use `--goal 120` to select that variation. The shipped InGameWare preset remains the server default.
+
+
+## Additional maps and families
+
+The shared catalog in `server/catalog.hpp` enumerates the 13 maps with two-team starts. The game server loads collision and navigation independently of graphics. Map IDs 1 and 4 come from SA2ServerDev, and the other numbers are local. All available maps currently use team deathmatch. In particular, 3Supply's five-round 140-second script preset is still missing. A room keeps its map until the last human leaves. A request for the wrong map returns the current map number, and the client reports which map to select.
+
+The family field accepts −1 for auto assignment or a zero-based index in the catalog. The server honors the preferred team and model when this maintains team balance. Two friends preferring the same team will be placed on opposite teams. A client missing a remote model falls back to that team's default. In the snapshot the last field per pawn is the authoritative family index.

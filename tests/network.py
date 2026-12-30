@@ -36,7 +36,7 @@ with ExitStack() as stack:
                     return row
             raise AssertionError(tag)
 
-        sock.sendall(f'SA2R2 {name}\nCQ_CreateRoom {room} 1\n'.encode())
+        sock.sendall(f'SA2R3 {name}\nCQ_CreateRoom {room} 1 -1\n'.encode())
         pid = expect(b'W')[1]
         created = expect(b'SA_CreateRoom')
         assert created[2:]==[b'0', b'1']

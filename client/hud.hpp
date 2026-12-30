@@ -18,7 +18,8 @@ struct Sprite {
     }
     Sprite(const Sprite &) = delete;
     ~Sprite() { glDeleteTextures(1, &tex); }
-    void draw(float x, float y, float alpha = 1) const {
+    void draw(float x, float y, float alpha = 1) const { fit(x, y, w, h, alpha); }
+    void fit(float x, float y, float w, float h, float alpha = 1) const {
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, tex);
         glColor4f(1, 1, 1, alpha);
@@ -36,23 +37,32 @@ struct Sprite {
     }
 };
 struct Hud {
-    Sprite map{"minimap"}, rim{"radar"}, cone{"cone"}, teammate{"teammate"}, timer{"timer"};
+    const Arena &level;
+    float zeroX = 1612, zeroY = 1205, unit = .13f, offset = 16634;
+    Sprite map, rim{"radar"}, cone{"cone"}, teammate{"teammate"}, timer{"timer"};
     Sprite score{"score"}, ammo{"ammo"}, reticle{"crosshair"}, damage{"damage"};
     Sprite redHP{"health-red"}, blueHP{"health-blue"}, board{"scoreboard"};
-    Sprite redRow{"row-red"}, blueRow{"row-blue"}, loading{"loading"}, weapon{"m4a1-icon"};
+    Sprite redRow{"row-red"}, blueRow{"row-blue"}, loading, weapon{"m4a1-icon"};
 
     GLuint font;
     unsigned char advance[96];
     const int red = 0xf48f8f, blue = 0x8bf5ff, white = 0xf1f5f7, grey = 0xa6b4bf, yellow = 0xffcb58,
               dark = 0x081018;
     float width = 1280;
-    Hud() {
+    explicit Hud(const Arena &arena = arenas.front())
+        : level(arena), map(arena.directory() + "minimap"), loading(arena.directory() + "loading") {
+        if (arena.id != 1) {
+            std::ifstream in("assets/" + arena.directory() + "radar.txt");
+            if (!(in >> zeroX >> zeroY >> unit >> offset))
+                throw std::runtime_error("Missing radar for " + arena.title);
+        }
         std::ifstream in("assets/agency.bin", std::ios::binary);
         readBytes(in, advance, 96);
         std::vector<unsigned char> atlas(1024 * 384);
         readBytes(in, atlas.data(), atlas.size());
         font = texture(1024, 384, GL_ALPHA, atlas.data());
     }
+    ~Hud() { glDeleteTextures(1, &font); }
     void color(int c, float a = 1) {
         glColor4f(((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 255.f, (c & 255) / 255.f, a);
     }
@@ -119,9 +129,11 @@ struct Hud {
     }
     void radar(const Pawn &p, const std::map<int, Pawn> &all) {
         // SA2GFxHUD_Radar rotates the map under a fixed camera cone.
-        float angle = -p.yaw - 16634 * 2 * pi / 65536;
+        float angle = -p.yaw - offset * 2 * pi / 65536;
         float c = std::cos(angle), s = std::sin(angle);
-        float u = .13f * (p.pos.x + 1612), v = .13f * (p.pos.y + 1205);
+        float base = (offset - 16634) * 2 * pi / 65536;
+        float u = unit * (zeroX + p.pos.x * std::cos(base) - p.pos.y * std::sin(base));
+        float v = unit * (zeroY + p.pos.x * std::sin(base) + p.pos.y * std::cos(base));
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, map.tex);
         color(white);
@@ -137,10 +149,12 @@ struct Hud {
         glDisable(GL_TEXTURE_2D);
         rim.draw(0, 0);
         cone.draw(34, 4);
+        c = std::cos(angle + base);
+        s = std::sin(angle + base);
         for (auto &[id, t] : all) {
             if (t.team != p.team || !t.hp || p.id == id)
                 continue;
-            auto d = (t.pos - p.pos) * .13f;
+            auto d = (t.pos - p.pos) * unit;
             float scale = 100 / std::max(100.f, std::hypot(d.x, d.y));
             teammate.draw(105.5f + scale * (c * d.x - s * d.y), 103.5f + scale * (s * d.x + c * d.y));
         }
@@ -152,7 +166,7 @@ struct Hud {
     void scoreboard(const Pawn &p, const std::map<int, Pawn> &all, int a, int b, int end) {
         float cx = width / 2;
         board.draw(cx - 524, 268);
-        text(cx, 274, 36, "WAREHOUSE", white, .5);
+        text(cx, 274, 36, level.title, white, .5);
         if (end) {
             std::string result = a == b ? "DRAW" : a > b ? "RED WINS" : "BLUE WINS";
             text(cx, 192, 46, result + "    /    NEXT ROUND IN " + std::to_string((end + 59) / 60),
@@ -252,7 +266,7 @@ struct Hud {
             scoreboard(p, all, a, b, end);
         if (paused) {
             rect(0, 0, width, 1080, dark, .74);
-            text(cx, 346, 65, "WAREHOUSE", white, .5);
+            text(cx, 346, 65, level.title, white, .5);
             text(cx, 426, 27, "MATCH STILL IN PROGRESS", grey, .5);
             text(cx, 493, 38, "ESC OR CLICK TO RESUME     /     Q TO LEAVE", yellow, .5);
             text(cx, 584, 29, "WASD  MOVE      SPACE  JUMP      CTRL  CROUCH      SHIFT  WALK", white,

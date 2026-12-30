@@ -9,7 +9,7 @@ using Clock = std::chrono::steady_clock;
 struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
-    int requests = 0;
+    int requests = 0, mapID = 1, character = -1;
     std::deque<Input> queue;
     Clock::time_point last = Clock::now();
     Peer(net::Socket fd, int id) : Stream(fd), id(id) {}
@@ -40,9 +40,19 @@ int main(int argc, char **argv) try {
     const char *lock = std::getenv("SA2_ROOM");
     if (lock && !label(lock, 40))
         throw std::runtime_error("Invalid SA2_ROOM");
-    World world(assets + "/warehouse.txt");
-    Navigation nav(assets + "/navigation.txt");
-    if (fill > 1 && nav.nodes.empty())
+    struct Level {
+        World world;
+        Navigation nav;
+        explicit Level(std::string directory)
+            : world(directory + "warehouse.txt"), nav(directory + "navigation.txt") {}
+    };
+    std::map<int, Level> levels;
+    for (auto &map : arenas) {
+        auto path = assets + "/" + map.directory();
+        if (map.id == 1 || std::ifstream(path + "warehouse.txt").good())
+            levels.try_emplace(map.id, path);
+    }
+    if (fill > 1 && levels.at(1).nav.nodes.empty())
         throw std::runtime_error("Missing navigation.txt for bots");
     auto listener = socket(AF_INET, SOCK_STREAM, 0);
     if (listener == net::invalid)
@@ -63,8 +73,8 @@ int main(int argc, char **argv) try {
     std::map<int, Peer> peers;
     std::map<std::string, int> reserved;
     int nextID = 1;
-    std::cout << "Warehouse listening on " << bindIP << ":" << port << ", fill " << fill << ", goal "
-              << goal << std::endl;
+    std::cout << "SA2 server (" << levels.size() << " maps) listening on " << bindIP << ":" << port
+              << ", fill " << fill << ", goal " << goal << std::endl;
     auto next = Clock::now();
     int frame = 0;
     for (;;) {
@@ -105,27 +115,26 @@ int main(int argc, char **argv) try {
                 if (tag != "I" && ++c.requests > 64)
                     return false;
                 if (c.name.empty()) {
-                    if (tag != "SA2R2" || !(in >> c.name) || in >> extra || !label(c.name, 16))
+                    if (tag != "SA2R3" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
                     c.output += "W " + std::to_string(c.id) + "\n";
                     return true;
                 }
                 if (c.room.empty()) {
                     if (tag == "CQ_CreateRoom") {
-                        int mapID;
-                        if (!(in >> c.requested >> mapID) || in >> extra || !label(c.requested, 40) ||
-                            mapID != 1 || (lock && c.requested != lock))
+                        if (!(in >> c.requested >> c.mapID >> c.character) || in >> extra ||
+                            !label(c.requested, 40) || !levels.count(c.mapID) || c.character < -1 ||
+                            c.character >= int(families.size()) || (lock && c.requested != lock))
                             return false;
                         if (rooms.size() >= 16 && !rooms.count(c.requested))
                             return false;
                         auto it = rooms.find(c.requested);
-                        if (it == rooms.end()) {
-                            if (!reserved.count(c.requested))
-                                reserved.emplace(c.requested, ++roomSerial);
-                            c.output +=
-                                "SA_CreateRoom " + std::to_string(reserved.at(c.requested)) + " 0 1\n";
-                        } else
-                            c.output += "SA_CreateRoom " + std::to_string(it->second.roomID) + " 0 1\n";
+                        if (it == rooms.end() && !reserved.count(c.requested))
+                            reserved.emplace(c.requested, ++roomSerial);
+                        int room = it == rooms.end() ? reserved.at(c.requested) : it->second.roomID;
+                        int map = it == rooms.end() ? c.mapID : it->second.mapID;
+                        c.output += "SA_CreateRoom " + std::to_string(room) + " 0 " +
+                                    std::to_string(map) + "\n";
                         return true;
                     }
                     int number;
@@ -135,9 +144,13 @@ int main(int argc, char **argv) try {
                         (rooms.size() >= 16 || !reserved.count(c.requested) ||
                          reserved.at(c.requested) != number))
                         return false;
-                    Room &m =
-                        rooms.try_emplace(c.requested, world, nav, goal, fill, number).first->second;
-                    if (m.roomID != number || !m.enter(c.id, c.name, c.output))
+                    auto &level = levels.at(c.mapID);
+                    Room &m = rooms
+                                  .try_emplace(c.requested, level.world, level.nav, goal,
+                                               level.nav.nodes.empty() ? 0 : fill, number, c.mapID)
+                                  .first->second;
+                    if (m.roomID != number || m.mapID != c.mapID ||
+                        !m.enter(c.id, c.name, c.output, c.character))
                         return false;
                     reserved.erase(c.requested);
                     c.room = c.requested;

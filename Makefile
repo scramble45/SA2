@@ -1,7 +1,7 @@
 CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
-SHARED = server/shared.hpp server/net.hpp
+SHARED = server/catalog.hpp server/shared.hpp server/net.hpp
 CLIENT = client/main.cpp client/view.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check

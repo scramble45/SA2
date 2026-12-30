@@ -4,7 +4,7 @@
 #include <deque>
 using namespace sa;
 struct Game {
-    World world{"assets/warehouse.txt"};
+    World world;
     View view;
     Hud &hud;
     Sound &sound;
@@ -26,9 +26,11 @@ struct Game {
     int captain = 0;
     bool inBattle = false;
     Game(Hud &ui, Sound &audio, const std::string &host, const std::string &port,
-         const std::string &room, const std::string &name)
-        : hud(ui), sound(audio), stream(net::dial(host, port)) {
-        stream.output = "SA2R2 " + name + "\nCQ_CreateRoom " + room + " 1\n";
+         const std::string &room, const std::string &name, int character)
+        : world("assets/" + ui.level.directory() + "warehouse.txt"), view(ui.level), hud(ui),
+          sound(audio), stream(net::dial(host, port)) {
+        stream.output = "SA2R3 " + name + "\nCQ_CreateRoom " + room + " " +
+                        std::to_string(ui.level.id) + " " + std::to_string(character) + "\n";
     }
     ~Game() {
         stream.output += "CQ_LeaveRoom\n";
@@ -43,7 +45,12 @@ struct Game {
             return id == 0 && bool(in >> id) && id > 0;
         if (kind == "SA_CreateRoom") {
             int number, code, map;
-            if (!(in >> number >> code >> map) || code < 0 || map != 1)
+            if (!(in >> number >> code >> map) || code < 0)
+                return false;
+            if (map != hud.level.id)
+                throw std::runtime_error("Room is on " + arena(map).title +
+                                         ". Select this map to join.");
+            if (number <= 0)
                 return false;
             stream.output += "CQ_JoinRoom " + std::to_string(number) + "\n";
             return true;
@@ -130,8 +137,10 @@ struct Game {
         for (int i = 0; i < n; i++) {
             Pawn p;
             if (!(in >> p) || !label(p.name, 16) || p.team < 0 || p.team > 1 ||
-                !std::isfinite(p.pos.len()) || p.pos.len() > 10000 || !std::isfinite(p.reload) ||
-                p.reload < 0 || p.reload > reloadTime || p.hp < 0 || p.hp > 100)
+                !std::isfinite(p.pos.len()) || p.pos.len() > 100000 || p.character < 0 ||
+                p.character >= int(families.size()) || families[p.character].team != p.team ||
+                !std::isfinite(p.reload) || p.reload < 0 || p.reload > reloadTime || p.hp < 0 ||
+                p.hp > 100)
                 return false;
             if (pawns.count(p.id)) {
                 auto &old = pawns.at(p.id);
@@ -187,7 +196,7 @@ struct Game {
             sound.play("count" + std::to_string(remain));
         if (spawn) {
             if (newRound) {
-                sound.scene("WareHouse");
+                sound.scene(hud.level.code);
                 if (tick < 120)
                     sound.play(self.team ? "briefBlue" : "briefRed", .52f, 0, .25f);
                 newRound = false;
@@ -202,7 +211,8 @@ struct Game {
         }
         if (started < 0) {
             started = clock;
-            std::cout << "Joined Warehouse as " << self.name << " on team " << self.team << std::endl;
+            std::cout << "Joined " << hud.level.title << " as " << self.name << " on team " << self.team
+                      << " playing " << families[self.character].name << std::endl;
         }
         updated = clock;
         while (!pending.empty() && pending.front().seq <= self.seq)
@@ -265,6 +275,7 @@ int main(int argc, char **argv) try {
     std::string host = "127.0.0.1", port = "7450", room = "local", name = "Player", screen;
     int width = 1280, height = 720;
     float seconds = 0, sensitivity = .0023f;
+    int mapId = 1, character = -1;
     bool demo = false;
     for (int i = 1; i < argc; i++) {
         std::string opt = argv[i];
@@ -275,7 +286,20 @@ int main(int argc, char **argv) try {
         if (i + 1 >= argc)
             throw std::runtime_error("Missing value: " + opt);
         std::string val = argv[++i];
-        if (opt == "--host")
+        if (opt == "--map") {
+            mapId = 0;
+            for (auto &m : arenas)
+                if (val == m.code || val == m.slug() || val == std::to_string(m.id))
+                    mapId = m.id;
+            if (!mapId)
+                throw std::runtime_error("Unknown map " + val);
+        } else if (opt == "--character") {
+            for (size_t k = 0; k < families.size(); k++)
+                if (val == families[k].key)
+                    character = k;
+            if (character < 0)
+                throw std::runtime_error("Unknown character " + val);
+        } else if (opt == "--host")
             host = val;
         else if (opt == "--port")
             port = val;
@@ -314,10 +338,10 @@ int main(int argc, char **argv) try {
     std::cout << "Renderer " << glGetString(GL_RENDERER) << std::endl;
     {
         Sound audio;
-        Hud ui;
+        Hud ui(arena(mapId));
         ui.loadingScreen(float(width) / height);
         SDL_GL_SwapWindow(win);
-        Game g(ui, audio, host, port, room, name);
+        Game g(ui, audio, host, port, room, name, character);
         SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
         bool playing = true, paused = false, full = false, press = false, waitRelease = false;
         auto menu = [&](bool open) {

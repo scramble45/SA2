@@ -95,22 +95,28 @@ struct Track {
                 {lerp(x.x, y.x), lerp(x.y, y.y), lerp(x.z, y.z)}};
     }
 };
-struct Warehouse {
+struct LevelView {
     using Select = void(APIENTRY *)(GLenum);
     Select active = (Select)SDL_GL_GetProcAddress("glActiveTexture");
     Select client = (Select)SDL_GL_GetProcAddress("glClientActiveTexture");
     GLuint layers = 0, atlas = 0;
-    Warehouse() {
+    std::vector<GLuint> textures;
+    ~LevelView() {
+        glDeleteLists(layers, 4);
+        glDeleteTextures(1, &atlas);
+        glDeleteTextures(textures.size(), textures.data());
+    }
+    explicit LevelView(std::string path) {
         if (!active || !client)
             throw std::runtime_error("OpenGL multitexture is required");
         glEnableClientState(GL_VERTEX_ARRAY);
         glEnableClientState(GL_NORMAL_ARRAY);
         glEnableClientState(GL_TEXTURE_COORD_ARRAY);
         std::vector<unsigned char> pixels(4096 * 4096 * 3);
-        std::ifstream lighting("assets/light.rgb", std::ios::binary);
+        std::ifstream lighting(path + "light.rgb", std::ios::binary);
         readBytes(lighting, pixels.data(), pixels.size());
         atlas = texture(4096, 4096, GL_RGB, pixels.data());
-        std::ifstream in("assets/warehouse.bin", std::ios::binary);
+        std::ifstream in(path + "warehouse.bin", std::ios::binary);
         char magic[4];
         readBytes(in, magic, 4);
         if (std::string(magic, 4) != "WH02")
@@ -121,7 +127,7 @@ struct Warehouse {
             uint32_t header[4];
             readBytes(in, header, sizeof header);
             auto [pass, n, w, h] = header;
-            if (pass > 3 || n > 2000000 || !w || !h || w > 4096 || h > 4096)
+            if (pass > 3 || n > 12000000 || !w || !h || w > 4096 || h > 4096)
                 throw std::runtime_error("Invalid Warehouse batch");
             // Texture creation must happen outside display list recording.
             pixels.resize(size_t(w) * h * 4);
@@ -129,6 +135,7 @@ struct Warehouse {
             GLuint id = texture(w, h, GL_RGBA, pixels.data());
             std::vector<float> v(size_t(n) * 10);
             readBytes(in, v.data(), v.size() * 4);
+            textures.push_back(id);
             parts[pass].push_back({id, std::move(v)});
         }
         for (auto &batches : parts) {
@@ -196,34 +203,67 @@ struct Warehouse {
         glEnable(GL_LIGHTING);
     }
 };
-struct TeamModels {
-    Model arms, soldier;
-    std::vector<Vec> hands, walk, crouch, fall;
-    size_t count = 0, bodyCount = 0;
-    explicit TeamModels(const std::string &prefix)
-        : arms(load(prefix + "arms")), soldier(load(prefix + "soldier")) {
-        for (auto &b : arms)
-            count += b.vertices.size();
+inline void freeModel(Model &m) {
+    for (auto &b : m)
+        glDeleteTextures(1, &b.tex);
+}
+inline void frames(std::vector<Vec> &out, const std::string &clip, size_t total) {
+    std::ifstream in("assets/" + clip + ".frames", std::ios::binary);
+    out.resize(total);
+    readBytes(in, out.data(), total * sizeof(Vec));
+    if (in.peek() != EOF)
+        throw std::runtime_error("Mismatched animation " + clip);
+}
+struct Body {
+    Model soldier;
+    std::vector<Vec> walk, crouch, fall;
+    size_t bodyCount = 0;
+    explicit Body(const std::string &prefix) : soldier(load(prefix + "soldier")) {
         for (auto &b : soldier)
             bodyCount += b.vertices.size();
-        auto frames = [&](std::vector<Vec> &out, const std::string &clip, size_t total) {
-            std::ifstream in("assets/" + prefix + clip + ".frames", std::ios::binary);
-            out.resize(total);
-            readBytes(in, out.data(), total * sizeof(Vec));
-            if (in.peek() != EOF)
-                throw std::runtime_error("Mismatched animation " + clip);
-        };
-        frames(hands, "arms", count * 362);
-        frames(walk, "soldier", bodyCount * 20);
-        frames(crouch, "soldier-crouch", bodyCount * 31);
-        frames(fall, "soldier-death", bodyCount * 10);
+        frames(walk, prefix + "soldier", bodyCount * 20);
+        frames(crouch, prefix + "soldier-crouch", bodyCount * 31);
+        frames(fall, prefix + "soldier-death", bodyCount * 10);
     }
+    ~Body() { freeModel(soldier); }
+};
+struct Hands {
+    Model arms;
+    std::vector<Vec> hands;
+    size_t count = 0;
+    explicit Hands(const std::string &prefix) : arms(load(prefix + "arms")) {
+        for (auto &b : arms)
+            count += b.vertices.size();
+        frames(hands, prefix + "arms", count * 362);
+    }
+    ~Hands() { freeModel(arms); }
 };
 struct View {
-    Warehouse warehouse;
+    LevelView level;
     Model gun = load("rifle");
     Track motion{"motion"}, magazine{"magazine"};
-    TeamModels teams[2] = {TeamModels("red-"), TeamModels("")};
+    std::map<int, Body> bodies;
+    std::map<int, Hands> sleeves;
+    explicit View(const Arena &map) : level("assets/" + map.directory()) {}
+    ~View() { freeModel(gun); }
+    Body &body(int family) {
+        auto it = bodies.find(family);
+        if (it != bodies.end())
+            return it->second;
+        const auto &f = families.at(family);
+        if (!f.installed())
+            return body(f.team);
+        return bodies.try_emplace(family, f.prefix()).first->second;
+    }
+    Hands &arms(int family) {
+        auto it = sleeves.find(family);
+        if (it != sleeves.end())
+            return it->second;
+        const auto &f = families.at(family);
+        if (family >= 2 && !std::ifstream("assets/" + f.prefix() + "arms.frames"))
+            return arms(f.team);
+        return sleeves.try_emplace(family, f.prefix()).first->second;
+    }
     static void lens(float fov, float aspect, float nearPlane) {
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
@@ -263,7 +303,7 @@ struct View {
         Vec eye = p.eye();
         glTranslatef(-eye.x, -eye.y, -eye.z);
         glLightfv(GL_LIGHT0, GL_POSITION, dir);
-        warehouse.draw();
+        level.draw();
     }
     void actor(const Pawn &p, float time) {
         glPushMatrix();
@@ -272,7 +312,7 @@ struct View {
         // The pawn origin is 64 above the floor. Its mesh component translates -66.
         glTranslatef(0, 0, -2);
         glScalef(.7f, .7f, .7f);
-        auto &model = teams[p.team];
+        auto &model = body(p.character);
         auto &soldier = model.soldier;
         light(.92f, .73f);
         bool moving = std::hypot(p.vel.x, p.vel.y) > 5;
@@ -321,7 +361,7 @@ struct View {
         glTranslatef(0, (aim ? -5.f : 0.f) + sway * .35f * std::cos(time * 8),
                      (aim ? 3.f : 0.f) + sway * .36f * std::sin(time * 16));
         motion.at(a, b, k).apply();
-        auto &team = teams[p.team];
+        auto &team = arms(p.character);
         auto &hands = team.hands;
         size_t count = team.count;
         size_t j = 0;

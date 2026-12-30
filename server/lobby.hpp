@@ -5,19 +5,20 @@ namespace sa {
 // The names and order come from SA2Server / SA2ServerImp. Payloads use the
 // revival transport. All identifiers below belong to this process only.
 struct Room : Match {
+    int mapID;
     int roomID, captain = 0, battle = 0;
     std::set<int> ready, loaded;
     std::string notifications;
-    Room(const World &world, const Navigation &nav, int goal, int fill, int number)
-        : Match(world, nav, goal, fill), roomID(number) {}
+    Room(const World &world, const Navigation &nav, int goal, int fill, int number, int map = 1)
+        : Match(world, nav, goal, fill), mapID(map), roomID(number) {}
     void notice(std::string key, int id) { notifications += key + " " + std::to_string(id) + "\n"; }
     std::string startNotice(bool fresh) const {
         return "SN_StartBattle " + std::to_string(captain) + " " + std::to_string(battle) +
-               (fresh ? " 1 " : " 0 ") + "Final_WareHouse_P SA2Game.SA2TeamGame " +
+               (fresh ? " 1 " : " 0 ") + arena(mapID).source() + " SA2Game.SA2TeamGame " +
                std::to_string(limit) + " 600\n";
     }
-    bool enter(int id, const std::string &name, std::string &reply) {
-        if (!join(id, name))
+    bool enter(int id, const std::string &name, std::string &reply, int character = -1) {
+        if (!join(id, name, character))
             return false;
         players.at(id).active = false;
         if (!captain)
@@ -108,6 +109,7 @@ struct Room : Match {
             else {
                 auto &p = players.at(id);
                 p.team = n;
+                p.character = n;
                 spawn(p);
                 notice("SN_ChangePlayerOption", id);
             }
@@ -117,6 +119,7 @@ struct Room : Match {
             else {
                 for (auto &[pid, p] : players) {
                     p.team = 1 - p.team;
+                    p.character = p.team;
                     spawn(p);
                 }
                 notice("SN_ChangeAllPlayerOption", id);
