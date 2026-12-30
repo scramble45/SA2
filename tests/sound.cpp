@@ -14,7 +14,7 @@ int main() {
                 for (int i = 1; i <= 6; i++)
                     assert(sound.call(voice + group + "_" + std::to_string(i)));
             for (auto event :
-                 {"Revenge", "Grenade", "Flash", "Smoke", "Knifeshot", "Headshot", "8Kill"})
+                 {"Dead", "FallDamage", "Revenge", "Grenade", "Flash", "Smoke", "Knifeshot", "Headshot", "8Kill"})
                 assert(sound.call(voice + event));
         }
         sound.clear();

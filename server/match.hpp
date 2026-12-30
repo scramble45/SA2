@@ -83,6 +83,7 @@ struct Fighter : Pawn {
     float armorFraction = 0;
     int contacts = 0;
     float lastFloorZ = 0;
+    int landing = 0;
     std::vector<Vec> route;
     void resetWeapon() {
         contacts = 0;
@@ -334,6 +335,7 @@ struct Match {
         if (p.ground)
             p.lastFloorZ = p.pos.z;
         bool takeoff = (p.action.keys & Jump) && world.canJump(p);
+        float impactSpeed = -(p.vel.z + gravityZ * dt);
         Movement motion = world.move(p, p.action);
         p.jumped = motion == Movement::Falling && (p.jumped || takeoff);
         p.spread.update(p, p.action.keys, p.jumped || motion == Movement::Climbing);
@@ -345,8 +347,10 @@ struct Match {
             // excluding the height gained from jumping. SA2DmgType_Fell #7
             // bypasses armor. No shooter, hit event, team credit or kill award.
             float drop = p.lastFloorZ - p.pos.z;
-            if (drop >= 310 && !world.inWater(p))
+            if (drop >= 310 && !world.inWater(p)) {
+                p.landing = impactSpeed > 2000 ? 3 : impactSpeed > 1000 ? 2 : 1;
                 hurt(p, int(5 + 195 * (drop - 310) / 490));
+            }
             p.lastFloorZ = p.pos.z;
         }
     }
@@ -591,6 +595,8 @@ struct Match {
             fire(p);
     }
     void tick() {
+        for (auto &[id, p] : players)
+            p.landing = 0;
         grenadeEvents.clear();
         ticks++;
         if (intermission) {

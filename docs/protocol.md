@@ -56,3 +56,5 @@ Servers advertise `G4` in the welcome line. A client requesting `CQ_G400` can se
 ## Skeletal damage detection
 
 The server includes `HN1` in its welcome only when both skeletal damage tables are loaded. No client opt-in is required. Damage and impact positions use the existing hit event format.
+
+The replacement server sends `SN_Landing <player> <level>` once on a dry landing from at least 310 units. Level 1 triggers the camera and normal damage feedback. Level 2 adds a local fall voice in place of pain. Level 3 makes that voice audible to nearby players. Older clients ignore this notification.

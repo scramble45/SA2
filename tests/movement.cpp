@@ -160,15 +160,17 @@ static void falling(World &w, const Navigation &nav) {
     drop(300, Jump); // Peak exceeds 400, last grounded position is only 300 up.
     assert(p.hp == 100);
     drop(310);
-    assert(p.hp == 95);
+    assert(p.hp == 95 && p.landing == 1);
     m.tick();
-    assert(p.hp == 95);
+    assert(p.hp == 95 && !p.landing);
     drop(400);
-    assert(p.hp == 60);
+    assert(p.hp == 60 && p.landing == 2);
     drop(800, 0, true);
     assert(p.hp == 100);
     drop(548);
     assert(p.hp == 1);
+    drop(1500, 0, true);
+    assert(p.landing == 3);
     drop(549);
     assert(!p.hp && p.deaths == 1 && p.dead == autoRespawnDelay);
     p.action.keys = Respawn;

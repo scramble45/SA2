@@ -144,6 +144,9 @@ struct Room : Match {
         }
         int before = intermission;
         tick();
+        for (auto &[id, p] : players)
+            if (p.landing)
+                notifications += "SN_Landing " + std::to_string(id) + " " + std::to_string(p.landing) + "\n";
         if (!before && intermission)
             notice("SN_EndBattleBegin", battle);
         if (before && !intermission) {

@@ -839,7 +839,7 @@ struct View {
         }
     }
     void scene(const Pawn &p, float aspect, float kick, float time = 0, float clock = 0,
-               float widening = 0) {
+               float widening = 0, float roll = 0) {
         glClearColor(.69, .79, .87, 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glEnable(GL_TEXTURE_2D);
@@ -859,6 +859,7 @@ struct View {
             nearPlane = std::max(2.f, 105 - distance);
         }
         lens((prefs.fov ? 90 : 85) + widening, aspect, nearPlane);
+        glRotatef(roll * 180 / pi, 1, 0, 0);
         glRotatef((p.pitch + kick) * 180 / pi, 0, 1, 0);
         glRotatef(-p.yaw * 180 / pi, 0, 0, 1);
         Vec eye = p.eye();

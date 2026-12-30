@@ -2,6 +2,21 @@
 #include "shared.hpp"
 
 namespace sa {
+// SA2Pawn.TakeFallingDamage and SA2CameraOffsetMgr.WaveFn_SlowOff.
+struct LandingCamera {
+    float began = -1, side = 1;
+    static float slowOff(float t) {
+        return t < .5f ? t : .5f - .5f * std::cos(pi * t);
+    }
+    float offset(float now) const {
+        float age = now - began;
+        if (age < 0 || age >= .2f)
+            return 0;
+        return (5 * pi / 180) * (age < .05f ? slowOff(age / .05f)
+                                             : 1 - slowOff((age - .05f) / .15f));
+    }
+};
+
 // SA2WeaponLogics.ProcessFireFOV and SA2FirstPersonCameraWork.StartZoom.
 // Each shot adds to the remaining displacement and restarts a linear blend.
 struct FireCamera {

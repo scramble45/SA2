@@ -4,6 +4,11 @@
 using namespace sa;
 int main() {
     {
+        LandingCamera land{0, -1};
+        float peak = 5 * pi / 180;
+        assert(land.offset(-1) == 0 && land.offset(.2f) == 0);
+        assert(std::abs(land.offset(.05f) - peak) < .00001f);
+        assert(std::abs(land.offset(.125f) - peak / 2) < .00001f);
         FireCamera camera;
         assert(camera.offset(0) == 0 && !camera.blur(0));
         camera.fire(0);

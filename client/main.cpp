@@ -22,6 +22,8 @@ struct Game {
     GrenadeState grenades;
     BlastShake blastShake;
     FireCamera fireCamera;
+    LandingCamera landing;
+    int landingLevel = 0;
     void choose(int slot) {
         grenadeSelected = grenadePressed = false;
         if (selected == slot)
@@ -281,6 +283,22 @@ struct Game {
         in >> kind;
         if (kind == "G4" || kind == "G4E")
             return grenadeMessage(in, kind == "G4E");
+        if (kind == "SN_Landing") {
+            int sender, level;
+            if (!(in >> sender >> level) || level < 1 || level > 3)
+                return false;
+            if (sender == id) {
+                landing = {clock, sound.rng() % 2 ? 1.f : -1.f};
+                landingLevel = level;
+                if (level >= 2)
+                    sound.call(Sound::voice(self) + "FallDamage");
+            } else if (level == 3 && pawns.count(sender)) {
+                const Pawn &p = pawns.at(sender);
+                auto [gain, pan] = Sound::spatial(self, p.eye(), 40, 1250);
+                sound.call(Sound::voice(p) + "FallDamage", .65f * gain, pan);
+            }
+            return true;
+        }
         if (kind == "SN_Radio") {
             int sender, code;
             if (!(in >> sender >> code) || code < 0 || code >= 24)
@@ -523,8 +541,10 @@ struct Game {
                         cue = p.emptyReload ? "m16-empty-reload" : "m16-reload";
                     sound.play(cue, .65f * gain, pan);
                 }
-                if (old.hp > 0 && !p.hp)
+                if (old.hp > 0 && !p.hp) {
+                    sound.call(Sound::voice(p) + "Dead", .65f * gain, pan);
                     sound.play(sound.variant("fall"), .65f * gain, pan, .38f);
+                }
                 if (p.hp && old.hp) {
                     if (old.ground && !p.ground && p.vel.z > 150)
                         sound.play(sound.variant(p.character >= 6 ? "femaleJump" : "jump"), .42f * gain,
@@ -544,13 +564,14 @@ struct Game {
                 }
                 if (p.id == id) {
                     if (p.hp < old.hp) {
-                        if (clock - hurt > .1f) {
+                        if (!landingLevel && clock - hurt > .1f) {
                             hurt = clock;
                             attackedFrom = p.eye() + look(yaw) * 500;
                         }
-                        if (!prefs.hitStyle)
+                        if (!landingLevel && !prefs.hitStyle)
                             sound.play(sound.variant("hurt"), .52f);
-                        sound.play(sound.variant(p.character >= 6 ? "femalePain" : "pain"), .4f);
+                        if (p.hp && landingLevel < 2)
+                            sound.play(sound.variant(p.character >= 6 ? "femalePain" : "pain"), .4f);
                     }
                     if (p.hits > old.hits) {
                         hit = clock;
@@ -608,6 +629,7 @@ struct Game {
                 std::cout << "Spawned " << self.name << " at " << self.pos << std::endl;
             yaw = self.yaw;
             pitch = self.pitch;
+            landing = {};
             pending.clear();
         }
         if (started < 0) {
@@ -649,13 +671,17 @@ struct Game {
         for (const auto &[pid, pawn] : pawns)
             if (!state.count(pid))
                 view.weaponFX.forget(pid);
+        landingLevel = 0;
         pawns.swap(state);
         return true;
     }
+    float aimPitch() const {
+        return std::clamp(pitch + landing.offset(clock), -1.52f, 1.52f);
+    }
     void input(int keys) {
-        Input i{++seq, keys, yaw, pitch};
+        Input i{++seq, keys, yaw, aimPitch()};
         std::ostringstream out;
-        out << "I " << seq << ' ' << keys << ' ' << yaw << ' ' << pitch << "\n";
+        out << "I " << seq << ' ' << keys << ' ' << yaw << ' ' << i.pitch << "\n";
         stream.output += out.str();
         pending.push_back(i);
         if (pending.size() > 120)
@@ -673,7 +699,8 @@ struct Game {
         }
         sound.update(self, clock);
         self.yaw = yaw;
-        self.pitch = pitch;
+        self.pitch = aimPitch();
+        float roll = self.hp ? landing.side * landing.offset(clock) : 0;
         float age = clock - shot;
         Pawn camera = predicted.sample(self, fraction);
         if (self.hp)
@@ -689,7 +716,7 @@ struct Game {
         post.beginScene();
         float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
         float kick = self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f;
-        view.scene(camera, ratio, kick, tick * dt + clock - updated, clock, widening);
+        view.scene(camera, ratio, kick, tick * dt + clock - updated, clock, widening, roll);
         AimPick pick{camera.eye(), look(camera.yaw, camera.pitch + kick), self.team};
         float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
         for (auto &[pid, p] : pawns)
@@ -717,6 +744,8 @@ struct Game {
         hud.begin(ratio);
         int picked = pick.visible(world);
         Vec forward = pick.direction, right = look(yaw + pi * .5f), up = cross(forward, right);
+        right = right * std::cos(roll) - up * std::sin(roll);
+        up = cross(forward, right);
         float f = hud.width * .5f / horizontalTangent((prefs.fov ? 90 : 85) + widening, ratio);
         for (auto &[n, p] : pawns) {
             if (n == id || !p.hp || !self.hp)
