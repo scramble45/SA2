@@ -13,6 +13,7 @@ struct BulletDecals {
         bool modulate;
     };
     std::map<std::string, Set> sets;
+    std::map<std::string, Set> knifeSets;
     std::deque<Sprite> textures;
     std::deque<Stamp> stamps;
     std::mt19937 random{870};
@@ -39,13 +40,32 @@ struct BulletDecals {
         }
         if (textures.size() != 29)
             throw std::runtime_error("Incomplete bullet decal table");
+        std::ifstream knife("assets/weapon-fx/knife.txt");
+        if (!knife)
+            return;
+        int index;
+        while (knife >> kind >> index) {
+            auto &set = knifeSets[kind];
+            if (!set.count)
+                set = {29 + index, 0, 24};
+            if (index < 0 || index >= 7 || set.first + set.count != 29 + index)
+                throw std::runtime_error("Invalid knife decal table");
+            ++set.count;
+        }
+        for (int i = 0; i < 7; ++i) {
+            textures.emplace_back("weapon-fx/knife-" + std::to_string(i));
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+        }
     }
 
-    void place(const ImpactSurfaces::Face &face, Vec direction, float distance, float now) {
+    void place(const ImpactSurfaces::Face &face, Vec direction, float distance, float now,
+               int swing = -1, bool left = false) {
         if (!face.receiver || !face.material || distance >= 4000)
             return;
-        auto it = sets.find(face.material);
-        if (it == sets.end())
+        auto &table = swing < 0 ? sets : knifeSets;
+        auto it = table.find(face.material);
+        if (it == table.end())
             return;
         const auto &set = it->second;
         Vec normal = face.normal;
@@ -53,7 +73,10 @@ struct BulletDecals {
         float cosine = axis.dot(normal);
         if (cosine < .7f)
             axis = (normal + (axis - normal * cosine).unit()).unit();
-        Blood::Projection map(face.point, axis, set.width, 0);
+        float degrees = swing == 0 ? 175 : swing == 1 ? 45 : swing == 2 ? -45 : 0;
+        Blood::Projection map(face.point, axis, set.width, (left ? 180 - degrees : degrees) * pi / 180);
+        if (swing >= 0)
+            map.v = map.v * (set.width / 5);
         // Project along the incoming ray onto the receiver plane. Limit
         // shallow angles as in SA2WeaponAttachment.PlayImpactEffects.
         float extent = set.width * 1.1f;
@@ -74,7 +97,7 @@ struct BulletDecals {
             }
         }
         if (!mark.points.empty())
-            stamps.push_back({face.receiver, std::move(mark), it->first == "Rubber"});
+            stamps.push_back({face.receiver, std::move(mark), swing < 0 && it->first == "Rubber"});
         while (stamps.size() > 256)
             stamps.pop_front();
     }

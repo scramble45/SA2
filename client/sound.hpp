@@ -329,18 +329,18 @@ struct Sound {
         }
         pendingShots.clear();
     }
-    void bulletImpact(const Pawn &listener, Vec point, const char *material, float distance) {
+    void bulletImpact(const Pawn &listener, Vec point, const char *material, float distance, bool knife = false) {
         auto [gain, pan] = spatial(listener, point, 120, 350);
         if (gain <= 0)
             return;
         std::string type = material ? material : surface(point);
         if (type == "Through")
             return;
-        if (type == "StagWater")
+        if (type == "StagWater" || (knife && type == "Water"))
             type = "StagnantWater";
-        auto clip = voiceVariant("call-Bullet-" + type + "-");
+        auto clip = voiceVariant((knife ? "call-Knife-" : "call-Bullet-") + type + "-");
         if (!clip.empty())
-            play(clip, .35f * gain, pan, distance / 34000.f);
+            play(clip, .35f * gain, pan, knife ? 0 : distance / 34000.f);
     }
     void shot(const Pawn &listener, const Pawn &p, const World &world, float age, bool serverImpacts) {
         if (p.weapon == Gurkha) {

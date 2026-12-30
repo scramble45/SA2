@@ -287,18 +287,21 @@ struct Game {
         in >> kind;
         if (kind == "G4" || kind == "G4E")
             return grenadeMessage(in, kind == "G4E");
-        if (kind == "SN_BulletImpact") {
+        if (kind == "SN_BulletImpact" || kind == "SN_KnifeImpact") {
             Vec point, dir;
             float distance;
             if (!(in >> point >> dir >> distance) || !std::isfinite(point.len()) ||
                 !std::isfinite(dir.len()) || std::abs(dir.len() - 1) > .001f ||
                 !std::isfinite(distance) || distance < 0 || distance > 1000000)
                 return false;
+            int swing = -1, owner = 0;
+            if (kind == "SN_KnifeImpact" && (!(in >> swing >> owner) || swing < 0 || swing > 2))
+                return false;
             const auto &level = view.level;
             ImpactSurfaces::Face face;
             auto material = level.surfaces.lookup(level.receiver, point, dir, &face);
-            view.bulletDecals.place(face, dir, distance, clock);
-            sound.bulletImpact(self, point, material, distance);
+            view.bulletDecals.place(face, dir, distance, clock, swing, owner == id && prefs.hand);
+            sound.bulletImpact(self, point, material, distance, swing >= 0);
             return true;
         }
         if (kind == "SN_BulletWhip") {
@@ -351,6 +354,9 @@ struct Game {
             while (in >> capability)
                 if (capability == "SP1")
                     stream.output += "CQ_Spread\n";
+                else if (capability == "KI1" && (sound.clips.count("call-Knife-Stone-1") ||
+                                                  !view.bulletDecals.knifeSets.empty()))
+                    stream.output += "CQ_KnifeImpact\n";
                 else if (capability == "BD1" && !view.bulletDecals.sets.empty())
                     stream.output += "CQ_BulletDecal\n";
                 else if (capability == "BI1" && sound.clips.count("call-Bullet-Stone-1")) {

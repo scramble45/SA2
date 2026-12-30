@@ -89,7 +89,8 @@ int main() {
             auto name = view.level.surfaces.lookup(view.level.receiver, p, {1, 0, 0}, &face);
             assert(name && std::string(name) == expected);
             auto &holes = view.bulletDecals;
-            assert(holes.textures.size() == 29 && holes.sets.size() == 8);
+            assert(holes.knifeSets.size() == 8);
+            assert(holes.textures.size() == 36 && holes.sets.size() == 8);
             assert(face.normal.x < -.99f && (face.point - p).len() < .01f);
             holes.place(face, {1, 0, 0}, 4000, 0);
             assert(holes.stamps.empty());
@@ -110,6 +111,17 @@ int main() {
             assert(changed > 300);
             holes.draw(BulletDecals::life);
             assert(holes.stamps.empty());
+            holes.place(face, {1, 0, 0}, 25, 0, 1);
+            assert(holes.stamps.size() == 1 && holes.stamps.front().mark.art >= 29);
+            view.scene(eye, referenceAspect, 0);
+            holes.draw(.5f);
+            glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, after.data());
+            changed = 0;
+            for (size_t j = 0; j < before.size(); ++j)
+                changed += std::abs(int(before[j]) - int(after[j])) > 3;
+            saveScreen(std::string("knife-") + name);
+            assert(changed > 300);
+            holes.draw(BulletDecals::life);
             face.material = "Water";
             holes.place(face, {1,0,0}, 25, 0);
             assert(holes.stamps.empty());

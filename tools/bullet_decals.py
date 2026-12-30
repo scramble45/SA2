@@ -1,4 +1,4 @@
-"""Bake rifle and pistol decal material instances from the supplied UE3 packages."""
+"""Bake rifle, pistol and knife decal material instances from the supplied UE3 packages."""
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -47,7 +47,10 @@ def build():
         for p in loadout_audio.tagged(info, index, 'ImpactEffects', array=True):
             names = [info.path(i) for i, in level._array(p['DecalMaterials'], 'i')]
             if names:
-                assert p['DecalWidth'] == p['DecalHeight']
+                if index == 8:
+                    assert (p['DecalWidth'], p['DecalHeight']) == (24, 5)
+                else:
+                    assert p['DecalWidth'] == p['DecalHeight']
                 yield p['MaterialType'], p['DecalWidth'], names
 
     sets = list(rows(2))
@@ -61,6 +64,25 @@ def build():
     if len(lines) != 29:
         raise ValueError('Unexpected bullet decal set')
     (out/'bullets.txt').write_text('\n'.join(lines)+'\n', encoding='ascii')
+
+    decals = {bank.path(i): i for i, e in bank.exports.items() if e.kind == 'DecalMaterial'}
+    saved = {}
+    lines = []
+    for kind, width, names in rows(8):
+        for name in names:
+            if name not in saved:
+                if kind == 'Glass':
+                    image = bake(bank, indices[name], kind)
+                else:
+                    sample, = [i for i, e in bank.exports.items()
+                               if e.outer == decals[name] and e.kind == 'MaterialExpressionTextureSample']
+                    tex = bank.properties(sample)[0]['Texture']
+                    image = ui.texture(bank, bank.exports[tex].name)
+                saved[name] = len(saved)
+                ui.save(out, 'knife-'+str(saved[name]), image)
+            lines.append(f'{kind} {saved[name]}')
+    assert len(saved) == 7
+    (out/'knife.txt').write_text('\n'.join(lines)+'\n', encoding='ascii')
 
 
 if __name__ == '__main__':

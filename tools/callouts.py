@@ -52,6 +52,10 @@ def sources(content):
     for material, cue in rifle.items():
         for wave in loadout_audio.cue_waves(bank, bank.stem + '.' + cue):
             yield 'Bullet-' + material, bank, wave
+    for material, cue in bullets(8).items():
+        if material != 'Water':  # Shared with StagnantWater
+            for wave in loadout_audio.cue_waves(bank, bank.stem + '.' + cue):
+                yield 'Knife-' + material, bank, wave
     flyby = level.Package(next(root.rglob('SA2_Weapon_Flyby.upk')))
     waves = loadout_audio.cue_waves(flyby, 'SA2_Weapon_Flyby.SA2_Weapon_Flyby_Random_Cue')
     if len(waves) != 19:

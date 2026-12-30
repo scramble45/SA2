@@ -153,10 +153,19 @@ int main() {
                 if (v.sample == &clip)
                     matched = name.find("call-Bullet-" + material + "-") == 0;
             assert(matched);
+            sound.bulletImpact(p, p.eye() + Vec{0, 100, 0}, material.c_str(), 48, true);
+            auto &scratch = sound.voices[sound.next];
+            assert(scratch.right > scratch.left && scratch.delay == 0);
+            auto type = material == "Water" ? "StagnantWater" : material;
+            matched = false;
+            for (auto &[name, clip] : sound.clips)
+                if (scratch.sample == &clip)
+                    matched = name.find("call-Knife-" + type + "-") == 0;
+            assert(matched);
         }
         sound.bulletImpact(p, p.eye() + Vec{0, 350, 0}, "Metal", 0);
         sound.bulletImpact(p, p.eye(), "Through", 0);
-        assert(sound.next == 12);
+        assert(sound.next == 24);
         reset();
         sound.play("shot1", 1, 0, -100);
         assert(sound.next == 0);
