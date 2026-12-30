@@ -118,6 +118,7 @@ def inventory(root=ROOT):
             add(f"rifles/{rifle}/{part}")
     add("rifles/M4A1/sight.bin")
     add("rifles/M4A1/sight.txt")
+    add("rifles/M4A1/metal.bin")
     add("movement/contacts.txt")
     for player in players:
         add(f"AK47/{player}.rig")

@@ -50,7 +50,8 @@ int main() {
     assert(saved.fireEffect);
     saved.fireEffect = 0;
     assert(!saved.weaponBob);
-    assert(!saved.m4Sight);
+    assert(!saved.m4Sight && !saved.ssaa);
+    saved.ssaa = 1;
     saved.m4Sight = 1;
     saved.weaponBob = 1;
     for (int i : {0, 1, 2, Options::uncapped}) {
@@ -59,7 +60,7 @@ int main() {
         Options check;
         check.read();
         constexpr int caps[] = {120, 84, 62, 0};
-        assert(check.m4Sight && check.weaponBob && !check.fireEffect && check.fps == i && check.cap() == caps[i]);
+        assert(check.ssaa && check.m4Sight && check.weaponBob && !check.fireEffect && check.fps == i && check.cap() == caps[i]);
     }
     prefs.fps = Options::uncapped;
     pace(SDL_GetPerformanceCounter());

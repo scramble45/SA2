@@ -82,7 +82,7 @@ In **Options → Graphics → Max FPS**, choose **Uncapped** and press **Apply**
 
 The previous game data still loads. To see the new player animations, light samples, fire, smoke and weapon effects, merge the updated `build/assets` folder into your installation on either platform. The new files also include a lighting volume and particle table in each `maps/<level>/` folder. Replace the executable at the same time. Keep your own `build/master.cfg` and `build/sa2-settings.ini`.
 
-Under **Options → Graphics → Max FPS**, select **Uncapped** to remove the game's frame limit. A new profile starts at 62 FPS. The 84 and 120 FPS choices are still available. Use `--uncapped` for a single launch or `--max-graphics` for the highest preset with no cap. Graphics drivers and desktop compositors can still limit the display rate.
+Under **Options → Graphics → Max FPS**, select **Uncapped** to remove the game's frame limit. A new profile starts at 62 FPS. The 84 and 120 FPS choices are still available. Use `--uncapped` for a single launch or `--max-graphics` for the highest preset with no cap. The maximum flag also enables **Graphics → Supersampling → 4X**. This renders twice the width and height for smoother edges. Leave it off for higher frame rates or lower GPU memory use. It defaults to off and skips doubling above a 4K pixel budget or the hardware size limit. Graphics drivers and desktop compositors can still limit the display rate.
 
 ### Bomb Mission preview (v0.1.61)
 
@@ -106,3 +106,5 @@ For the planted C4 on all maps, include `build/assets/C4/planted.bin` and `build
 ### M4A1 red dot (v0.1.62)
 
 Extract the Precision update beside the existing `build` directory, or use the updated full Windows archive. In **Options → Control**, set **M4A1 Sight** to **Red Dot**, choose **Click** or **Hold** under **Precision Aim**, and apply the changes. Equip the M4A1 and use Special Function 1 (right mouse by default). Stock remains the default. If the option is missing, check for `build/assets/rifles/M4A1/sight.bin` and `sight.txt`. The two original zoom sounds use `build/assets/audio/precision.txt`, `ads-in.wav` and `ads-out.wav`.
+
+The v0.1.63 Precision update adds `build/assets/rifles/M4A1/metal.bin` for the rail and optic surface detail. Older sight packs still work with simpler shading.

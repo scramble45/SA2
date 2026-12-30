@@ -102,7 +102,7 @@ inline void mip(GLuint tex, int bias) {
         GLfloat limit = 1;
         glGetFloatv(0x84ff, &limit);
         glTexParameterf(GL_TEXTURE_2D, 0x84fe,
-                        std::min(limit, bias == 0   ? 8.f
+                        std::min(limit, bias == 0   ? 16.f
                                         : bias == 1 ? 2.f
                                                     : 1.f));
     }
@@ -125,6 +125,10 @@ struct Canvas {
     GLuint fbo = 0, color = 0, depth = 0;
     int w = 0, h = 0, screenW = 0, screenH = 0;
     bool scaled = false;
+    GLint textureLimit = 0;
+    static bool canDouble(int width, int height, int limit) {
+        return width <= limit / 2 && height <= limit / 2 && 4LL * width * height <= 3840LL * 2160 * 4;
+    }
     ~Canvas() {
         if (fbo)
             DeleteFramebuffers(1, &fbo);
@@ -142,7 +146,23 @@ struct Canvas {
             targetH = std::max(1, int(std::lround(float(targetW) * screenH / screenW)));
         else
             targetW = std::max(1, int(std::lround(float(targetH) * screenW / screenH)));
-        scaled = prefs.mode == 0 && (targetW != screenW || targetH != screenH);
+        if (prefs.mode != 0) {
+            targetW = screenW;
+            targetH = screenH;
+        }
+        if (!textureLimit) {
+            GLint viewportLimit[2];
+            glGetIntegerv(GL_MAX_TEXTURE_SIZE, &textureLimit);
+            glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewportLimit);
+            textureLimit = std::min({textureLimit, viewportLimit[0], viewportLimit[1]});
+        }
+        // A 2:1 linear resolve averages a complete 2x2 footprint, including
+        // the first-person weapon and transparent geometry.
+        if (prefs.ssaa && canDouble(targetW, targetH, textureLimit)) {
+            targetW *= 2;
+            targetH *= 2;
+        }
+        scaled = targetW != screenW || targetH != screenH;
         if (!scaled) {
             glViewport(0, 0, screenW, screenH);
             return;
@@ -416,7 +436,10 @@ void main(){
     float occ=0.0;
     vec3 neighbors=vec3(0.0);
     float radius=clamp(12.0*pixel.z/z,1.0,15.0);
-    float coc=smoothstep(lens.x,lens.x+1800.0,z)*lens.y;
+    // Keep distant targets legible through the optic, including on ultrawide.
+    float field = length((uv - vec2(.5)) * vec2(pixel.y / pixel.x, 1.0));
+    float focusMask = 1.0 - grade.z * (1.0 - smoothstep(.27, .43, field));
+    float coc=smoothstep(lens.x,lens.x+1800.0,z)*lens.y*focusMask;
     for(int i=0;i<8;i++){
         float theta=float(i)*0.78539816;
         vec2 dir=vec2(cos(theta),sin(theta))*pixel.xy;
@@ -428,7 +451,8 @@ void main(){
     }
     neighbors*=0.125;
     vec3 detail=rgb-neighbors;
-    rgb=mix(rgb,neighbors,coc)+detail*grade.y*(1.0-coc);
+    // Limit sharpening near high contrast edges to prevent bright outlines.
+    rgb=mix(rgb,neighbors,coc)+clamp(detail,vec3(-.12),vec3(.12))*grade.y*(1.0-coc);
     rgb*=1.0-ao*occ*0.049;
     rgb=atmosphere(rgb,uv,d,z);
     rgb+=glow*max(neighbors-vec3(threshold),vec3(0.0))*0.21;
@@ -494,7 +518,7 @@ void main(){
         glViewport(0, 0, w, h);
         capturing = true;
     }
-    void apply(const Environment *env, int brightness = 50, bool firing = false) {
+    void apply(const Environment *env, int brightness = 50, bool firing = false, float ads = 0) {
         const bool hdr = capturing;
         if (hdr) {
             BindFramebuffer(GL_FRAMEBUFFER, destination);
@@ -550,7 +574,7 @@ void main(){
             Uniform3f(loc("glow"), glow.x, glow.y, glow.z);
             Uniform3f(loc("lens"), env->focus + env->radius, effects * env->blur,
                       firing && prefs.effect < 2 ? .7f : 0.f);
-            Uniform3f(loc("grade"), prefs.lighting < 2 ? env->tone : 1, effects * env->sharpen, 0);
+            Uniform3f(loc("grade"), prefs.lighting < 2 ? env->tone : 1, effects * env->sharpen, ads);
             Uniform1f(loc("threshold"), env->threshold * .75f);
             Uniform1f(loc("ao"), prefs.ao ? 0 : 1);
         }

@@ -19,7 +19,7 @@
 namespace sa {
 struct Batch {
     GLuint tex = 0, detail = 0;
-    bool masked = false, eye = false;
+    bool masked = false, eye = false, metal = false;
     std::shared_ptr<FaceProgram> shader;
     std::vector<Vertex> vertices;
     SmoothNormals smooth;
@@ -109,7 +109,7 @@ inline void drawBatch(const Batch &b, const Vertex *v = nullptr) {
     }
     auto *shader = FaceProgram::environment ? FaceProgram::environment : b.shader.get();
     if (shader)
-        shader->begin(b.detail, b.eye);
+        shader->begin(b.detail, b.eye, b.metal);
     glDrawArrays(GL_TRIANGLES, 0, b.vertices.size());
     if (shader)
         shader->UseProgram(0);
@@ -553,7 +553,60 @@ struct Hands {
 };
 // First-person assembly. The two magazine bones follow different paths during
 // reload. Each sleeve keeps its own PSK point order and bind-space offsets.
+// Collimated reticle. Only fragments of the rear lens can emit the dot,
+// and opaque geometry nearer to the camera still wins the depth test.
+struct ReflexGlass : Program {
+    GLint brightness;
+    ReflexGlass() {
+        link(R"glsl(
+#version 120
+varying vec3 ray;
+varying vec3 local;
+uniform float powered;
+void main() {
+    bool rear = local.x < -4.70;
+    float edge = smoothstep(1.05, 1.66, length(local.yz - vec2(0., 11.124)));
+    float sampling = max(.00001, fwidth(ray.x / max(.01, -ray.z)));
+    float angle = length(ray.xy) / max(.01, -ray.z);
+    float radius = max(.00062, .76 * sampling);
+    float core = 1. - smoothstep(radius - .5 * sampling, radius + .5 * sampling, angle);
+    float halo = exp(-angle * angle / (radius * radius * 5.));
+    float energy = rear ? powered * min(1., core + .24 * halo) : 0.;
+    vec3 coating = mix(vec3(.29, .51, .58), vec3(.49, .66, .81), edge);
+    float opacity = rear ? .014 : .018 + .11 * edge;
+    vec3 red = vec3(1., .06 + .15 * core, .035);
+    gl_FragColor = vec4(mix(coating, red, smoothstep(0., .08, energy)), max(opacity, energy));
+}
+)glsl", R"glsl(
+#version 120
+varying vec3 ray;
+varying vec3 local;
+void main() {
+    local = gl_Vertex.xyz;
+    ray = (gl_ModelViewMatrix * gl_Vertex).xyz;
+    gl_Position = ftransform();
+}
+)glsl");
+        brightness = GetUniformLocation(program, "powered");
+    }
+    void draw(const Batch &glass, float amount) {
+        glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glDisable(GL_LIGHTING);
+        glDisable(GL_ALPHA_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        UseProgram(program);
+        Uniform1f(brightness, std::clamp((amount - .7f) * 5.f, 0.f, 1.f));
+        glVertexPointer(3, GL_FLOAT, sizeof(Vertex), &glass.vertices[0].pos);
+        glDrawArrays(GL_TRIANGLES, 0, glass.vertices.size());
+        UseProgram(0);
+        glPopAttrib();
+    }
+};
+
 struct RifleSight {
+    ReflexGlass glass;
     Model parts;
     Vec eye;
     int detail = -1;
@@ -562,29 +615,34 @@ struct RifleSight {
         if (!(in >> eye) || !std::isfinite(eye.len()) || eye.len() > 100)
             throw std::runtime_error("Invalid M4A1 eye socket");
         parts = load("rifles/M4A1/sight");
-        if (parts.size() != 5)
+        if (parts.size() != 5 || parts[4].vertices.size() != 486)
             throw std::runtime_error("Invalid M4A1 sight geometry");
+        std::ifstream materials("assets/rifles/M4A1/metal.bin", std::ios::binary);
+        if (materials) {
+            auto shader = std::make_shared<FaceProgram>();
+            for (int index : {0, 3}) {
+                uint32_t size[2];
+                readBytes(materials, size, sizeof size);
+                auto [w, h] = size;
+                if (!w || !h || w > 2048 || h > 2048)
+                    throw std::runtime_error("Invalid M4A1 material dimensions");
+                std::vector<unsigned char> data(w * h * 4);
+                readBytes(materials, data.data(), data.size());
+                parts[index].detail = texture(w, h, GL_RGBA, data.data());
+                parts[index].metal = true;
+                parts[index].shader = shader;
+            }
+        }
     }
     ~RifleSight() { freeModel(parts); }
-    void draw(float amount) {
+    void draw(float amount, bool firstPerson = false) {
         modelDetail(parts, detail);
         drawBatch(parts[0]);
         if (amount < .75f)
             drawBatch(parts[1]);
         drawBatch(parts[2]);
         drawBatch(parts[3]);
-        glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT);
-        glDisable(GL_LIGHTING);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDepthMask(GL_FALSE);
-        glColor4f(1, 1, 1, .09f);
-        // The moving-mesh light shader writes opaque alpha. Use the lens tint directly.
-        auto *previous = FaceProgram::environment;
-        FaceProgram::environment = nullptr;
-        drawBatch(parts[4]);
-        FaceProgram::environment = previous;
-        glPopAttrib();
+        glass.draw(parts[4], firstPerson ? amount : 0.f);
     }
 };
 
@@ -700,7 +758,7 @@ struct RiggedWeapon {
         index = 0;
         for (auto &batch : gun) {
             if (optic && !index) {
-                optic->draw(aim);
+                optic->draw(aim, true);
                 index += batch.vertices.size();
                 continue;
             }

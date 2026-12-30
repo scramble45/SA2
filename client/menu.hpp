@@ -1042,6 +1042,7 @@ struct Lobby {
             cycle("TEXTURE DETAIL", d.texture, levels);
             cycle("EFFECT DETAIL", d.effect, levels);
             cycle("CHARACTER DETAIL", d.character, {"HIGH", "MEDIUM", "LOW"});
+            cycle("SUPERSAMPLING", d.ssaa, {"OFF", "4X"});
         } else if (category == 4) {
             slider("MASTER", d.master, 0, 100);
             flag("BACKGROUND MUSIC", d.bgm);

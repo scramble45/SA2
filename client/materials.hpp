@@ -8,13 +8,13 @@ namespace sa {
 struct FaceProgram : Program {
     // Scoped to a sampled mesh draw on the render thread.
     inline static thread_local FaceProgram *environment = nullptr;
-    GLint eyeLoc, detailLoc, muzzleLoc, sunLoc, coeffLoc, axesLoc;
+    GLint metalLoc, eyeLoc, detailLoc, muzzleLoc, sunLoc, coeffLoc, axesLoc;
     PFNGLUNIFORM3FVPROC Uniform3fv = glProc<PFNGLUNIFORM3FVPROC>("glUniform3fv");
     FaceProgram() {
         link(R"glsl(
 #version 120
 uniform sampler2D baseMap, detailMap;
-uniform bool eye, detailed, muzzle, volume;
+uniform bool eye, detailed, muzzle, volume, metal;
 uniform vec3 sh[9], axes[3], sun;
 vec3 indirect(vec3 n) {
     vec3 w = vec3(dot(n,axes[0]), dot(n,axes[1]), dot(n,axes[2]));
@@ -50,7 +50,7 @@ void main() {
         vec3 l = normalize(gl_LightSource[slot].position.xyz);
         float facing = max(0.0, dot(n, normalize(l + v)));
         light += direct * (0.12 + 0.39 * max(0.0, dot(l, n)));
-        highlight += direct * pow(facing, 22.0);
+        highlight += direct * pow(facing, metal ? mix(18., 110., material.b) : 22.0);
         glint = max(glint, min(1., length(direct) * 2.) * pow(facing, 140.0));
     }
     vec3 flash = vec3(0.);
@@ -80,7 +80,15 @@ void main() {
         light = max(light, min(combined, vec3(1.)));
     }
     vec3 result = base * light;
-    if (eye) {
+    if (metal) {
+        // Broad reflection from overhead illumination and a grazing rim.
+        float rim = pow(1. - clamp(dot(n, v), 0., 1.), 4.);
+        vec3 reflection = reflect(-v, n);
+        float sky = smoothstep(-.4, .85, reflection.y);
+        vec3 fill = clamp(light, vec3(.18), vec3(1.25));
+        vec3 sheen = vec3(.82, .9, 1.) * (.08 + .26 * sky + .45 * rim);
+        result += material.a * (sheen * fill + .62 * highlight);
+    } else if (eye) {
         result += vec3((0.45 + 0.55 * material.a) * glint);
     } else {
         result += highlight * material.a * 0.17;
@@ -102,6 +110,7 @@ void main() {
         UseProgram(program);
         Uniform1i(GetUniformLocation(program, "baseMap"), 0);
         Uniform1i(GetUniformLocation(program, "detailMap"), 1);
+        metalLoc = GetUniformLocation(program, "metal");
         eyeLoc = GetUniformLocation(program, "eye");
         detailLoc = GetUniformLocation(program, "detailed");
         muzzleLoc = GetUniformLocation(program, "muzzle");
@@ -119,8 +128,9 @@ void main() {
         Uniform3fv(sunLoc, 1, &sample.sunlight.x);
         UseProgram(0);
     }
-    void begin(GLuint texture, bool eyes) {
+    void begin(GLuint texture, bool eyes, bool metal = false) {
         UseProgram(program);
+        Uniform1i(metalLoc, metal && texture);
         Uniform1i(eyeLoc, eyes);
         Uniform1i(detailLoc, texture != 0);
         Uniform1i(muzzleLoc, glIsEnabled(GL_LIGHT1));

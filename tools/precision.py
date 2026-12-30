@@ -1,6 +1,7 @@
 """Build the optional M4A1 sight from the supplied revision 100701 packages."""
 from pathlib import Path
-from struct import unpack_from
+from struct import pack, unpack_from
+from PIL import Image
 
 import numpy as np
 
@@ -59,12 +60,23 @@ def build(content, root):
     images = {f'rail{i}': lib.pixels('AR_M4A1_Upper_00.AR_M4A1_Upper_000_D', 1024 if not i else 512)
               for i in range(3)}
     images['housing'] = lib.pixels('DotSight_00.DotSight_000_D', 1024)
-    from PIL import Image
     images['glass'] = Image.new('RGB', (4, 4), (133, 181, 195))
     out = root / 'rifles/M4A1'
     out.mkdir(parents=True, exist_ok=True)
     models.write(None, out / 'sight.bin', [batches], images)
     (out / 'sight.txt').write_text(' '.join(map(str, -eye)) + '\n')
+    # The supplied DXT5 normals carry X in alpha and Y in green. Keep
+    # specular intensity and gloss in the other two channels.
+    with (out / 'metal.bin').open('wb') as dest:
+        for base in ('AR_M4A1_Upper_00.AR_M4A1_Upper_000', 'DotSight_00.DotSight_000'):
+            normal = lib.pixels(base + '_N', 2048)
+            spec = lib.pixels(base + '_S', 2048)
+            if normal.size != spec.size or normal.mode != 'RGBA':
+                raise ValueError('Unexpected sight surface maps')
+            packed = Image.merge('RGBA', (normal.getchannel('A'), normal.getchannel('G'),
+                                          spec.getchannel('A'), spec.convert('L')))
+            dest.write(pack('<II', *packed.size))
+            dest.write(packed.tobytes())
     print('Sight offset', -eye)
     bank = models.Package(next(content.rglob('SA2_Weapon_AR_PrecisionSight.upk')))
     lines = []

@@ -141,6 +141,24 @@ int main(int, char **) {
     auto context = SDL_GL_CreateContext(window);
     assert(context);
     {
+        Canvas canvas;
+        prefs.mode = 1;
+        prefs.ssaa = 1;
+        assert(!Canvas::canDouble(4096, 2160, 16384));
+        assert(!Canvas::canDouble(3440, 1440, 4096));
+        assert(Canvas::canDouble(3440, 1440, 8192));
+        canvas.begin(window);
+        assert(canvas.scaled && canvas.w == 130 && canvas.h == 130);
+        glClearColor(.25f, .5f, .75f, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        canvas.finish();
+        assert((sample() - Vec{.25f, .5f, .75f}).len() < .01f);
+        glClearColor(0, 0, 0, 0);
+        prefs.ssaa = 0;
+        canvas.begin(window);
+        assert(!canvas.scaled);
+    }
+    {
         Post post;
         prefs.preset(3);
         Environment warehouse("WareHouse");

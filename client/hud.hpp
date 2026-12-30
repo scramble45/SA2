@@ -361,10 +361,7 @@ struct Hud {
         text(cx, 5, 48, padded(goal), 0xcccccc, .5);
         killLog(feed);
         if (p.hp && !end) {
-            if (precision >= .95f) {
-                rect(cx - 4, 536, 8, 8, 0xff2314, .28f);
-                rect(cx - 2, 538, 4, 4, 0xff2614, 1);
-            } else if (!p.sniper() || grenadeAmmo >= 0)
+            if (precision < .75f && (!p.sniper() || grenadeAmmo >= 0))
                 aim(cx, enemyName, reticleFrame);
             if (prefs.hitMarker && hit > 0) {
                 color(white);

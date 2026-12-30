@@ -1200,7 +1200,7 @@ struct Game {
         view.bulletDecals.draw(clock);
         view.blood.scene(view.level.receiver, camera, clock);
         view.weaponFX.drawExplosions(clock, &view.level.receiver);
-        post.apply(&view.env, 50, prefs.fireEffect && self.hp && fireCamera.blur(clock));
+        post.apply(&view.env, 50, prefs.fireEffect && self.hp && fireCamera.blur(clock), ads);
         Pawn gunner = watching ? camera : self;
         gunner.pos = camera.pos;
         gunner.signalAge += elapsed;
@@ -1468,6 +1468,7 @@ int main(int argc, char **argv) try {
     }
     if (maximum) {
         prefs.preset(0);
+        prefs.ssaa = 1;
         prefs.fps = Options::uncapped;
         SDL_DisplayMode desktop{};
         if (!manual && !SDL_GetDesktopDisplayMode(0, &desktop)) {
