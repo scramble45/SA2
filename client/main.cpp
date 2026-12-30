@@ -19,6 +19,7 @@ struct Game {
         previous = selected;
         selected = slot;
     }
+    Vec attackedFrom;
     float lastKill = -20;
     bool newRound = true;
 
@@ -141,9 +142,19 @@ struct Game {
         if (kind.rfind("SN_", 0) == 0 || kind.rfind("SA_", 0) == 0)
             return true;
         if (kind == "H") {
-            int from, to, slot, critical;
-            if (!(in >> from >> to >> slot >> critical) || slot < 0 || slot > 2)
+            HitEvent e;
+            if (!e.read(in))
                 return false;
+            if (e.located() && pawns.count(e.to)) {
+                view.wound(e, pawns.at(e.to), clock, id == e.to);
+                if (id == e.to) {
+                    attackedFrom =
+                        pawns.count(e.from) ? pawns.at(e.from).eye() : e.point - e.direction * 500;
+                    hurt = clock;
+                }
+            }
+            auto from = e.from, to = e.to, slot = e.slot;
+            bool critical = e.critical;
             if (prefs.hitStyle && (id == from || id == to)) {
                 if (critical)
                     sound.play(sound.oldHit("kill"));
@@ -209,6 +220,8 @@ struct Game {
                 !std::isfinite(p.reload) || p.reload < 0 || p.reload > reloadTime || p.hp < 0 ||
                 p.hp > 100)
                 return false;
+            if (!pawns.count(p.id) || (p.hp && !pawns.at(p.id).hp))
+                view.blood.skin.erase(p.id);
             if (pawns.count(p.id)) {
                 auto &old = pawns.at(p.id);
                 auto [gain, pan] =
@@ -256,7 +269,10 @@ struct Game {
                 }
                 if (p.id == id) {
                     if (p.hp < old.hp) {
-                        hurt = clock;
+                        if (clock - hurt > .1f) {
+                            hurt = clock;
+                            attackedFrom = p.eye() + look(yaw) * 500;
+                        }
                         if (!prefs.hitStyle)
                             sound.play(sound.variant("hurt"), .52f);
                         sound.play(sound.variant(p.character >= 6 ? "femalePain" : "pain"), .4f);
@@ -289,6 +305,7 @@ struct Game {
                 newRound = false;
             }
             sound.play("equip", .6f);
+            hurt = -10;
             walking = false;
             selected = M4A1;
             previous = USP45;
@@ -352,6 +369,7 @@ struct Game {
             camera.pos = target - dir * back - Vec{0, 0, camera.height() - 20};
             camera.pitch = -.43f;
         }
+        view.blood.update(clock);
         view.scene(camera, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f);
         for (auto &[pid, p] : pawns)
             if (!p.hp && p.dead >= 5) {
@@ -365,6 +383,7 @@ struct Game {
                 view.shadow(world, xyz, 40);
                 view.actor(f, clock);
             }
+        view.blood.scene(view.level.receiver, camera, clock);
         post.apply(&view.env);
         Pawn gunner = self;
         gunner.reload = std::max(0.f, self.reload - (clock - updated));
@@ -401,8 +420,10 @@ struct Game {
                              hud.blue, .5);
             }
         }
-        hud.draw(self, pawns, tick, a, b, goal, end, tab, .65f - (clock - hurt) * 2,
-                 .2f - (clock - hit), clock - killTime < 4 ? kill : "", paused, killWeapon, enemy, age);
+        Vec source = attackedFrom - self.eye();
+        hud.draw(self, pawns, tick, a, b, goal, end, tab, clock - hurt,
+                 std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
+                 clock - killTime < 4 ? kill : "", paused, killWeapon, enemy, age);
         if (!paused && !tab) {
             float y = 790;
             for (auto it = messages.rbegin(); it != messages.rend(); ++it) {

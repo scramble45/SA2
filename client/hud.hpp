@@ -1,42 +1,6 @@
 #pragma once
 #include "view.hpp"
 namespace sa {
-struct Sprite {
-    int w, h;
-    GLuint tex;
-    explicit Sprite(std::string name) {
-        std::ifstream in("assets/" + name + ".rgba", std::ios::binary);
-        readBytes(in, &w, 4);
-        readBytes(in, &h, 4);
-        if (w < 1 || w > 4096 || h < 1 || h > 4096)
-            throw std::runtime_error("Invalid sprite " + name);
-        std::vector<unsigned char> pixels(w * h * 4);
-        readBytes(in, pixels.data(), pixels.size());
-        tex = texture(w, h, GL_RGBA, pixels.data());
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    }
-    Sprite(const Sprite &) = delete;
-    ~Sprite() { glDeleteTextures(1, &tex); }
-    void draw(float x, float y, float alpha = 1) const { fit(x, y, w, h, alpha); }
-    void fit(float x, float y, float w, float h, float alpha = 1, int tint = 0xffffff) const {
-        glEnable(GL_TEXTURE_2D);
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glColor4f(((tint >> 16) & 255) / 255.f, ((tint >> 8) & 255) / 255.f, (tint & 255) / 255.f,
-                  alpha);
-        glBegin(GL_QUADS);
-        glTexCoord2f(0, 0);
-        glVertex2f(x, y);
-        glTexCoord2f(1, 0);
-        glVertex2f(x + w, y);
-        glTexCoord2f(1, 1);
-        glVertex2f(x + w, y + h);
-        glTexCoord2f(0, 1);
-        glVertex2f(x, y + h);
-        glEnd();
-        glDisable(GL_TEXTURE_2D);
-    }
-};
 struct Hud {
     const Arena &level;
     float zeroX = 1612, zeroY = 1205, unit = .13f, offset = 16634;
@@ -224,20 +188,22 @@ struct Hud {
         }
     }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
-              bool tab, float hurt, float hit, const std::string &kill, bool paused, int killWeapon,
-              bool enemy, float shotAge) {
+              bool tab, float hurt, float angle, float hit, const std::string &kill, bool paused,
+              int killWeapon, bool enemy, float shotAge) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
-        if (prefs.blood && hurt > 0) {
-            damage.draw(cx - damage.w * .5f, 300, hurt * 1.5f);
-            for (int i = 0; i < 60; i++) {
-                float opacity = hurt * (1 - i / 60.f);
-                for (float x : {float(i), width - i - 1})
-                    rect(x, 0, 1, 1080, 0xb6090b, opacity);
-                for (float y : {float(i), 1079.f - i})
-                    rect(0, y, width, 1, 0xb6090b, opacity);
-            }
+        if (p.hp && hurt >= 0 && hurt < 2.3f) {
+            constexpr float scale[] = {1.134f, 1.0754f, 1.0335f, 1.0084f, 1};
+            float alpha = std::clamp((69 - hurt * 30) / 58, 0.f, 1.f);
+            float size = scale[std::min(4, int(hurt * 30))];
+            glPushMatrix();
+            glTranslatef(cx, 540, 0);
+            glRotatef(angle * 180 / pi, 0, 0, 1);
+            glScalef(size, size, 1);
+            damage.draw(11.75f - damage.w * .5f, -279 - damage.h * .5f,
+                        alpha * (prefs.blood ? 1.f : .699f));
+            glPopMatrix();
         }
         radar(p, all);
         timer.draw(4, 237);

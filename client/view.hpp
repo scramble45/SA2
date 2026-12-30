@@ -1,4 +1,5 @@
 #pragma once
+#include "blood.hpp"
 #include "ragdoll.hpp"
 #include "render.hpp"
 #include "shared.hpp"
@@ -7,30 +8,6 @@
 #include <cstdint>
 #include <map>
 namespace sa {
-inline void readBytes(std::istream &in, void *data, size_t n) {
-    if (!in.read((char *)data, n))
-        throw std::runtime_error("Truncated game data, rebuild assets");
-}
-inline GLuint texture(int w, int h, GLenum fmt, const void *data) {
-    GLuint id;
-    glGenTextures(1, &id);
-    glBindTexture(GL_TEXTURE_2D, id);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, fmt, w, h, 0, fmt, GL_UNSIGNED_BYTE, data);
-    using Gen = void(APIENTRY *)(GLenum);
-    static auto generate = (Gen)SDL_GL_GetProcAddress("glGenerateMipmap");
-    if (generate)
-        generate(GL_TEXTURE_2D);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-                    generate ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    return id;
-}
-struct Vertex {
-    Vec pos, norm;
-    float u, v;
-};
-static_assert(sizeof(Vertex) == 32);
 struct Batch {
     GLuint tex = 0;
     std::vector<Vertex> vertices;
@@ -101,6 +78,7 @@ struct LevelView {
     using Select = void(APIENTRY *)(GLenum);
     Select active = (Select)SDL_GL_GetProcAddress("glActiveTexture");
     Select client = (Select)SDL_GL_GetProcAddress("glClientActiveTexture");
+    Receiver receiver;
     GLuint layers = 0, atlas = 0;
     int lastMip = -1, lastLight = -1;
     std::vector<GLuint> textures;
@@ -138,6 +116,8 @@ struct LevelView {
             GLuint id = texture(w, h, GL_RGBA, pixels.data());
             std::vector<float> v(size_t(n) * 10);
             readBytes(in, v.data(), v.size() * 4);
+            if (pass == 1 && n % 3 == 0)
+                receiver.add(v);
             textures.push_back(id);
             parts[pass].push_back({id, std::move(v)});
         }
@@ -277,6 +257,21 @@ struct Hands {
 };
 struct View {
     LevelView level;
+    Blood blood;
+    void wound(const HitEvent &hit, const Pawn &victim, float time, bool local) {
+        if (!prefs.blood || !hit.located())
+            return;
+        auto &model = body(victim.character);
+        size_t count = 0;
+        for (size_t i = 0; i + 4 < model.soldier.size(); i++)
+            count += model.soldier[i].vertices.size();
+        blood.stain(hit, victim, victim.duck ? model.crouch : model.walk, count, time);
+        if (!local || hit.lethal)
+            blood.burst(hit, time);
+        blood.splatter(level.receiver, hit.point, hit.direction, time);
+        if (hit.lethal)
+            blood.splatter(level.receiver, victim.pos + Vec{0, 0, 50}, {0, 0, -1}, time);
+    }
     Environment env;
     bool lobbyPreview;
     std::array<int, 3> detail = {-1, -1, -1};
@@ -436,6 +431,7 @@ struct View {
                 temp[k].norm = temp[k + 1].norm = temp[k + 2].norm = normal;
             }
             drawBatch(batch, temp.data());
+            blood.body(p.id, time, temp, j - temp.size());
         }
     }
     void actor(const Pawn &p, float time) {
@@ -482,16 +478,21 @@ struct View {
         size_t b = std::min(a + stride, poses->size() - stride);
         float k = prefs.character == 2 ? 0 : frame - int(frame);
         std::vector<Vertex> temp;
+        size_t offset = 0;
         for (size_t i = 0; i < batches + (swap ? attachment.size() : 0); i++) {
             auto &part = i < batches ? soldier[i] : attachment[i - batches];
             if (!swap && p.hp && !moving && !p.duck) {
                 drawBatch(part);
-                continue;
+            } else {
+                temp = part.vertices;
+                for (auto &vertex : temp)
+                    vertex.pos = (*poses)[a++] * (1 - k) + (*poses)[b++] * k;
+                drawBatch(part, temp.data());
             }
-            temp = part.vertices;
-            for (auto &vertex : temp)
-                vertex.pos = (*poses)[a++] * (1 - k) + (*poses)[b++] * k;
-            drawBatch(part, temp.data());
+            if (i + 4 < soldier.size())
+                blood.body(p.id, time, (!swap && p.hp && !moving && !p.duck) ? part.vertices : temp,
+                           offset);
+            offset += part.vertices.size();
         }
         glPopMatrix();
     }

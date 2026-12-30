@@ -41,6 +41,8 @@ def inventory(root=ROOT):
     for name in ("radar cone teammate timer score ammo crosshair damage health-red health-blue "
                  "health-plain scoreboard row-red row-blue m4a1-icon").split():
         sprite(name)
+    for name in "wall0 wall1 wall2 wall3 floor body spray hit dot streak head spot".split():
+        sprite("blood/" + name)
     for kind in range(4):
         for idx in range(1 if kind == 3 else 10):
             sprite(f"sight-{kind}-{idx}")

@@ -44,6 +44,11 @@ int main() {
         q.pos.y += 69;
         view.impacts[1] = {{1, 0, 0}, false};
         view.impacts[2] = {{1, 0, 0}, true};
+        auto direction = look(0, -.34f);
+        view.wound({3, 1, 0, true, p.pos + Vec{-18, 0, 88}, direction, false, true}, p, 0, false);
+        view.wound({3, 2, 0, true, q.pos + Vec{-12, 0, 110}, direction, true, true}, q, 0, false);
+        assert(!view.blood.world.empty() && !view.blood.particles.empty());
+        assert(!view.blood.skin.at(1).front().points.empty());
         prefs.mode = 0;
         prefs.width = 800;
         prefs.height = 600;
@@ -69,6 +74,8 @@ int main() {
             }
             if (!render)
                 continue;
+            view.blood.update(frame * .1f);
+            view.blood.scene(view.level.receiver, camera, frame * .1f);
             post.apply(&view.env);
             post.apply(nullptr, 55);
             canvas.finish();
@@ -76,6 +83,13 @@ int main() {
                 continue;
             saveScreen("fall-" + std::to_string(frame));
         }
+        view.blood.update(5.1f);
+        assert(view.blood.world.empty() && view.blood.particles.empty() && !view.blood.skin.empty());
+        prefs.blood = 0;
+        view.blood.update(6);
+        view.wound({3, 1, 0, true, p.pos, direction, false, true}, p, 6, false);
+        assert(view.blood.skin.empty() && view.blood.particles.empty() && view.blood.world.empty());
+        prefs.blood = 1;
         assert(view.corpses.size() == 2);
         for (auto &[id, body] : view.corpses) {
             std::cout << "Body " << id << " at " << body.pos[0] << " after " << body.ticks

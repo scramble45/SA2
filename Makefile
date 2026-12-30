@@ -2,7 +2,7 @@ CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/catalog.hpp server/shared.hpp server/net.hpp
-CLIENT = client/main.cpp client/menu.hpp client/view.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
+CLIENT = client/main.cpp client/menu.hpp client/view.hpp client/blood.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
@@ -30,6 +30,7 @@ data:
 	python3 tools/settings_evidence.py --environment build/assets/environment.txt
 	python3 tools/ui.py
 	python3 tools/menu.py
+	python3 tools/blood.py
 	python3 tools/characters.py
 	python3 tools/sidearms.py
 	python3 tools/ragdoll.py
@@ -42,6 +43,7 @@ data:
 check: native
 	python3 tools/server_contract.py
 	python3 tests/test_lighting.py
+	python3 tests/test_blood.py
 	python3 tests/placements.py
 	python3 tests/test_map_collision.py
 	python3 tools/map_art.py --check
