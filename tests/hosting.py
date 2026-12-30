@@ -21,8 +21,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'EXPOSE 7450' in docker and 'USER 65532:65532' in docker
     build = folder / 'build'
     tables = [f for f in (build / 'assets').rglob('*') if f.is_file()]
-    assert len(tables) == 26
-    assert all(f.name in ('warehouse.txt', 'navigation.txt') for f in tables)
+    nodes = {f.name for f in tables if f.parent == build / 'assets/hit-nodes'}
+    assert nodes == {f'{family}.{suffix}' for family in ('Male', 'Female')
+                     for suffix in ('nodes', 'pose', 'motion', 'actions', 'grenade')}
+    maps = [f for f in tables if f.name in ('warehouse.txt', 'navigation.txt')]
+    assert len(maps) == 26 and len(tables) == 36
     assert (build / 'server-static').read_bytes() == (root / 'build/server-static').read_bytes()
     subprocess.run([sys.executable, str(root / 'tests/network.py')], check=True,
                    env=dict(os.environ, SA2_TEST_DATA=str(build), SA2_TEST_SERVER='server-static'))

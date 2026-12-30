@@ -12,3 +12,9 @@ build/assets/maps/**
 !build/assets/maps/*/
 !build/assets/maps/*/warehouse.txt
 !build/assets/maps/*/navigation.txt
+!build/assets/hit-nodes/
+!build/assets/hit-nodes/*.nodes
+!build/assets/hit-nodes/*.pose
+!build/assets/hit-nodes/*.motion
+!build/assets/hit-nodes/*.actions
+!build/assets/hit-nodes/*.grenade

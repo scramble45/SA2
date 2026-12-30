@@ -3,7 +3,7 @@ WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/catalog.hpp server/shared.hpp server/net.hpp
 CLIENT = client/main.cpp client/grenades.hpp client/presentation.hpp client/connection.hpp client/master.hpp client/menu.hpp client/match_menu.hpp client/preview.hpp client/pose.hpp client/locomotion.hpp client/particles.hpp client/weapon_fx.hpp client/light_volume.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/blast_decals.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
-SERVER = server/main.cpp server/grenade.hpp server/match.hpp server/lobby.hpp
+SERVER = server/main.cpp server/hit_nodes.hpp client/locomotion.hpp client/pose.hpp client/dynamics.hpp client/ragdoll.hpp server/grenade.hpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
 native: build/master.cfg build/sa2-server build/sa2-client
@@ -49,6 +49,7 @@ data:
 	python3 tools/fire_poses.py
 	python3 tools/preview_poses.py
 	python3 tools/locomotion.py
+	python3 tools/hit_nodes.py
 	python3 tools/dynamics.py
 	python3 tools/ragdoll.py
 	python3 tools/loadout_audio.py
@@ -119,6 +120,8 @@ image-data: build/server-static
 	python3 tools/level.py --collision build/assets/warehouse.txt
 	python3 tools/navigation.py
 	python3 tools/map_collision.py
+	python3 tools/locomotion.py --family m_blue01 --family f_blue01
+	python3 tools/hit_nodes.py
 build/server-static: $(SERVER) $(SHARED) | build
 	test "$$(uname -sm)" = "Linux x86_64"
 	$(CXX) $(FLAGS) -static -s $< -o $@
@@ -130,8 +133,11 @@ fly.toml:
 	cp -n fly.example.toml $@
 package-server: build/server-static fly.toml
 	python3 tools/package_server.py
-.PHONY: check-hosting
-check-hosting: package-server
+.PHONY: check-hosting check-hit-nodes
+check-hit-nodes: | build
+	$(CXX) $(FLAGS) tests/hit-nodes.cpp -o build/test-hit-nodes
+	build/test-hit-nodes
+check-hosting: package-server check-hit-nodes
 	python3 tests/hosting.py
 
 build/test-visuals: tests/render-physics.cpp $(CLIENT) $(SHARED) | build

@@ -45,6 +45,8 @@ with ExitStack() as stack:
         sock.sendall(f'SA2R4 {name}\n{option}CQ_CreateRoom {room} 1 -1\n'.encode())
         welcome = expect(stream, b'W')
         assert b'SP1' in welcome
+        if target == address and (build / 'assets/hit-nodes/Male.nodes').is_file():
+            assert b'HN1' in welcome
         pid = welcome[1]
         created = expect(stream, b'SA_CreateRoom')
         assert created[2:]==[b'0', b'1']

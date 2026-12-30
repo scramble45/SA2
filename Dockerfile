@@ -1,9 +1,10 @@
 # Build with "make image-data" on Linux x86-64 before the Fly deployment.
-# Only a static binary and the two simulation tables enter the runtime.
+# Only a static binary and private simulation tables enter the runtime.
 FROM scratch
 WORKDIR /game
 COPY build/server-static /game/server
 COPY build/assets/warehouse.txt build/assets/navigation.txt /game/assets/
+COPY build/assets/hit-nodes/ /game/assets/hit-nodes/
 COPY build/assets/maps/ /game/assets/maps/
 USER 65532:65532
 EXPOSE 7450
