@@ -87,6 +87,15 @@ def laser_material(lib, mesh, mount, points):
             + mask.getchannel('R').tobytes() + noise.getchannel('R').tobytes())
 
 
+def evolution_material(lib, base):
+    # CM901_002_Evolution overrides the colour and reflection maps on both
+    # attachment housings, while the lens and normal maps remain inherited.
+    instance = 'SA2WeaponSet_CM901.sets.CM901_002_Evolution.' + base.split('.')[1] + '_Mat'
+    package, index = lib.lookup(instance)
+    values = loadout_audio.tagged(package, index, 'TextureParameterValues', array=True)
+    return {v['ParameterName']: package.path(v['ParameterValue']) for v in values}
+
+
 def write_sight(lib, out, rifle, part, info, mounts, batches, images, metals, laser=None):
     sight, = loadout_audio.tagged(rifle, part, 'Meshes', array=True)
     mesh = rifle.path(sight['Mesh1P'])
@@ -114,8 +123,8 @@ def write_sight(lib, out, rifle, part, info, mounts, batches, images, metals, la
     batches.append(('housing', dot[housing.ravel()]))
     batches.append(('glass', dot[glass.ravel()]))
     metals.append(mesh.removesuffix('_L0'))
-    images['housing'] = lib.pixels(metals[-1] + '_D', 1024)
     images['glass'] = Image.new('RGB', (4, 4), (133, 181, 195))
+    overrides = {}
     if laser:
         side, = loadout_audio.tagged(rifle, laser, 'Meshes', array=True)
         name = rifle.path(side['Mesh1P'])
@@ -123,25 +132,36 @@ def write_sight(lib, out, rifle, part, info, mounts, batches, images, metals, la
         lamp[:, :3] += mounts[side['Socket']]
         batches.append(('laser', lamp[faces.ravel()]))
         metals.append(name.removesuffix('_L0'))
-        images['laser'] = lib.pixels(metals[-1] + '_D', 1024)
+        overrides = {base: evolution_material(lib, base) for base in metals}
+        images['laser'] = lib.pixels(overrides[metals[1]]['DiffuseTexture'], 1024)
+        images['housing'] = lib.pixels(overrides[metals[0]]['DiffuseTexture'], 1024)
         effect = laser_material(lib, name, mounts[side['Socket']], points)
+    else:
+        images['housing'] = lib.pixels(metals[-1] + '_D', 1024)
     out.mkdir(parents=True, exist_ok=True)
     models.write(None, out / 'sight.bin', [batches], images)
     (out / 'sight.txt').write_text(' '.join(map(str, -eye)) + '\n')
     # The supplied DXT5 normals carry X in alpha and Y in green. Keep
     # specular intensity and gloss in the other two channels.
     with (out / 'metal.bin').open('wb') as dest:
+        reflections = []
         for base in metals:
             normal = lib.pixels(base + '_N', 2048)
-            spec = lib.pixels(base + '_S', 2048)
+            spec = lib.pixels(overrides[base]['SpecularTexture'] if base in overrides else base + '_S', 2048)
             if normal.size != spec.size or normal.mode != 'RGBA':
                 raise ValueError('Unexpected sight surface maps')
             packed = Image.merge('RGBA', (normal.getchannel('A'), normal.getchannel('G'),
                                           spec.getchannel('A'), spec.convert('L')))
             dest.write(pack('<II', *packed.size))
             dest.write(packed.tobytes())
+            if base in overrides:
+                reflections.append(spec.convert('RGB').tobytes())
         if laser:
             dest.write(effect)
+            # Retain the legacy luminance channel above, then supply the
+            # actual coloured metal response at the same resolution.
+            dest.write(b'CS01')
+            dest.writelines(reflections)
     print('Sight offset', -eye)
 
 

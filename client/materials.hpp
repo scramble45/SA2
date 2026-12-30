@@ -8,13 +8,13 @@ namespace sa {
 struct FaceProgram : Program {
     // Scoped to a sampled mesh draw on the render thread.
     inline static thread_local FaceProgram *environment = nullptr;
-    GLint metalLoc, eyeLoc, hairLoc, detailLoc, muzzleLoc, sunLoc, coeffLoc, axesLoc;
+    GLint metalLoc, reflectionLoc, eyeLoc, hairLoc, detailLoc, muzzleLoc, sunLoc, coeffLoc, axesLoc;
     PFNGLUNIFORM3FVPROC Uniform3fv = glProc<PFNGLUNIFORM3FVPROC>("glUniform3fv");
     FaceProgram() {
         link(R"glsl(
 #version 120
-uniform sampler2D baseMap, detailMap;
-uniform bool eye, hair, detailed, muzzle, volume, metal;
+uniform sampler2D baseMap, detailMap, reflectionMap;
+uniform bool eye, hair, detailed, muzzle, volume, metal, coloredMetal;
 uniform vec3 sh[9], axes[3], sun;
 vec3 indirect(vec3 n) {
     vec3 w = vec3(dot(n,axes[0]), dot(n,axes[1]), dot(n,axes[2]));
@@ -105,7 +105,15 @@ void main() {
         float sky = smoothstep(-.4, .85, reflection.y);
         vec3 fill = clamp(light, vec3(.18), vec3(1.25));
         vec3 sheen = vec3(.82, .9, 1.) * (.08 + .26 * sky + .45 * rim);
-        result += material.a * (sheen * fill + .62 * highlight);
+        if (coloredMetal) {
+            // Evolution uses coloured specular reflectance on the metal
+            // trim. Keep the environment reflection under grazing light.
+            vec3 reflectance = texture2D(reflectionMap, uv).rgb;
+            vec3 environment = (.16 + .32 * sky + .45 * rim) * sqrt(fill);
+            result += reflectance * (environment + .62 * highlight);
+        } else {
+            result += material.a * (sheen * fill + .62 * highlight);
+        }
     } else if (hair) {
         float rim = pow(1. - clamp(dot(n, v), 0., 1.), 3.);
         vec3 edge = vec3(.78, .88, 1.) * min(light, vec3(1.)) * (.18 * rim);
@@ -132,7 +140,9 @@ void main() {
         UseProgram(program);
         Uniform1i(GetUniformLocation(program, "baseMap"), 0);
         Uniform1i(GetUniformLocation(program, "detailMap"), 1);
+        Uniform1i(GetUniformLocation(program, "reflectionMap"), 2);
         metalLoc = GetUniformLocation(program, "metal");
+        reflectionLoc = GetUniformLocation(program, "coloredMetal");
         eyeLoc = GetUniformLocation(program, "eye");
         hairLoc = GetUniformLocation(program, "hair");
         detailLoc = GetUniformLocation(program, "detailed");
@@ -151,9 +161,17 @@ void main() {
         Uniform3fv(sunLoc, 1, &sample.sunlight.x);
         UseProgram(0);
     }
-    void begin(GLuint texture, bool eyes, bool metal = false, bool hair = false) {
+    void begin(GLuint texture, bool eyes, bool metal = false, bool hair = false, GLuint reflection = 0) {
         UseProgram(program);
         Uniform1i(metalLoc, metal && texture);
+        if (metal) {
+            Uniform1i(reflectionLoc, reflection != 0);
+            if (reflection) {
+                ActiveTexture(GL_TEXTURE2);
+                glBindTexture(GL_TEXTURE_2D, reflection);
+                ActiveTexture(GL_TEXTURE0);
+            }
+        }
         Uniform1i(eyeLoc, eyes);
         Uniform1i(hairLoc, hair && texture);
         Uniform1i(detailLoc, texture != 0);

@@ -35,6 +35,16 @@ class AK47(unittest.TestCase):
             eye = np.loadtxt(out / 'sight.txt')
             self.assertEqual(list(crosses_axis(out / 'weapon.bin', eye)), [False] * 4)
             self.assertEqual(list(crosses_axis(out / 'sight.bin', eye)), [False, True, False])
+            library = precision.warehouse.Library(models.SOURCE)
+            attachments = ('DotSight_00.DotSight_002', 'Lasersight_00.LaserSight_000')
+            with (out / 'sight.bin').open('rb') as stream:
+                for base in (attachments[0], None, attachments[1]):
+                    count, width, height = models.BATCH.unpack(stream.read(models.BATCH.size))
+                    rgb = stream.read(width * height * 3)
+                    if base:
+                        image = library.pixels(base + '_CD_002', 1024)
+                        self.assertEqual(rgb, image.convert('RGB').tobytes())
+                    stream.seek(count * 32, 1)
             # The emitter is attached to the side module, not the reflex lens.
             with (out / 'metal.bin').open('rb') as stream:
                 for size in (512, 256):
@@ -48,6 +58,10 @@ class AK47(unittest.TestCase):
                 self.assertGreater(mask[64, 0], 220)
                 self.assertLess(mask[:, -32:].max(), 10)
                 self.assertGreater(np.fromfile(stream, 'u1', 256 * 256).reshape(256, 256).std(), 20)
+                self.assertEqual(stream.read(4), b'CS01')
+                for base in attachments:
+                    image = library.pixels(base + '_CS_002', 1024)
+                    self.assertEqual(stream.read(image.width * image.height * 3), image.convert('RGB').tobytes())
                 self.assertEqual(stream.read(1), b'')
 
     def test_full_rifles(self):
