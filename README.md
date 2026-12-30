@@ -8,7 +8,7 @@ Because the game was online-only, even a complete copy of the client could no lo
 
 Play on **13 maps** with **18 characters** and up to **16 players per room**. The server balances teams and can fill open slots with bots. Choose from 17 primaries, five sidearms, four melee weapons and the G400 grenade.
 
-You need the replacement client and game data converted from build 00052. Only the [SA2R4 protocol](docs/protocol.md) is supported. Accounts, progression, purchases and objective modes are unavailable.
+You need the replacement client and game data converted from build 00052. Only the [SA2R4 protocol](docs/protocol.md) is supported. Team Deathmatch supports all 13 maps. Bomb Mission is available on seven maps when the server has bomb sites enabled. Accounts, progression and purchases are unavailable.
 
 ## Join a match
 
