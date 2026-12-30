@@ -94,6 +94,8 @@ int main(int argc, char **argv) try {
         }
         auto fd = accept(listener, nullptr, nullptr);
         if (fd != net::invalid) {
+            if (std::getenv("SA2_LOG_CONNECTIONS"))
+                std::cout << "Accepted a TCP connection" << std::endl;
             if (peers.size() >= 64)
                 net::close(fd);
             else {

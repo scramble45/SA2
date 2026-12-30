@@ -7,12 +7,21 @@ game="$PWD/work/SuddenAttack2"
 case "${1:-}" in
     launcher) exe=SuddenAttack2.exe ;;
     win32) exe=Binaries/Win32/SA2.exe ;;
+    local-lobby) exe=Binaries/Win64/SA2.exe ;;
     win64) exe=Binaries/Win64/SA2.exe ;;
-    *) echo 'Usage: tools/proton-check.sh launcher|win32|win64 [game arguments...]' >&2; exit 2 ;;
+    *) echo 'Usage: tools/proton-check.sh launcher|win32|win64|local-lobby [game arguments...]' >&2; exit 2 ;;
 esac
 test -x "$proton/proton" && test -f "$game/$exe" || { echo "Missing Proton or game files" >&2; exit 1; }
 run=$(mktemp -d "$PWD/work/probe-$1-XXXXXX")
+mode=$1
 shift
+if [[ $mode == local-lobby ]]; then
+    test -x build/server-static || { echo "Build the static server first"; exit 1; }
+    cp build/server-static "$run/server"
+    mkdir -p "$run/assets"
+    cp build/assets/{warehouse,navigation}.txt "$run/assets/"
+    set -- -LobbyServerIP=127.0.0.1 -LobbyServerPort=7450 -MessengerServerDomain=127.0.0.1
+fi
 printf 'Test artifacts in %s\n' "$run"
 mkdir -p "$run"/{pfx,home,steam,game/SA2Game/Logs}
 # Proton needs a writable dist.lock. Protect the originals, including logs.
@@ -35,6 +44,13 @@ exec bwrap --die-with-parent --new-session --unshare-all --clearenv \
     --setenv PROTON_LOG_DIR /local --setenv LIBGL_ALWAYS_SOFTWARE 1 \
     xvfb-run -a -s '-screen 0 1280x800x24' /bin/bash -c '
     ip address show lo
+    if test -x /local/server; then
+        SA2_LOG_CONNECTIONS=1 /local/server --assets /local/assets --bind 127.0.0.1 --port 7450 > /local/server.log 2>&1 &
+        server=$!
+        sleep 1
+        kill -0 "$server" || { cat /local/server.log; exit 1; }
+        cat /local/server.log
+    fi
     cd "$(dirname "$1")"
     exe="$PWD/$(basename "$1")"
     shift
@@ -48,4 +64,8 @@ exec bwrap --die-with-parent --new-session --unshare-all --clearenv \
     done
     grep -hiE "error|warning|Sudden|SA2" /local/windows.* | sort -u
     tail -c 800 /local/stdout
+    if test -f /local/server.log; then
+        cat /local/server.log
+        kill "$server"
+    fi
 ' -- "/local/game/$exe" "$@"

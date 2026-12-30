@@ -21,3 +21,9 @@ REA's GNU objdump adapter read the actual client executables without running the
 | Win32 | `ev_9e96905ff822ffcdcf7e569c75d728448c2ad32ed0abf7e2ab34ce5dfb72cb48` | `ev_93d446cd89921eabd9f5d7a54b066804e5ecd0227306c5dd04a62345d25891a3` |
 
 The files are PE x86-64 and i386 respectively. Neither exposed COFF symbols. A separate local search with GNU strings, in single-byte and little-endian wide modes, returned no lines matching `SA2GFx|SA2Room|SA2Server|SA2Lobby|SA2FamilyInfo|InGameWare` case-insensitively. That leaves the native implementations unresolved. The supplied SA2Game.u exports and asset links give direct evidence of the red and blue default families, the Scaleform screen resources and the sound cue graph. Those resources remain the basis for the playable reconstruction.
+
+## Stock client against the private lobby
+
+`make build/server-static && tools/proton-check.sh local-lobby` runs an isolated loopback-only Warehouse server, logs connection acceptance without payloads, and passes the launcher's lobby address arguments to the original Win64 program. SA2Server #39428 declares separate lobby and messenger endpoints. RestoreLobbyServerConfig calls the native GetFirstLobbyServerIP and GetFirstLobbyServerPort functions. SA2RoomSystem.StartAsClient subsequently starts a separate game connection with map, mode, battle and room data.
+
+In the GE-Proton11-20 test the local server reported listening on 127.0.0.1 port 7450, the virtual desktop displayed CodeMon Error, and Proton exited with status 5. The server accepted zero TCP connections. This test did not establish whether the native argument parser used those settings. The original files remain unchanged. The SA2R4 server expects the replacement client.
