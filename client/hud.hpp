@@ -197,7 +197,7 @@ struct Hud {
     }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const std::string &kill, int killWeapon,
-              bool enemy, int reticleFrame) {
+              bool enemy, int reticleFrame, bool killedWithAK = false) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -226,10 +226,10 @@ struct Hud {
         if (!kill.empty()) {
             auto first = kill.find(' '), last = kill.rfind(' ');
             text(width - 234, 27, 32, kill.substr(0, first), white, 1);
-            if (killWeapon == M4A1)
+            if (killWeapon == M4A1 && !killedWithAK)
                 weapon.draw(width - 220, 30);
             else
-                text(width - 176, 27, 30, loadout[killWeapon].name, white, .5f);
+                text(width - 176, 27, 30, killedWithAK ? "AK47" : loadout[killWeapon].name, white, .5f);
             text(width - 88, 27, 32, kill.substr(last + 1), white, .5);
             if (kill.find("   HEADSHOT   ") != std::string::npos)
                 text(width - 176, 62, 23, "HEADSHOT", yellow, .5);
@@ -252,7 +252,7 @@ struct Hud {
             if (prefs.reloadBar && p.reload > 0) {
                 text(cx, 673, 25, "RELOADING", white, .5);
                 rect(cx - 98, 708, 196, 5, dark);
-                rect(cx - 98, 708, 196 * (1 - p.reload / loadout[p.weapon].reload), 5, yellow);
+                rect(cx - 98, 708, 196 * (1 - p.reload / p.item().reload), 5, yellow);
             }
         }
         if (prefs.health && p.hp) {
@@ -268,7 +268,7 @@ struct Hud {
             float x = width - 372;
             if (p.weapon != Gurkha) {
                 ammo.draw(x, 899);
-                text(x + 245, 938, 43, loadout[p.weapon].name, white, 1);
+                text(x + 245, 938, 43, p.item().name, white, 1);
                 text(x + 246, 988, 84, padded(p.ammo), p.ammo < 6 ? red : 0xf4f4f4, 1);
                 text(x + 361, 1011, 59, padded(p.reserve), 0x9dc1ce, 1);
             } else

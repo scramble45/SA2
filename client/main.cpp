@@ -53,6 +53,7 @@ struct Game {
     float yaw = 0, pitch = 0, clock = 0, shot = -10, hurt = -10, hit = -10, killTime = -10,
           started = -1, updated = 0;
     std::string kill;
+    bool killedWithAK = false;
     std::string typed;
     bool typing = false;
     struct Message {
@@ -126,10 +127,12 @@ struct Game {
     int captain = 0;
     bool inBattle = false;
     Game(Hud &ui, Sound &audio, const Master &master, const std::string &room, const std::string &name,
-         int character, int listedID)
+         int character, int listedID, bool ak47)
         : world("assets/" + ui.level.directory() + "warehouse.txt"), view(ui.level), hud(ui),
           sound(audio), stream(master) {
         stream.output = "SA2R4 " + name + "\n";
+        if (ak47)
+            stream.output += "CQ_Primary AK47\n";
         if (listedID)
             stream.output +=
                 "CQ_JoinRoom " + std::to_string(listedID) + " " + std::to_string(character) + "\n";
@@ -290,13 +293,19 @@ struct Game {
                                       locatedKill && lethalTarget == victimID};
             if (victimID == id)
                 revengeTarget = lethalTarget == victimID ? lethalFrom : -1;
+            killedWithAK = killWeapon == M4A1 && lethalTarget == victimID && pawns.count(lethalFrom) &&
+                           pawns.at(lethalFrom).ak47;
             lethalTarget = -1;
             if (victimID == id || mine) {
                 died = victimID == id;
                 opponent = died ? killer : victim;
                 markTime = clock;
             }
-            kill = killer + "   " + (head ? "HEADSHOT" : loadout[killWeapon].name) + "   " + victim;
+            kill = killer + "   " +
+                   (head           ? "HEADSHOT"
+                    : killedWithAK ? "AK47"
+                                   : loadout[killWeapon].name) +
+                   "   " + victim;
             killTime = clock;
             if (mine && victimID != id) {
                 streak = clock - lastKill < 5 ? streak + 1 : 1;
@@ -342,17 +351,31 @@ struct Game {
         if (kind != "S" || !(in >> tick >> a >> b >> goal >> end >> n) || n < 1 || n > maxPlayers)
             return false;
         std::map<int, Pawn> state;
-        for (int i = 0; i < n; i++) {
-            Pawn p;
-            if (!(in >> p) || !label(p.name, 16) || p.team < 0 || p.team > 1 ||
-                !std::isfinite(p.dead) || p.dead > 10.1f || p.dead < 0 || !std::isfinite(p.vel.len()) ||
-                p.vel.len() > 5000 || !std::isfinite(p.yaw) || !std::isfinite(p.pitch) ||
-                !std::isfinite(p.pos.len()) || p.pos.len() > 100000 || p.character < 0 ||
-                p.character >= int(families.size()) || families[p.character].team != p.team ||
-                p.weapon < 0 || p.weapon > 2 || !std::isfinite(p.draw) || p.draw < 0 || p.draw > 1.2f ||
-                !std::isfinite(p.reload) || p.reload < 0 || p.reload > reloadTime || p.hp < 0 ||
-                p.hp > 100)
+        std::vector<Pawn> rows(n);
+        for (auto &row : rows)
+            if (!(in >> row))
                 return false;
+        unsigned rifles = 0;
+        std::string extension;
+        if (in >> extension) {
+            if (extension != "AK" || !(in >> rifles) || rifles >= (1u << n) || in >> extension)
+                return false;
+        }
+        for (int i = 0; i < n; i++) {
+            Pawn &p = rows[i];
+            if (!label(p.name, 16) || p.team < 0 || p.team > 1 || !std::isfinite(p.dead) ||
+                p.dead > 10.1f || p.dead < 0 || !std::isfinite(p.vel.len()) || p.vel.len() > 5000 ||
+                !std::isfinite(p.yaw) || !std::isfinite(p.pitch) || !std::isfinite(p.pos.len()) ||
+                p.pos.len() > 100000 || p.character < 0 || p.character >= int(families.size()) ||
+                families[p.character].team != p.team || p.weapon < 0 || p.weapon > 2 ||
+                !std::isfinite(p.draw) || p.draw < 0 || p.draw > 1.2f || !std::isfinite(p.reload) ||
+                p.reload < 0 || p.reload > reloadTime || p.hp < 0 || p.hp > 100)
+                return false;
+            p.ak47 = rifles & (1u << i);
+            if (p.ak47 && p.weapon == M4A1) {
+                p.reload *= ak47Tuning.reload / reloadTime;
+                p.draw *= ak47Tuning.swap / loadout[M4A1].swap;
+            }
             if (!pawns.count(p.id) || (p.hp && !pawns.at(p.id).hp))
                 view.blood.skin.erase(p.id);
             if (pawns.count(p.id)) {
@@ -365,10 +388,12 @@ struct Game {
                     if (p.id == id) {
                         shot = -10;
                         reticle = {};
-                        std::cout << "Equipped " << loadout[p.weapon].name << std::endl;
+                        std::cout << "Equipped " << p.item().name << std::endl;
                     }
                     if (p.draw > 0)
-                        sound.play(p.weapon == Gurkha  ? "knife-equip"
+                        sound.play(p.weapon == Gurkha ? "knife-equip"
+                                   : p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-equip")
+                                       ? "ak-equip"
                                    : p.weapon == USP45 ? "usp-equip"
                                                        : "equip",
                                    gain * .65f, pan);
@@ -386,6 +411,8 @@ struct Game {
                     const char *cue = p.weapon == USP45
                                           ? (p.emptyReload ? "usp-empty-reload" : "usp-reload")
                                           : (p.emptyReload ? "reload" : "tactical");
+                    if (p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-reload"))
+                        cue = p.emptyReload ? "ak-empty-reload" : "ak-reload";
                     sound.play(cue, .65f * gain, pan);
                 }
                 if (old.hp > 0 && !p.hp)
@@ -477,7 +504,8 @@ struct Game {
         if (started < 0) {
             started = clock;
             std::cout << "Joined " << hud.level.title << " as " << self.name << " on team " << self.team
-                      << " playing " << families[self.character].name << std::endl;
+                      << " playing " << families[self.character].name << " primary "
+                      << self.item(M4A1).name << std::endl;
         }
         updated = clock;
         while (!pending.empty() && pending.front().seq <= self.seq)
@@ -585,7 +613,7 @@ struct Game {
         Vec source = attackedFrom - self.eye();
         hud.draw(self, pawns, tick, a, b, goal, end, tab, clock - hurt,
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
-                 clock - killTime < 4 ? kill : "", killWeapon, enemy, reticle.frame());
+                 clock - killTime < 4 ? kill : "", killWeapon, enemy, reticle.frame(), killedWithAK);
         if (!paused && !tab && !end && self.hp && !died)
             hud.killEvent(award, clock - lastKill);
         if (!paused && !tab && !end)
@@ -691,7 +719,7 @@ int main(int argc, char **argv) try {
     bool maximum = false, manual = false;
     float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
-    bool demo = false, quick = false;
+    bool demo = false, quick = false, ak47 = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
         if (opt == "--check-server")
@@ -724,6 +752,12 @@ int main(int argc, char **argv) try {
                     mapId = m.id;
             if (!mapId)
                 throw std::runtime_error("Unknown map " + val);
+        } else if (opt == "--primary") {
+            if (val != "M4A1" && val != "AK47")
+                throw std::runtime_error("Expected --primary M4A1 or AK47");
+            ak47 = val == "AK47";
+            if (ak47 && !std::ifstream("assets/AK47/weapon.bin"))
+                throw std::runtime_error("Missing AK47 assets");
         } else if (opt == "--character") {
             for (size_t k = 0; k < families.size(); k++)
                 if (val == families[k].key)
@@ -832,6 +866,11 @@ int main(int argc, char **argv) try {
         audio.adjust(prefs);
         Hud labels;
         Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, server);
+        if (ak47) {
+            if (!lobby.akAvailable)
+                throw std::runtime_error("Update the AK47 game data before selecting this weapon");
+            lobby.primary = Lobby::akCard;
+        }
         std::string error;
         const bool automated = demo || seconds > 0;
         bool quit = false;
@@ -848,7 +887,8 @@ int main(int argc, char **argv) try {
                 Hud ui(level);
                 ui.loadingScreen(float(width) / height);
                 SDL_GL_SwapWindow(win);
-                Game g(ui, audio, server, room, name, character, lobby.listedID);
+                Game g(ui, audio, server, room, name, character, lobby.listedID,
+                       lobby.primary == Lobby::akCard);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;
                 AttackButtons attacks;
@@ -1012,8 +1052,8 @@ int main(int argc, char **argv) try {
                             keys = ctrl.down(MoveForward) * Forward + ctrl.down(MoveBack) * Back +
                                    ctrl.down(MoveLeft) * Left + ctrl.down(MoveRight) * Right +
                                    jump.consume(g.clock, g.world.canJump(g.self)) +
-                                   ctrl.down(Crouch) * Duck +
-                                   (ctrl.down(Slow) || g.walking) * Walk + ctrl.down(Refill) * Reload +
+                                   ctrl.down(Crouch) * Duck + (ctrl.down(Slow) || g.walking) * Walk +
+                                   ctrl.down(Refill) * Reload +
                                    attacks.consume(g.selected, ctrl.down(Shoot), ctrl.down(Special));
                         }
                         if (demo)

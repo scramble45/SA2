@@ -91,13 +91,21 @@ int main() {
         for (int family = 0; family < int(families.size()); ++family) {
             Pawn shooter = camera;
             shooter.weapon = M4A1;
+            shooter.ak47 = true;
             shooter.character = family;
             for (int stage = 0; stage < (family == 0 || family == 6 ? 5 : 1); ++stage) {
                 shooter.draw = stage == 1 ? .35f : 0;
                 shooter.reload = stage >= 3 ? 1.7f : 0;
                 shooter.emptyReload = stage == 4;
                 view.scene(camera, referenceAspect, 0);
-                view.weapon(shooter, referenceAspect, 1, stage == 2 ? .07f : 100, true);
+                Pawn remote;
+                remote.id = 8;
+                remote.pos = {-1210, 200, 1176.9f};
+                remote.yaw = 2.f;
+                remote.weapon = M4A1;
+                remote.ak47 = true;
+                view.actor(remote, 1, .035f, &level);
+                view.weapon(shooter, referenceAspect, 1, stage == 2 ? .07f : 100);
                 assert(view.ak && glGetError() == GL_NO_ERROR);
                 if (family == 0 || family == 6)
                     saveScreen("ak-" + std::to_string(family) + "-" + std::to_string(stage));

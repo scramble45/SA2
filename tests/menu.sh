@@ -38,6 +38,8 @@ xdotool mousemove --window "$id" 854 193 click 1
 sleep .4
 xdotool mousemove --window "$id" 225 410 click 4 mousedown 1 mousemove_relative 95 0 mouseup 1
 snap preview
+xdotool mousemove --window "$id" 980 489 click 1
+snap ak-equipped
 xdotool key Escape
 sleep .4
 xdotool key c
@@ -126,6 +128,8 @@ xdotool key Return
 snap chat
 grep -q 'Equipped USP45' captures/menu.log
 grep -q 'Equipped Gurkha' captures/menu.log
+grep -q "primary AK47" captures/menu.log
+grep -q "Equipped AK47" captures/menu.log
 xdotool key Escape
 snap pause
 click_at 30 35

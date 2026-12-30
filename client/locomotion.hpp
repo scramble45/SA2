@@ -211,7 +211,7 @@ struct Locomotion : PoseBank {
         // The weapon timer identifies the onset. SA2Pawn uses Rate 1 for
         // both actions and lets the clip finish after EACTION_NONE.
         if (left > 0) {
-            const auto &weapon = loadout[p.weapon];
+            const auto &weapon = p.item();
             float length = reload ? weapon.reload : weapon.swap;
             float began = time - std::clamp(length - left, 0.f, length);
             int pair = (reload ? 3 : 0) + p.weapon;

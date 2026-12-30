@@ -571,6 +571,7 @@ struct AKView {
 };
 struct View {
     std::unique_ptr<AKView> ak;
+    bool hasAK = std::ifstream("assets/AK47/weapon.bin").good();
     LevelView level;
     WeaponFX weaponFX;
     Blood blood;
@@ -745,8 +746,7 @@ struct View {
         auto [it, born] = corpses.try_emplace(p.id);
         auto &corpse = it->second;
         if (born) {
-            bool supported = p.ground ||
-                             world.trace(p.pos + Vec{0, 0, 1}, {0, 0, -1}, 9.01f) <= 9;
+            bool supported = p.ground || world.trace(p.pos + Vec{0, 0, 1}, {0, 0, -1}, 9.01f) <= 9;
             corpse.init(rig, world, p, impact.impulse(supported), impact.head, frame,
                         impact.located ? &impact.point : nullptr);
         }
@@ -804,14 +804,23 @@ struct View {
         // Legacy poses include the assembled rifle. Skeletal poses carry a
         // separate weapon on the same socket for all three slots.
         bool swap = p.hp && (animated || p.weapon != M4A1);
-        Model &attachment = p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife;
+        bool custom = animated && p.ak47 && p.weapon == M4A1 && hasAK;
+        if (custom && !ak)
+            ak = std::make_unique<AKView>();
+        Model &attachment = custom              ? ak->gun
+                            : p.weapon == M4A1  ? gun
+                            : p.weapon == USP45 ? pistol
+                                                : knife;
         size_t batches = soldier.size() - ((!p.hp || swap) ? 4 : 0);
         size_t stride = model.bodyCount;
         if (swap) {
-            modelDetail(attachment, detail[p.weapon]);
+            modelDetail(attachment, custom ? ak->detail : detail[p.weapon]);
             stride = model.bodyOnlyCount;
             for (const auto &batch : attachment)
                 stride += batch.vertices.size();
+            // Existing rifle recoil offsets follow the original M4A1 topology.
+            if (custom)
+                stride = model.bodyCount;
             if (p.weapon == M4A1 && stride != model.bodyCount)
                 throw std::runtime_error("Rifle attachment does not match firing poses");
         }
@@ -866,9 +875,13 @@ struct View {
                     } else if (!standing)
                         vertex.pos = (*poses)[a++] * (1 - k) + (*poses)[b++] * k;
                     if (firing) {
-                        Vec kick = fire->next();
+                        // Apply one rigid kick to the new assembly. Never index
+                        // the old attachment offsets using the AK vertex order.
+                        if (custom && i == batches && index == offset + 1)
+                            barrelKick = fire->next();
+                        Vec kick = custom && i >= batches ? barrelKick : fire->next();
                         vertex.pos = vertex.pos + kick;
-                        if (burst && i >= batches) {
+                        if (burst && !custom && i >= batches) {
                             auto local = part.vertices[index - offset - 1].pos;
                             auto d = local - weaponFX.socket(p.weapon, false);
                             if (d.dot(d) < nearest) {
@@ -893,7 +906,7 @@ struct View {
         }
         if (burst) {
             const auto &m = model.movement.current.back();
-            GLfloat matrix[] = {m[0], m[4], m[8],  0, m[1], m[5], m[9], 0,
+            GLfloat matrix[] = {m[0], m[4], m[8],  0, m[1], m[5], m[9],  0,
                                 m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};
             glTranslatef(barrelKick.x, barrelKick.y, barrelKick.z);
             glMultMatrixf(matrix);
@@ -907,7 +920,7 @@ struct View {
         }
         glPopMatrix();
     }
-    void weapon(const Pawn &p, float aspect, float time, float shotAge, bool ak47 = false) {
+    void weapon(const Pawn &p, float aspect, float time, float shotAge) {
         glDisable(GL_FOG);
         if (!p.hp)
             return;
@@ -917,19 +930,23 @@ struct View {
             glScalef(1, -1, 1);
         modelDetail(p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife, detail[p.weapon]);
         actorLight(p.eye(), &p);
-        const auto &spec = loadout[p.weapon];
-        if (ak47 && p.weapon == M4A1) {
+        const auto &spec = p.item();
+        if (p.ak47 && p.weapon == M4A1) {
             if (!ak)
                 ak = std::make_unique<AKView>();
-            const char *action = p.draw > 0          ? "select"
-                                 : p.reload > 0      ? (p.emptyReload ? "reload" : "reload1")
-                                 : shotAge < .12001f ? "fire"
-                                                     : "idle";
-            float phase = p.draw > 0          ? 1 - p.draw / 1.22f
-                          : p.reload > 0      ? 1 - p.reload / 3.024f
-                          : shotAge < .12001f ? shotAge / .12001f
-                                              : std::fmod(time, 8.f) / 8.f;
+            const char *action = p.draw > 0                ? "select"
+                                 : p.reload > 0            ? (p.emptyReload ? "reload" : "reload1")
+                                 : shotAge < spec.interval ? "fire"
+                                                           : "idle";
+            float phase = p.draw > 0                ? 1 - p.draw / spec.swap
+                          : p.reload > 0            ? 1 - p.reload / spec.reload
+                          : shotAge < spec.interval ? shotAge / spec.interval
+                                                    : std::fmod(time, 8.f) / 8.f;
+            float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
+            glTranslatef(0, sway * .35f * std::cos(time * 8), sway * .36f * std::sin(time * 16));
             ak->draw(arms(p.character), p.character, action, phase);
+            if (weaponFX.installed())
+                weaponFX.draw(p, time, shotAge, true);
             return;
         }
         auto &track = p.weapon == USP45 ? usp : p.weapon == Gurkha ? kukri : motion;

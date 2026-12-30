@@ -90,11 +90,11 @@ def cue_waves(bank, path):
     return sorted(set(visit(root, 0)))
 
 
-def timed_clip(anim, bank, action):
+def timed_clip(anim, bank, action, *, export=None):
     """Place USP45 arm animation cues on the weapon clock. Keep overlapping tails."""
     sequence = action['sequence']
     index, = [i for i, obj in anim.exports.items()
-              if obj.kind == 'AnimSequence' and anim.properties(i)[0]['SequenceName'] == sequence
+              if (export is None or i == export) and obj.kind == 'AnimSequence' and anim.properties(i)[0]['SequenceName'] == sequence
               and 'Notifies' in anim.properties(i)[0]]
     length = anim.properties(index)[0]['SequenceLength']
     duration = action['seconds']
@@ -170,7 +170,18 @@ def build(content, output, inspect=False):
     emit(['knife-stab1', 'knife-stab2'], knife['fire'][1]['cue'])
     for key, suffix, count in [('hit', 'hit', 4), ('hurt', 'Damaged', 3), ('head', 'HeadShot', 2)]:
         emit([f'knife-{key}{i+1}' for i in range(count)], f'SA2_Char_Hit.SA2_Char_Hit_Knife_{suffix}_Random_Cue')
-    if len(manifest) != 22 or len({row.split()[0] for row in manifest}) != len(manifest):
+    ak = bank('sa2_weapon_ak')
+    rifle = level.Package(weapons / 'SA2Weapon_AK47.upk')
+    fire = tagged(rifle, 134, 'FireAnimData', array=True)[0]
+    emit(['ak-shot1', 'ak-shot2'], rifle.path(fire['Sound']))
+    emit(['ak-near1', 'ak-near2', 'ak-near3', 'ak-far'], 'sa2_weapon_ak.SA2_Weapon_AR_AK47_fire_3p_Cue')
+    anim = level.Package(next((root / 'Animation/Anim_Original').rglob('Anim_PC_FP_AK47.upk')))
+    reloads = tagged(rifle, 134, 'ReloadAnimData', array=True)
+    for key, export, clip in [('ak-equip', 101, tagged(rifle, 134, 'EquipAnimData')),
+                              ('ak-reload', 103, reloads[0]), ('ak-empty-reload', 102, reloads[1])]:
+        action = dict(sequence=clip['ArmAnimName'], seconds=clip['Duration'])
+        write(key, ak, action['sequence'], timed_clip(anim, ak, action, export=export))
+    if len(manifest) != 31 or len({row.split()[0] for row in manifest}) != len(manifest):
         raise ValueError('Unexpected loadout clip set')
     (out / 'loadout.txt').write_text('\n'.join(manifest)+'\n', encoding='ascii')
     print(f'Exported {len(manifest)} stereo effects to {out}')

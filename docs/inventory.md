@@ -4,7 +4,7 @@ The inventory is the `SA2_Storage` movie in `SA2Item.upk` export 2. Its controls
 
 ## Build
 
-Run after [extracting the client](archives.md). The first tool supplies shared [menu artwork](menu.md) and full-size portraits. The second reads the original item, character, weapon and lobby packages and writes 59 [RGBA images](ui.md) under `build/assets/inventory`.
+Run after [extracting the client](archives.md). The first tool supplies shared [menu artwork](menu.md) and full-size portraits. The second reads the original item, character, weapon and lobby packages and writes 60 [RGBA images](ui.md) under `build/assets/inventory`.
 
 ```sh
 python3 tools/menu.py
@@ -72,10 +72,11 @@ Method 872 configures the horizontal SearchResult list with 290×163 cells and z
 
 The closed control `slots-open` sits at (794,200) and has a `slots-open-hover` variant. Sprite 675 reaches its open state at frame 7. Draw `slots` at (389,199). The two columns begin at X 412 and 617. Rows begin at Y 200 with 117 px spacing. The first column has slots 0–4 and the second has slots 5–9. Each `slot` texture starts at local (1,1), the number at (5,5), the name at (23,3) and the image at (8,22). Other supplied states are `slot-empty`, `slot-hover`, `slot-on` and `slots-close`.
 
-`SA2GFxLobby_Storage` lines 302–322 look for stock or preset images for requests no larger than 256×128. The three exported images are exact stock textures from `SA2WeaponImages.upk`. Their assignments to the active loadout are visual matches. The package gives numeric names. A populated item table confirming those three item IDs was not recovered.
+`SA2GFxLobby_Storage` lines 302–322 look for stock or preset images for requests no larger than 256×128. The four exported images are exact stock textures from `SA2WeaponImages.upk`. Their assignments to the active loadout are visual matches. The package gives numeric names. A populated item table confirming those four item IDs was not recovered.
 
 | Asset | Texture | Export |
 | --- | --- | ---: |
+| `weapon-ak47` | WeaponImage_2 | 584 |
 | `weapon-m4a1` | WeaponImage_3 | 593 |
 | `weapon-usp45` | WeaponImage_12 | 573 |
 | `weapon-gurkha` | WeaponImage_24 | 587 |

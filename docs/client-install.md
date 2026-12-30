@@ -52,6 +52,10 @@ Double-click **build/sa2-client.exe** or **play.cmd** on Windows. Run **./play.s
 
 If the client fails to start, check `build/sa2-client.log`. To test the configured server without loading a map, run `play.cmd --check-server` on Windows or `./play.sh --check-server` on Linux. A successful check writes `SA2R4 directory OK` to the log. For a trusted LAN, set `ip` to the server address, use port 7450 and leave `tls_name=` empty. Hosting requires a separate server executable.
 
+## Primary weapon
+
+With v0.1.7 game data, open **Inventory → Weapons**, select **AK47** or **M4A1** and click **Equip** before joining. The selection lasts for this session. You can also launch with `--primary AK47`. The default remains M4A1. Merge the updated `build/assets` folder to install the AK47 models, inventory image and audio. Keep your settings and server configuration.
+
 ## Graphics and upgrades
 
 In **Options → Graphics → Max FPS**, choose **Uncapped** and press **Apply** to remove the client frame limit. New installs use 62 FPS. **High** and **Medium** lighting keep more detail on bright surfaces when the graphics driver supports floating-point rendering. The v0.1.6 lighting changes work with the v0.1.5 data files.

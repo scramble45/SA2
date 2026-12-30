@@ -55,7 +55,7 @@ def inventory(root=ROOT):
         sprite("menu/" + name)
     for name in ("toolbar toolbar-storage toolbar-shop panel tab tab-first tab-first-on tab-on tab-hover "
                  "use use-hover delete info info-blue info-red info-side info-tab info-tab-on equipped "
-                 "filter-on filter-line weapon weapon-hover weapon-m4a1 weapon-usp45 weapon-gurkha "
+                 "filter-on filter-line weapon weapon-hover weapon-ak47 weapon-m4a1 weapon-usp45 weapon-gurkha "
                  "slots-open slots-open-hover slots-close slots slot slot-empty slot-on slot-hover").split():
         sprite("inventory/" + name)
     for name in ("esc-bg esc-dialog esc-fill esc-hover esc-leave-hover esc-thumb esc-track close close-hover "
@@ -69,7 +69,10 @@ def inventory(root=ROOT):
     for sheet in (2823, 2840, 2841, 2860, 2890, 2899, 2900, 22547, 22548):
         sprite(f"weapon-fx/{sheet}")
     add("preview/ak47.bin")
+    for part in ("weapon.bin", "motion.txt", "hands.frames", "joints.frames", "joints.bin"):
+        add("AK47/" + part)
     for player in players:
+        add(f"AK47/{player}.rig")
         prefix = {"m_blue01": "", "m_red01": "red-"}.get(player, f"characters/{player}/")
         sprite("menu/character-" + player)
         sprite("inventory/portrait-" + player)

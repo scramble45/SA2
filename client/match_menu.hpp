@@ -108,9 +108,9 @@ struct MatchMenu {
                 if (i == (g.self.hp ? g.selected : g.nextSlot))
                     ui.detail("replace-selected").draw(x + 2, y - 1);
                 if (i < 3) {
-                    ui.text(x + 32, y + 4, 16, loadout[i].name,
+                    ui.text(x + 32, y + 4, 16, g.self.item(i).name,
                             l.inside(x, y, 254, 27) ? ui.yellow : ui.white);
-                    if (l.press(loadout[i].name, x, y, 254, 27))
+                    if (l.press(g.self.item(i).name, x, y, 254, 27))
                         return select(g, i);
                 }
             }
