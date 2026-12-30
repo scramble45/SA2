@@ -150,6 +150,34 @@ static void testCadence(const World &w, const Navigation &nav) {
     assert(p.ammo == 11);
 }
 
+static void testMagnum(const World &w, const Navigation &nav) {
+    Match m(w, nav, 100, 0);
+    assert(m.join(1, "One") && m.join(2, "Two"));
+    auto &p = m.players.at(2);
+    p.magnum = true;
+    m.spawn(p);
+    assert(m.snapshot().find(" MG1") == std::string::npos);
+    assert(m.snapshot(nullptr, true, true, true).find(" MG1 2\n") != std::string::npos);
+    m.select(p, USP45);
+    assert(p.ammo == 8 && p.reserve == 40 && p.draw == .825f);
+    assert(p.item().damage == 100 && p.item().reach == 5970);
+    p.action.keys = Fire;
+    for (int i = 0; i < 80; ++i)
+        m.attack(p);
+    assert(p.ammo == 7 && p.shots == 1);
+    p.action.keys = Reload;
+    m.attack(p);
+    p.action.keys = 0;
+    for (int i = 0; i < 108; ++i)
+        m.attack(p);
+    assert(p.ammo == 7 && p.reload > 0);
+    m.attack(p);
+    assert(p.ammo == 8 && p.reserve == 39 && p.reload > 0);
+    m.select(p, M4A1);
+    m.select(p, USP45);
+    assert(p.ammo == 8 && p.reserve == 39);
+}
+
 static void testM16(const World &w, const Navigation &nav) {
     Match match(w, nav, 100, 0);
     assert(match.join(1, "M16"));
@@ -264,6 +292,7 @@ static void testSniper(const World &w, const Navigation &nav) {
 int main() {
     World w("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
+    testMagnum(w, nav);
     testM16(w, nav);
     testSniper(w, nav);
     testAK(w, nav);

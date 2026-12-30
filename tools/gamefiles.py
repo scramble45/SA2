@@ -37,7 +37,8 @@ def inventory(root=ROOT):
 
     for filename in ("environment.txt", "agency.bin", "rifle.bin", "motion.txt", "magazine.txt",
                      "Gurkha/weapon.bin", "Gurkha/motion.txt", "USP45/weapon.bin",
-                     "USP45/weapon.frames", "USP45/motion.txt"):
+                     "USP45/weapon.frames", "USP45/motion.txt", "Magnum/weapon.bin",
+                     "Magnum/weapon.frames", "Magnum/motion.txt"):
         add(filename)
     for name in ("radar cone teammate timer score ammo crosshair damage health-red health-blue "
                  "health-plain scoreboard row-red row-blue m4a1-icon").split():
@@ -121,7 +122,7 @@ def inventory(root=ROOT):
         for weapon in ("M4A1", "USP45"):
             add(f"firing/{weapon}/{prefix}soldier.frames")
         add(f"firing/M4A1/{prefix}soldier.socket")
-        for weapon in ("Gurkha", "USP45"):
+        for weapon in ("Gurkha", "USP45", "Magnum"):
             for part in ("arms", "soldier"):
                 add(f"{weapon}/{prefix}{part}.frames")
     for name in maps + list(SCENES):

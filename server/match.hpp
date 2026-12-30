@@ -802,7 +802,16 @@ struct Match {
         return rifle ? " SR1 " + std::to_string(rifle) + " " + std::to_string(low) + " " +
                            std::to_string(high) : "";
     }
-    std::string snapshot(unsigned *m16Mask = nullptr, bool includeM16 = false, bool includeSR = false) const {
+    std::string secondaryState() const {
+        unsigned mask = 0, bit = 1;
+        for (const auto &[id, p] : players) {
+            if (p.magnum)
+                mask |= bit;
+            bit <<= 1;
+        }
+        return mask ? " MG1 " + std::to_string(mask) : "";
+    }
+    std::string snapshot(unsigned *m16Mask = nullptr, bool includeM16 = false, bool includeSR = false, bool includeMG = false) const {
         unsigned mask = 0;
         std::ostringstream out;
         out << std::fixed << std::setprecision(4) << "S " << ticks << ' ' << scores[0] << ' '
@@ -831,6 +840,8 @@ struct Match {
             out << " M16 " << mask;
         if (includeSR)
             out << sniperState();
+        if (includeMG)
+            out << secondaryState();
         return out.str() + "\n";
     }
 };

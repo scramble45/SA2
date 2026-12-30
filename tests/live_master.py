@@ -38,7 +38,7 @@ def connect(stack, nick):
     send(stream, 'SA2R4 '+nick)
     welcome = expect(stream, 'W')
     if nick == 'CheckA':
-        assert {'G4', 'SP1', 'M16', 'HN1', 'BW1', 'BI1', 'BD1', 'KI1', 'WP1', 'KA1', 'SR1', 'SS1'} <= set(welcome)
+        assert {'G4', 'SP1', 'M16', 'HN1', 'BW1', 'BI1', 'BD1', 'KI1', 'WP1', 'KA1', 'SR1', 'SS1', 'MG1'} <= set(welcome)
         send(stream, 'CQ_Spread')
         send(stream, 'CQ_G400')
         send(stream, 'CQ_BulletWhip')
@@ -59,6 +59,8 @@ def ready(peer):
 with contextlib.ExitStack() as sessions:
     alice = connect(sessions, 'CheckA')
     send(alice, 'CQ_SS1')
+    send(alice, 'CQ_MG1')
+    send(alice, 'CQ_Secondary Magnum')
     send(alice, 'CQ_CreateRoom '+name+' 1 0')
     number = expect(alice, 'SA_CreateRoom')[1]
     send(alice, 'CQ_JoinRoom '+number)
@@ -77,8 +79,9 @@ with contextlib.ExitStack() as sessions:
     send(alice, 'I 1 65 0 0')
     state = expect(bob, 'S', lambda row: 'CheckA' in row and 'CheckB' in row and row[10]=='1')
     assert state[6]=='2' and int(state[21])<30
-    assert 'SP1' not in state
+    assert 'SP1' not in state and 'MG1' not in state
     owner = expect(alice, 'S', lambda row: 'CheckB' in row and row[10] == '1')
+    assert owner[-7:-5] == ['MG1', '1']
     assert owner[-5] == 'SP1' and (float(owner[-3]) > 0 or owner[-2] == '1')
     print('Owner spread correction and legacy snapshot compatibility passed.')
     assert 'SS1' not in state and 'SR1' in state

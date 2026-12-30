@@ -31,7 +31,7 @@ with ExitStack() as stack:
                 return row
         raise AssertionError(tag)
 
-    def join(room, name, target=address, goal=100, opening=b'', primary=''):
+    def join(room, name, target=address, goal=100, opening=b'', primary='', secondary=''):
         for _ in range(60):
             try:
                 sock = stack.enter_context(socket.create_connection(target, 2))
@@ -42,6 +42,8 @@ with ExitStack() as stack:
             raise RuntimeError('Server did not start')
         stream = stack.enter_context(sock.makefile('rb'))
         option = f'CQ_Primary {primary}\n' if primary else ''
+        if secondary:
+            option += f'CQ_MG1\nCQ_Secondary {secondary}\n'
         sock.sendall(f'SA2R4 {name}\n{option}CQ_CreateRoom {room} 1 -1\n'.encode())
         welcome = expect(stream, b'W')
         assert b'SP1' in welcome and b'BW1' in welcome and b'BI1' in welcome and b'BD1' in welcome and b'KI1' in welcome and b'KA1' in welcome
@@ -73,7 +75,7 @@ with ExitStack() as stack:
     s1, a = join('test', 'Alice', primary='AK47')
     until(a, lambda line: b'AI-1' in line)
     s2, b = join('test', 'Bob', primary='M16')
-    other, c = join('other', 'Claire', primary='TRG21')
+    other, c = join('other', 'Claire', primary='TRG21', secondary='Magnum')
     other.sendall(b'CQ_SR1\nI 1 2048 0 0\n')
     zoom = until(c, lambda line: b'SR1 1 1 0' in line)
     assert b'SS1' not in zoom
@@ -84,6 +86,10 @@ with ExitStack() as stack:
     other.sendall(b'I 4 64 0 0\nI 5 0 0 0\n')
     assert until(c, lambda line: b'SR1 1 0 0 SS1 1' in line)[21] == b'4'
     until(c, lambda line: b'SR1 1 0 1' in line)
+    assert zoom[-2:] == [b'MG1', b'1']
+    other.sendall(b'I 6 1024 0 0\n')
+    until(c, lambda line: line.split()[21:23] == [b'8', b'40'] and b'MG1 1' in line)
+    print('Magnum secondary and simultaneous sniper loadout passed')
     print('TRG21 magazine, two zoom levels and bolt cycle passed')
     snap = until(a, lambda line: b'Bob' in line)
     assert snap[-2:] == [b'AK', b'1']

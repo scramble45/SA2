@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract the supplied USP45 and Gurkha effects and inspect the original weapon settings."""
+"""Extract the supplied loadout effects and inspect the original weapon settings."""
 import argparse
 from functools import lru_cache
 import json
@@ -66,7 +66,7 @@ def settings(p, index):
     return result
 
 
-def cue_waves(bank, path):
+def cue_sources(bank, path):
     """Walk the original cue graph. Retain distinct wave exports, including random variants."""
     source, name = path.split('.', 1)
     if bank.stem.casefold() != source.casefold():
@@ -78,9 +78,13 @@ def cue_waves(bank, path):
             return
         if depth > 16:
             raise ValueError(f'Unexpected sound graph depth in {name}')
+        if index < 0:
+            # Magnum's distant shot is imported from the Anaconda bank.
+            yield tuple(bank.path(index).split('.', 1))
+            return
         node = bank.exports[index]
         if node.kind == 'SoundNodeWave':
-            yield node.name
+            yield bank.stem, node.name
         else:
             children = bank.properties(index)[0]['ChildNodes']
             for child, in level._array(children, 'i'):
@@ -90,8 +94,15 @@ def cue_waves(bank, path):
     return sorted(set(visit(root, 0)))
 
 
+def cue_waves(bank, path):
+    sources = cue_sources(bank, path)
+    if any(source != bank.stem for source, _ in sources):
+        raise ValueError(f'Cross-package cue requires cue_sources: {path}')
+    return [wave for _, wave in sources]
+
+
 def timed_clip(anim, bank, action, *, export=None):
-    """Place USP45 arm animation cues on the weapon clock. Keep overlapping tails."""
+    """Place animation cues on the weapon clock. Keep overlapping tails."""
     sequence = action['sequence']
     index, = [i for i, obj in anim.exports.items()
               if (export is None or i == export) and obj.kind == 'AnimSequence' and anim.properties(i)[0]['SequenceName'] == sequence
@@ -130,8 +141,9 @@ def build(content, output, inspect=False):
     weapons = root / 'Archetypes/AT_Original/Weapons'
     usp = settings(level.Package(weapons / 'SA2Weapon_USP45.upk'), 25)
     knife = settings(level.Package(weapons / 'SA2Weapon_Gurkha.upk'), 23)
+    magnum = settings(level.Package(weapons / 'SA2Weapon_Magnum.upk'), 16)
     if inspect:
-        print(json.dumps([usp, knife], indent=2))
+        print(json.dumps([usp, knife, magnum], indent=2))
         return
 
     files = {p.stem.casefold(): p for p in (root / 'SA2_Snd/Snd_Original').rglob('*.upk')}
@@ -208,7 +220,19 @@ def build(content, output, inspect=False):
     for key, export, action in [('trg-equip', 47, spec['equip']), ('trg-bolt', 57, spec['fire'][0]),
                                 ('trg-reload', 56, spec['reload'][0]), ('trg-empty-reload', 51, spec['reload'][1])]:
         write(key, trg, action['sequence'], timed_clip(anim, trg, action, export=export))
-    if len(manifest) != 47 or len({row.split()[0] for row in manifest}) != len(manifest):
+    emit(['magnum-shot'], magnum['fire'][0]['cue'])
+    emit(['magnum-dry'], magnum['dry'])
+    revolver = bank('sa2_weapon_magnum')
+    for source, name in cue_sources(revolver, revolver.path(7)):
+        package = bank(source)
+        key = 'magnum-far' if '_far_' in name.lower() else 'magnum-near'
+        write(key, package, name, sfx.sound(package, name))
+    anim = level.Package(next((root / 'Animation/Anim_Original').rglob('Anim_PC_FP_Magnum.upk')))
+    if magnum['reload'][0] != magnum['reload'][1]:
+        raise ValueError('Expected a shared Magnum reload')
+    for key, export, action in [('magnum-equip', 29, magnum['equip']), ('magnum-reload', 37, magnum['reload'][0])]:
+        write(key, revolver, action['sequence'], timed_clip(anim, revolver, action, export=export))
+    if len(manifest) != 53 or len({row.split()[0] for row in manifest}) != len(manifest):
         raise ValueError('Unexpected loadout clip set')
     (out / 'loadout.txt').write_text('\n'.join(manifest)+'\n', encoding='ascii')
     print(f'Exported {len(manifest)} stereo effects to {out}')

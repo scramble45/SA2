@@ -40,6 +40,9 @@ inline constexpr Tuning m16Tuning{
 // SA2Weapon_TRG21 #117 and the two SA2AnimNotify_Reloaded markers.
 inline constexpr Tuning trgTuning{
     "TRG21", 5, 25, 320, 9870, 1.21f, 3.18f, .99492f, 2.862f, 2.862f, {2, 2, 1, 1.54f, 0, 20}};
+// SA2Weapon_Magnum #16, shared reload transfer marker in Anim_PC_FP_Magnum #37.
+inline constexpr Tuning magnumTuning{
+    "Magnum", 8, 40, 100, 5970, .204f, 2.064f, .825f, 1.81116f, 1.81116f, {.3f, .4f, .64f, 1.96f, 4, 30}};
 constexpr int maxPlayers = 16, autoRespawnDelay = 10, quickRespawnDelay = 2;
 enum Key {
     Forward = 1,
@@ -110,11 +113,13 @@ constexpr float gravityZ = -1500, walkSpeed = 180;
 enum class Movement { Grounded, Falling, Climbing, Inactive };
 struct Pawn {
     int character = 0, weapon = M4A1;
-    bool ak47 = false, m16 = false, trg = false;
+    bool ak47 = false, m16 = false, trg = false, magnum = false;
     int zoom = 0;
     int scopedShot = -1; // -1 when the peer lacks shot-time scope data
     bool sniper() const { return trg && weapon == M4A1; }
     const Tuning &item(int slot) const {
+        if (slot == USP45 && magnum)
+            return magnumTuning;
         if (slot == M4A1 && trg)
             return trgTuning;
         if (slot == M4A1 && m16)
