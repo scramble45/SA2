@@ -291,7 +291,18 @@ int main() {
                     auto &fire = view.body(remote.character).fire[gun];
                     assert(fire.weight == 1 && !fire.data.empty());
                     hud.begin(referenceAspect);
-                    hud.killEvent(gun == M4A1 ? 2 : 3, .35f);
+                    if (!crouch && gun == M4A1) {
+                        for (int index = 1; index <= KillAwards::ComeBack; ++index) {
+                            view.scene(camera, referenceAspect, 0);
+                            hud.begin(referenceAspect);
+                            hud.killEvent(KillAwards::Index(index), .35f);
+                            saveScreen("award-" + std::to_string(index));
+                        }
+                        view.scene(camera, referenceAspect, 0);
+                        view.actor(remote, .035f, .035f);
+                        hud.begin(referenceAspect);
+                    }
+                    hud.killEvent(gun == M4A1 ? KillAwards::Double : KillAwards::Multi, .35f);
                     saveScreen("fire-" + std::to_string(gun) + "-" + std::to_string(crouch));
                     view.scene(camera, referenceAspect, 0);
                     view.actor(remote, .5f, .5f);

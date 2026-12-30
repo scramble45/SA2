@@ -1,5 +1,6 @@
 #pragma once
 #include "options.hpp"
+#include "awards.hpp"
 #include <SDL.h>
 #include <map>
 #include <random>
@@ -295,6 +296,29 @@ struct Sound {
             return false;
         play(prefix + std::to_string(1 + rng() % n), gain, pan, delay);
         return true;
+    }
+    void killAward(const Pawn &p, KillAwards::Index index) {
+        using A = KillAwards;
+        if (index == A::None)
+            return;
+        static constexpr const char *names[] = {
+            "", "Headshot", "Knifeshot", "2Kill", "3Kill", "4Kill", "5Kill", "6Kill",
+            "6Kill", "7Kill", "7Kill", "8Kill", "FirstBlood", "Revenge", "FlashZoom", "ComeBack"};
+        bool alternate = index == A::Fantastic || index == A::Crazy;
+        std::string name = names[index];
+        if (prefs.killStyle && index <= A::Laugh) {
+            std::string key = (p.character >= 6 ? "sa1-female-" : "sa1-") + name +
+                              (alternate ? "-alt" : "");
+            if (clips.count(key)) {
+                play(key);
+                return;
+            }
+        }
+        std::string key = "call-" + voice(p) + name + (alternate ? "-2" : "-1");
+        if (clips.count(key))
+            play(key, .65f);
+        else if (clips.count(name))
+            play(name);
     }
     static std::string voice(const Pawn &p) { return p.character >= 6 ? "F-" : "M-"; }
     void flyby(const Pawn &listener, Vec offset) {

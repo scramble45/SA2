@@ -53,6 +53,29 @@ int main() {
         }
         assert(flybys.size() == 19);
         assert(!sound.call("M-Unknown"));
+        for (int family : {0, 6}) {
+            Pawn announcer;
+            announcer.character = family;
+            auto checkAward = [&](KillAwards::Index event, std::string name) {
+                auto slot = 1 + sound.next % (sound.voices.size() - 1);
+                sound.killAward(announcer, event);
+                assert(sound.voices[slot].sample == &sound.clips.at(name));
+            };
+            prefs.killStyle = 0;
+            std::string bank = "call-" + Sound::voice(announcer);
+            checkAward(KillAwards::Unbelievable, bank + "6Kill-1");
+            checkAward(KillAwards::Fantastic, bank + "6Kill-2");
+            checkAward(KillAwards::GodSend, bank + "7Kill-1");
+            checkAward(KillAwards::Crazy, bank + "7Kill-2");
+            checkAward(KillAwards::Laugh, bank + "8Kill-1");
+            prefs.killStyle = 1;
+            std::string classic = family ? "sa1-female-" : "sa1-";
+            checkAward(KillAwards::Fantastic, classic + "6Kill-alt");
+            checkAward(KillAwards::Crazy, classic + "7Kill-alt");
+            checkAward(KillAwards::Revenge, bank + "Revenge-1");
+            checkAward(KillAwards::ComeBack, bank + "ComeBack-1");
+            prefs.killStyle = 0;
+        }
         for (std::string voice : {"M-", "F-"}) {
             for (char group : std::string("ZXCV"))
                 for (int i = 1; i <= 6; i++)

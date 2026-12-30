@@ -16,7 +16,12 @@ struct Game {
     Sound &sound;
     std::map<int, float> footsteps, firedAt;
     std::map<int, int> feet;
-    int streak = 0, award = 0, lethalFrom = -1, lethalTarget = -1, selected = 0, previous = 1,
+    bool serverAwards = false;
+    KillAwards fallback;
+    unsigned pendingAwards = 0;
+    float awardDue = 0;
+    KillAwards::Index award = KillAwards::None;
+    int lethalFrom = -1, lethalTarget = -1, selected = 0, previous = 1,
         killWeapon = 0;
     bool walking = false, grenadeSelected = false, grenadeEnabled = false, grenadePressed = false;
     GrenadeState grenades;
@@ -72,7 +77,7 @@ struct Game {
         std::string text;
         int color;
     };
-    int radio = -1, revengeTarget = -1;
+    int radio = -1;
     float radioUntil = 0;
     static constexpr const char *commands[24] = {"Let's go!",
                                                  "Covering fire!",
@@ -169,8 +174,10 @@ struct Game {
         bool mine = lethalTarget == victimID ? lethalFrom == id : self.name == killer;
         view.impacts[victimID] = {direction, bool(head), lethalPoint,
                                   locatedKill && lethalTarget == victimID};
-        if (victimID == id)
-            revengeTarget = lethalTarget == victimID && lethalFrom != id ? lethalFrom : -1;
+        if (!serverAwards && victimID == id) {
+            fallback.died();
+            fallback.revenge = lethalTarget == victimID && lethalFrom != id ? lethalFrom : -1;
+        }
         killRifle = killWeapon == M4A1 && lethalTarget == victimID && pawns.count(lethalFrom) &&
                        (pawns.at(lethalFrom).ak47 || pawns.at(lethalFrom).m16)
                          ? pawns.at(lethalFrom).item(M4A1).name : nullptr;
@@ -187,42 +194,27 @@ struct Game {
                                   : loadout[killWeapon].name) +
                "   " + victim;
         killTime = clock;
-        if (mine && victimID != id) {
-            streak = clock - lastKill < 5 ? streak + 1 : 1;
-            lastKill = clock;
-            award = streak >= 2            ? std::min(streak, 9)
-                    : head                 ? 10
-                    : killWeapon == Gurkha ? 11
-                    : !a && !b             ? 1
-                                           : 0;
-            if (victimID == revengeTarget) {
-                revengeTarget = -1;
-                award = 12;
-                sound.call(Sound::voice(self) + "Revenge");
-            } else if (prefs.killStyle && (head || killWeapon == Gurkha || streak >= 2)) {
-                std::string voice = self.character >= 6 ? "sa1-female-" : "sa1-";
-                if (streak == 1 && head)
-                    voice += "Headshot";
-                else if (streak == 1 && killWeapon == Gurkha)
-                    voice += "Knifeshot";
-                else {
-                    voice += std::to_string(std::min(streak, 8)) + "Kill";
-                    if ((streak == 6 || streak == 7) && sound.rng() % 2)
-                        voice += "-alt";
-                }
-                sound.play(voice);
-            } else {
-                std::string line = streak >= 2            ? std::to_string(std::min(streak, 8)) + "Kill"
-                                   : head                 ? "Headshot"
-                                   : killWeapon == Gurkha ? "Knifeshot"
-                                   : !a && !b             ? "FirstBlood"
-                                                          : "";
-                if (!line.empty() && !sound.call(Sound::voice(self) + line) && sound.clips.count(line))
-                    sound.play(line);
-            }
-        }
-
+        if (!serverAwards && mine && victimID != id)
+            queueAwards(fallback.score(tick, victimID, !a && !b, head, killWeapon == Gurkha,
+                                       false, sound.rng() % 2));
         std::cout << kill << std::endl;
+    }
+    void queueAwards(unsigned flags) {
+        if (flags) {
+            pendingAwards |= flags;
+            awardDue = clock + .2f; // SA2GFxHUD_Movie.TickInterval * 2
+        }
+    }
+    void updateAwards() {
+        if (!pendingAwards || clock < awardDue)
+            return;
+        auto event = KillAwards::choose(pendingAwards);
+        pendingAwards = 0;
+        if (event == KillAwards::None)
+            return;
+        award = event;
+        lastKill = clock;
+        sound.killAward(self, event);
     }
     bool grenadeMessage(std::istream &in, bool event) {
         if (!grenadeEnabled)
@@ -287,6 +279,14 @@ struct Game {
         in >> kind;
         if (kind == "G4" || kind == "G4E")
             return grenadeMessage(in, kind == "G4E");
+        if (kind == "SN_KillAwards") {
+            unsigned flags;
+            std::string extra;
+            if (!serverAwards || !(in >> flags) || !flags || flags > 65535 || in >> extra)
+                return false;
+            queueAwards(flags);
+            return true;
+        }
         if (kind == "SN_BulletImpact" || kind == "SN_KnifeImpact") {
             Vec point, dir;
             float distance;
@@ -354,7 +354,10 @@ struct Game {
             while (in >> capability)
                 if (capability == "SP1")
                     stream.output += "CQ_Spread\n";
-                else if (capability == "KI1" && (sound.clips.count("call-Knife-Stone-1") ||
+                else if (capability == "KA1") {
+                    serverAwards = true;
+                    stream.output += "CQ_KillAwards\n";
+                } else if (capability == "KI1" && (sound.clips.count("call-Knife-Stone-1") ||
                                                   !view.bulletDecals.knifeSets.empty()))
                     stream.output += "CQ_KnifeImpact\n";
                 else if (capability == "BD1" && !view.bulletDecals.sets.empty())
@@ -643,7 +646,8 @@ struct Game {
                 view.bulletDecals.stamps.clear();
                 idle = {};
                 announcer = {};
-                revengeTarget = -1;
+                fallback = {};
+                pendingAwards = 0;
                 sound.scene(hud.level.code);
                 briefingUntil = 0;
                 if (!end && tick < 120) {
@@ -666,7 +670,7 @@ struct Game {
             previous = USP45;
             shot = -10;
             lastKill = -20;
-            streak = award = 0;
+            award = KillAwards::None;
             if (started >= 0)
                 std::cout << "Spawned " << self.name << " at " << self.pos << std::endl;
             yaw = self.yaw;
@@ -1273,6 +1277,7 @@ int main(int argc, char **argv) try {
                                                      ? "Server connection closed or timed out"
                                                      : g.stream.error);
                     g.sound.flushShots(g.world, g.serverImpacts);
+                    g.updateAwards();
                     auto &ctrl = prefs.input();
                     attacks.release(ctrl.down(Shoot), ctrl.down(Special));
                     if (!g.self.hp)

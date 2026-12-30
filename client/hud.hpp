@@ -1,5 +1,6 @@
 #pragma once
 #include "view.hpp"
+#include "awards.hpp"
 namespace sa {
 struct Hud {
     const Arena &level;
@@ -307,20 +308,24 @@ struct Hud {
         if (!quick)
             detail("replace-line").fit(right - w, y + 27, 231 + w, 5);
     }
-    void killEvent(int event, float age) {
-        if (!event || age < 0 || age >= 1.45f)
+    void killEvent(KillAwards::Index event, float age) {
+        using A = KillAwards;
+        if (event == A::None || age < 0 || age >= 1.5f)
             return;
         static constexpr const char *titles[] = {
-            "",           "FIRST BLOOD", "DOUBLE KILL",  "MULTI KILL", "ULTRA KILL",
-            "GREAT KILL", "FANTASTIC",   "UNBELIEVABLE", "CRAZY KILL", "GOD SEND",
-            "HEADSHOT",   "KNIFE SHOT",  "REVENGE KILL"};
+            "", "HEADSHOT", "KNIFE SHOT", "DOUBLE KILL", "MULTI KILL", "ULTRA KILL",
+            "GREAT KILL", "FANTASTIC", "UNBELIEVABLE", "CRAZY KILL", "GOD SEND", "HAHAHA",
+            "FIRST BLOOD", "REVENGE KILL", "FLASH ZOOM", "WELCOME BACK"};
+        static constexpr int sprites[] = {0, 4, 19, 26, 36, 40, 44, 48, 52, 56, 60, 64, 68, 75, 79, 83};
+        int sprite = event == A::Knife && !prefs.blood ? 104 : sprites[event];
         static const bool art = std::ifstream("assets/menu-details/kill-event-29.rgba").good();
-        if (!art) {
-            text(width / 2, 240, 44, titles[event], yellow, .5f);
+        static const bool extended = std::ifstream("assets/menu-details/kill-event-83.rgba").good();
+        if (!art || (!extended && (sprite == 64 || sprite > 75))) {
+            text(width / 2, 240, 44, sprite == 104 ? "KNIFE KILL" : titles[event], yellow, .5f);
             return;
         }
         float scale = .73f + .29f * std::max(0.f, 1 - age * 7);
-        float alpha = std::min(1.f, (1.45f - age) * 4);
+        float alpha = std::min(1.f, (1.5f - age) * 4);
         auto badge = [&](int sprite, float x, float y, float size) {
             auto &image = detail("kill-event-" + std::to_string(sprite));
             float w = image.w * size * scale, h = image.h * size * scale;
@@ -329,20 +334,20 @@ struct Hud {
         static const bool revenge = std::ifstream("assets/menu-details/kill-event-75.rgba").good();
         if (revenge && prefs.blood)
             badge(1, 0, 206, 1.34f);
-        if (event == 12) {
+        if (event == A::Revenge) {
             if (revenge)
                 badge(age < .1f ? 72 : 75, 0, 208, 1.28f);
             else
                 text(width / 2, 240, 44, titles[event], yellow, .5f);
-        } else if (event == 2 || event == 10) {
+        } else if (event == A::Double || event == A::Head) {
             bool cracks = age > .1f && age < .30f;
-            if (event == 2)
+            if (event == A::Double)
                 badge(cracks ? 32 : 26, 26, 187, .95f);
             else
                 badge(cracks ? 9 : 4, 0, 189, .74f);
-            badge(event == 2 ? 29 : 7, 0, 279, event == 2 ? 1.f : .8f);
+            badge(event == A::Double ? 29 : 7, 0, 279, event == A::Double ? 1.f : .8f);
         } else {
-            badge(event == 1 ? 68 : event == 11 ? 19 : 36 + (event - 3) * 4, 0, 212, 1);
+            badge(sprite, 0, 212, sprite == 104 ? 2.f : 1.f);
         }
         if (age < .45f)
             badge(15, (age / .45f - .5f) * 240, 260, .72f);
