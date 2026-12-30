@@ -393,6 +393,10 @@ struct FirePose {
     };
     bool checked = false;
     std::vector<Delta> data;
+    std::array<PoseBank::Matrix, 10> sockets{};
+    bool hasSocket = false;
+    PoseBank::Matrix motion{};
+
     size_t a = 0, b = 0;
     float mix = 0, weight = 0;
     void sample(const Pawn &p, float age, size_t stride, const std::string &base) {
@@ -411,6 +415,19 @@ struct FirePose {
                 data.resize(size);
                 readBytes(in, data.data(), size * sizeof(Delta));
             }
+            if (p.weapon == M4A1) {
+                std::ifstream file("assets/firing/M4A1/" + base + "soldier.socket",
+                                   std::ios::binary | std::ios::ate);
+                if (file && size_t(file.tellg()) == sizeof sockets) {
+                    file.seekg(0);
+                    readBytes(file, sockets.data(), sizeof sockets);
+                    hasSocket = true;
+                    for (const auto &key : sockets)
+                        for (float value : key)
+                            if (!std::isfinite(value))
+                                hasSocket = false;
+                }
+            }
             checked = true;
         }
         if (data.empty())
@@ -419,6 +436,13 @@ struct FirePose {
         mix = t - int(t);
         a = (p.duck * keys + int(t)) * stride;
         b = (p.duck * keys + std::min(int(t) + 1, keys - 1)) * stride;
+        if (hasSocket) {
+            for (size_t i = 0; i < motion.size(); ++i) {
+                float rest = i % 5 == 0 ? 1.f : 0.f;
+                float value = sockets[a / stride][i] * (1 - mix) + sockets[b / stride][i] * mix;
+                motion[i] = rest + (value - rest) * weight;
+            }
+        }
     }
     Vec next() { return (data[a++].value() * (1 - mix) + data[b++].value() * mix) * weight; }
 };
@@ -859,6 +883,13 @@ struct View {
         bool flash = p.hp && fire && !p.draw && prefs.flash && shotAge >= 0 && shotAge < .055f;
         Vec muzzle{-10000, 0, 0};
         bool burst = animated && fire && weaponFX.installed() && shotAge >= 0 && shotAge < 1;
+        bool socketKick = animated && firing && fire->hasSocket;
+        PoseBank::Matrix weaponPose{};
+        if (animated) {
+            weaponPose = model.movement.current.back();
+            if (socketKick)
+                weaponPose = Locomotion::recoil(weaponPose, fire->motion);
+        }
         Vec barrelKick{};
         float nearest = 1.e9f;
         std::vector<Vertex> temp;
@@ -872,14 +903,17 @@ struct View {
                 size_t index = offset;
                 for (auto &vertex : temp) {
                     if (animated) {
-                        vertex.pos = model.movement.position(index++, vertex.pos);
-                        if (i >= batches)
-                            vertex.norm =
-                                PoseBank::transform(model.movement.current.back(), vertex.norm, 0);
+                        if (i >= batches) {
+                            vertex.pos = PoseBank::transform(weaponPose, vertex.pos);
+                            vertex.norm = PoseBank::transform(weaponPose, vertex.norm, 0);
+                        } else {
+                            vertex.pos = model.movement.position(index, vertex.pos);
+                        }
+                        ++index;
                     } else if (!standing)
                         vertex.pos = (*poses)[a++] * (1 - k) + (*poses)[b++] * k;
-                    if (firing) {
-                        // Apply one rigid kick to the new assembly. Never index
+                    if (firing && (i < batches || !socketKick)) {
+                        // Older asset packs lack the socket track. Never index
                         // the old attachment offsets using the AK vertex order.
                         if (custom && i == batches && index == offset + 1)
                             barrelKick = fire->next();
@@ -909,7 +943,7 @@ struct View {
             offset += part.vertices.size();
         }
         if (burst) {
-            const auto &m = model.movement.current.back();
+            const auto &m = weaponPose;
             GLfloat matrix[] = {m[0], m[4], m[8],  0, m[1], m[5], m[9],  0,
                                 m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};
             glTranslatef(barrelKick.x, barrelKick.y, barrelKick.z);

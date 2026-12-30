@@ -339,6 +339,18 @@ struct Locomotion : PoseBank {
     }
 
   public:
+    static Matrix recoil(Matrix base, const Matrix &delta) {
+        // Restore a rigid rotation after linear blending between firing keys.
+        Vec x = column(delta, 0).unit(), z = cross(x, column(delta, 1)).unit();
+        Vec y = cross(z, x);
+        for (int j = 0; j < 3; ++j) {
+            Vec axis = column(base, j);
+            setColumn(base, j, x * axis.x + y * axis.y + z * axis.z);
+        }
+        setColumn(base, 3, column(base, 3) + column(delta, 3));
+        return base;
+    }
+
     bool sample(const Pawn &p, float time, const std::string &base, size_t count,
                 const World *world = nullptr) {
         if (!p.hp || p.weapon < M4A1 || p.weapon > Gurkha)

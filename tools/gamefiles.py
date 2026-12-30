@@ -88,6 +88,7 @@ def inventory(root=ROOT):
         add(f"secondary/{prefix}soldier.frames")
         for weapon in ("M4A1", "USP45"):
             add(f"firing/{weapon}/{prefix}soldier.frames")
+        add(f"firing/M4A1/{prefix}soldier.socket")
         for weapon in ("Gurkha", "USP45"):
             for part in ("arms", "soldier"):
                 add(f"{weapon}/{prefix}{part}.frames")

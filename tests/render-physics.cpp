@@ -104,7 +104,21 @@ int main() {
                 remote.yaw = 2.f;
                 remote.weapon = M4A1;
                 remote.ak47 = true;
-                view.actor(remote, 1, .035f, &level);
+                remote.character = family;
+                for (bool crouch : {false, true}) {
+                    remote.duck = crouch;
+                    view.actor(remote, 1, 2.f / 30, &level);
+                    auto &body = view.body(family);
+                    auto &fire = body.fire[M4A1];
+                    assert(fire.hasSocket && fire.weight == 1);
+                    auto base = body.movement.current.back();
+                    auto kicked = Locomotion::recoil(base, fire.motion);
+                    Vec barrel{52, 0, 0};
+                    Vec before = PoseBank::transform(base, barrel, 0);
+                    Vec after = PoseBank::transform(kicked, barrel, 0);
+                    assert((after - before).dot(after - before) > .01f);
+                    assert(std::abs(after.dot(after) - 52 * 52) < .01f);
+                }
                 view.weapon(shooter, referenceAspect, 1, stage == 2 ? .07f : 100);
                 assert(view.ak && glGetError() == GL_NO_ERROR);
                 if (family == 0 || family == 6)

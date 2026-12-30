@@ -20,17 +20,26 @@ def poses(pkg, rig, rigid, index):
         weapon_r = r[helper] @ socket[:, :3]
         weapon_t = t[helper] + r[helper] @ socket[:, 3]
         yield np.concatenate([posed[path][ids] for path, ids in order] +
-                             [rigid @ weapon_r.T + weapon_t])
+                             [rigid @ weapon_r.T + weapon_t]), weapon_r, weapon_t
 
 
 def export(pkg, rig, rigid, category, target, count, clips):
     target.parent.mkdir(parents=True, exist_ok=True)
+    sockets = []
     with target.with_suffix('.tmp').open('wb') as stream:
         for stance in ('', 'Sit_'):
             # The crouched firing clip uses a different leg stance than ready.
             # Apply its motion relative to its own first key so feet stay planted.
             name = f'W_{stance}Fire_{category}'
-            frames = list(poses(pkg, rig, rigid, clips[name]))
+            frames, rotations, positions = zip(*poses(pkg, rig, rigid, clips[name]))
+            if category == 'AR':
+                # Rotate in character space about WeaponPoint, independent of rifle topology.
+                turn = np.stack(rotations) @ np.linalg.inv(rotations[0])
+                shift = np.stack(positions) - positions[0]
+                socket = np.concatenate((turn, shift[:, :, None]), axis=2).astype('<f4')
+                if not np.isfinite(socket).all():
+                    raise ValueError(f'Invalid weapon socket in {name}')
+                sockets.append(socket)
             if len(frames) != count:
                 raise ValueError(f'Unexpected key count for {name}')
             delta = np.rint((np.stack(frames) - frames[0]) * 64)
@@ -38,6 +47,10 @@ def export(pkg, rig, rigid, category, target, count, clips):
                 raise ValueError(f'Invalid firing pose in {name}')
             delta.astype('<i2').tofile(stream)
     target.with_suffix('.tmp').replace(target)
+    if sockets:
+        path = target.with_suffix('.socket')
+        np.stack(sockets).tofile(path.with_suffix('.socket.tmp'))
+        path.with_suffix('.socket.tmp').replace(path)
 
 
 def build(archive_path, content, assets):
