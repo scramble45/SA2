@@ -145,6 +145,17 @@ int main() {
         assert(sound.voices[4].delay == int(44100 * .15f));
         assert(sound.voices[1].right > sound.voices[1].left);
         reset();
+        other.magnum = true;
+        sound.queueShot(other, other, 60, 1);
+        sound.flushShots(world);
+        assert(sound.voices[1].sample == &sound.clips.at("magnum-shot"));
+        reset();
+        sound.queueShot(p, other, 60, 1);
+        sound.flushShots(world);
+        assert(sound.voices[1].sample == &sound.clips.at("magnum-near"));
+        assert(sound.voices[2].sample == &sound.clips.at("magnum-far"));
+        other.magnum = false;
+        reset();
         // A wall at 7700 is within AK range, beyond the M4 and pistol.
         world.boxes.push_back({{7700, -10, -100}, {7710, 10, 200}});
         Pawn listener = p;

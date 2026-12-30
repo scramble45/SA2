@@ -15,7 +15,7 @@ python3 tools/scripts.py --class SA2WeaponLogics --lines 366:403
 python3 tools/scripts.py --class SA2InventoryManager --lines 122:284
 ```
 
-The first command prints the original float values, animation names, cue references, ammunition and mode data as JSON. The second writes 22 WAVs and the three-column manifest `build/assets/audio/loadout.txt`. Use `--content` to point to a different extracted `SA2Game/Content` and `--output` to select a different assets directory. The [main audio bank](audio.md) keeps its own `clips.txt`.
+The first command prints the original float values, animation names, cue references, ammunition and mode data as JSON. The second writes 53 WAVs and the three-column manifest `build/assets/audio/loadout.txt`. Use `--content` to point to a different extracted `SA2Game/Content` and `--output` to select a different assets directory. The [main audio bank](audio.md) keeps its own `clips.txt`.
 
 ## Weapon values
 
@@ -204,3 +204,11 @@ Run `python3 tools/trg21.py`, `python3 tools/inventory.py` and `python3 tools/lo
 Run `python3 tools/locomotion.py` followed by `python3 tools/hit_nodes.py` to generate the TRG21 third-person clips and server skeleton tables. The 12 WAProp_Sniper actions cover standing and crouched equip, reload, idle and firing, with separate zoomed idle and firing clips. The server records zoom at the instant of firing. Clients negotiating SS1 receive this flag even when zoom and fire occur in the same tick. On older SR1 servers the client falls back to the last visible zoom. Older client data without the .sniper files uses the shared rifle poses.
 
 Run `python3 tools/weapon_fx.py` to refresh the TRG21 effects in `weapon-fx/bursts.txt`. Weapon exports 117 and 120 select sniper muzzle flashes 21564 and 21565 and casing systems 21572 and 21573. The third-person smoke emitter spawns three sprites per shot. The casing lives for one second after the bolt ejects it, including overlap with the next shot. The light uses the lower receiver socket. Older WF01 data falls back to rifle bursts. The three third-person muzzle systems also use `Env_FX_01.Distortion.M_Normal_01`. The renderer samples the signed normal XY and the linearized smoke mask, multiplied by particle alpha and the material's constants 3 and 5. The displacement is interpreted in framebuffer pixels, an approximation of the UE3 distortion pass. The two higher effect settings enable it when muzzle flashes are on. The first-person systems contain no such emitter.
+
+## Magnum secondary
+
+`SA2Weapon_Magnum.upk` export 16 uses the DesertEagle pistol class with its own eight-round cylinder and 48 rounds total. The semi-automatic attack takes 0.204 seconds and has a 0.624-second recovery animation. Draw takes 0.825 seconds. Both reload states use `FP_Reload1_Magnum` for 2.064 seconds. The ammo transfer at 1.81116 seconds comes from the reload notification on weapon sequence 37.
+
+Run `python3 tools/sidearms.py --weapon Magnum` for the weapon and character motion. The original reload prop is visible in first person and excluded from the rigid third-person grip. Run `python3 tools/loadout_audio.py` for the six sound effects. The third-person shot cue in export 7 of the Magnum sound package references a distant shot from the Anaconda bank. That bank also supplies dry fire.
+
+A peer opts into the MG1 snapshot field with `CQ_MG1` and may then send `CQ_Secondary Magnum` or `CQ_Secondary USP45` before joining. The mask follows any sniper fields and precedes the owner spread correction. Each bit identifies a Magnum loadout in snapshot order, including when the primary is in hand. Peers without MG1 see the standard pistol slot.

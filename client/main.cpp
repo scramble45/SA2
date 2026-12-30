@@ -376,6 +376,8 @@ struct Game {
                     stream.output += "CQ_SS1\n";
                 else if (capability == "SR1" && view.hasTRG)
                     stream.output += "CQ_SR1\n";
+                else if (capability == "MG1" && std::ifstream("assets/Magnum/weapon.bin").good())
+                    stream.output += "CQ_MG1\n";
                 else if (capability == "M16" && view.hasM16)
                     stream.output += "CQ_M16\n";
                 else if (capability == "G4" && view.hasG400) {
@@ -537,6 +539,13 @@ struct Game {
             extension.clear();
             in >> extension;
         }
+        unsigned magnumMask = 0;
+        if (extension == "MG1") {
+            if (!(in >> magnumMask) || magnumMask >= (1u << n))
+                return false;
+            extension.clear();
+            in >> extension;
+        }
         bool hasSpread = extension == "SP1";
         if (!extension.empty() && (!hasSpread || !authoritative.read(in)))
             return false;
@@ -552,6 +561,7 @@ struct Game {
                 return false;
             p.ak47 = rifles & (1u << i);
             p.m16 = m16Mask & (1u << i);
+            p.magnum = magnumMask & (1u << i);
             p.trg = trgMask & (1u << i);
             p.zoom = (low & (1u << i)) ? 1 : (high & (1u << i)) ? 2 : 0;
             if (hasShotScope)
@@ -592,6 +602,7 @@ struct Game {
                                    : p.weapon == M4A1 && p.m16 ? "m16-equip"
                                    : p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-equip")
                                        ? "ak-equip"
+                                   : p.weapon == USP45 && p.magnum ? "magnum-equip"
                                    : p.weapon == USP45 ? "usp-equip"
                                                        : "equip",
                                    gain * .65f, pan);
@@ -619,6 +630,8 @@ struct Game {
                         cue = p.emptyReload ? "m16-empty-reload" : "m16-reload";
                     if (p.sniper())
                         cue = p.emptyReload ? "trg-empty-reload" : "trg-reload";
+                    if (p.weapon == USP45 && p.magnum)
+                        cue = "magnum-reload";
                     sound.play(cue, .65f * gain, pan);
                 }
                 if (old.hp > 0 && !p.hp) {
@@ -1279,9 +1292,13 @@ int main(int argc, char **argv) try {
                         if (bound(Use) && !g.self.hp && g.quickDelay >= 0 &&
                             g.self.dead <= autoRespawnDelay - g.quickDelay)
                             quickTap = true;
-                        if (bound(Shoot) && g.self.sniper() && g.self.hp && !g.self.ammo &&
-                            !g.self.reserve && !g.grenadeSelected && !attacks.waitFire)
-                            audio.play("trg-dry");
+                        if (bound(Shoot) && g.self.weapon != Gurkha && g.self.hp && !g.self.ammo &&
+                            !g.self.reserve && !g.grenadeSelected && !attacks.waitFire) {
+                            if (g.self.sniper())
+                                audio.play("trg-dry");
+                            else if (g.self.weapon == USP45)
+                                audio.play(g.self.magnum ? "magnum-dry" : "usp-dry");
+                        }
                         attacks.press(bound(Shoot), bound(Special));
                         if (bound(Leap) && g.self.hp)
                             jump.press(g.clock);
