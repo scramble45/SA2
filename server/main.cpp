@@ -126,6 +126,30 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 if (c.room.empty()) {
+                    if (tag == "CQ_ListRooms") {
+                        if (in >> extra)
+                            return false;
+                        // A locked host never advertises its room or accepts direct joins.
+                        if (lock) {
+                            c.output += "SA_ListRooms -1\n";
+                            return true;
+                        }
+                        std::ostringstream list;
+                        list << "SA_ListRooms " << rooms.size();
+                        for (auto &[name, r] : rooms) {
+                            int humans = 0;
+                            for (auto &[pid, p] : r.players)
+                                humans += !p.bot;
+                            list << ' ' << r.roomID << ' ' << name << ' ' << r.mapID << ' ' << humans
+                                 << ' ' << r.players.size() - humans << ' ' << r.scores[0] << ' '
+                                 << r.scores[1] << ' ' << r.limit << ' '
+                                 << (r.intermission ? 2
+                                     : r.battle     ? 1
+                                                    : 0);
+                        }
+                        c.output += list.str() + "\n";
+                        return true;
+                    }
                     if (tag == "CQ_RoomList") {
                         std::string code;
                         if (!(in >> code) || in >> extra || !label(code, 40))
@@ -167,7 +191,23 @@ int main(int argc, char **argv) try {
                         return true;
                     }
                     int number;
-                    if (tag != "CQ_JoinRoom" || !(in >> number) || in >> extra || c.requested.empty())
+                    if (tag != "CQ_JoinRoom" || !(in >> number))
+                        return false;
+                    if (c.requested.empty()) {
+                        // Joining a listed room never reserves or creates a new match,
+                        // even if the previous room with that name just disbanded.
+                        if (!(in >> c.character) || in >> extra || c.character < -1 ||
+                            c.character >= int(families.size()))
+                            return false;
+                        auto found = std::find_if(rooms.begin(), rooms.end(),
+                                                  [&](auto &kv) { return kv.second.roomID == number; });
+                        if (lock || found == rooms.end()) {
+                            c.output += "SA_JoinRoom 0 -1 0 0\n";
+                            return true;
+                        }
+                        c.requested = found->first;
+                        c.mapID = found->second.mapID;
+                    } else if (in >> extra)
                         return false;
                     if (!rooms.count(c.requested) &&
                         (rooms.size() >= 16 || !reserved.count(c.requested) ||

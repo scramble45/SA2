@@ -1,6 +1,6 @@
-# SA2 friends server and replacement client
+# SA2 server
 
-The local server hosts team deathmatch for up to 16 players per room. The native Linux build and Windows x64 build under Proton can share a match. The new programs use the [SA2R4 protocol](docs/protocol.md), with game data converted locally from build 00052 / revision 100701.
+The dedicated server lists open matches and runs team deathmatch for up to 16 players per room. One process hosts up to 16 rooms with a total of 64 concurrent connections including lobby lookups. The native Linux build and Windows x64 build under Proton can share a match. The new programs use the [SA2R4 protocol](docs/protocol.md), with game data converted locally from build 00052 / revision 100701.
 
 ## Play
 
@@ -40,13 +40,12 @@ Those are all 16 persistent levels under `SA-RE/Umap` in the [supplied build](do
 
 ## Choose a master server
 
-Edit `build/master.cfg` beside the client. The build creates a private copy of [master.example.cfg](master.example.cfg) once. Changes take effect on the next launch. Both clients and the launcher read it. Keep the file out of releases and Git because it can contain a private room code.
+Edit `build/master.cfg` beside the client. The build creates a private copy of [master.example.cfg](master.example.cfg) once. Changes take effect on the next launch. Both clients and the launcher read it. Keep the file out of releases and Git. A room is optional. Public servers advertise matches by default. Use a separate optional `room=NAME` only to prefill a specific room.
 
 ```ini
 ip=YOUR_APP.fly.dev
 port=7443
 tls_name=YOUR_APP.fly.dev
-room=YOUR_PRIVATE_CODE
 name=Alex
 ```
 
@@ -56,7 +55,7 @@ Use `--local`, `--lan`, `--connect` or `--fly` to override the configured destin
 
 ## Play with friends
 
-On a trusted LAN, one player hosts and the others join the host's local IPv4 address. Choose the same room code on all clients. Names accept up to 16 letters, digits, hyphens or underscores. Room codes accept up to 40 of those characters. Find Room checks the code and selects the active map. The first human chooses the map. The server balances teams, replacing bots when people join.
+On a trusted LAN, one player hosts and the others join the host's local IPv4 address. Open Normal Battle to browse rooms or start a new one. Names accept up to 16 letters, digits, hyphens or underscores. Public room names accept up to 40 of those characters. The room list selects the active map when you join. The first human chooses the map. The server balances teams, replacing bots when people join.
 
 ```sh
 ./play.sh --lan --name Alex --room warehouse01
@@ -75,18 +74,17 @@ Without a bind argument the server listens on loopback. For a single private roo
 
 Extract `dist/SA2-server-fly.tar.gz` into its own directory. It contains the static Linux x86-64 server, Dockerfile, Fly configuration, Docker ignore rules and the collision and navigation tables for all 13 arenas. No game client or art package is required on the host.
 
-The [hosting guide](docs/hosting.md) covers dedicated IPv4 allocation, shared IPv4, pricing and verification. The default keeps one machine running in the primary region. The template uses one machine so players in a room reach the same in-memory match. It terminates TLS at the Fly proxy on port 7443 and delivers TCP to port 7450. See [Fly services](https://fly.io/docs/networking/services/) and [Fly configuration](https://fly.io/docs/reference/configuration/). Deployment creates infrastructure in your Fly account and can incur charges. Choose a unique app name, use a fresh private room code and run the deployment commands from the extracted directory after logging in.
+The [hosting guide](docs/hosting.md) covers dedicated IPv4 allocation, shared IPv4, pricing and verification. The default keeps one machine running in the primary region. The template uses one machine so players in a room reach the same in-memory match. It terminates TLS at the Fly proxy on port 7443 and delivers TCP to port 7450. See [Fly services](https://fly.io/docs/networking/services/) and [Fly configuration](https://fly.io/docs/reference/configuration/). Deployment creates infrastructure in your Fly account and can incur charges. Choose a unique app name and run the deployment commands from the extracted directory after logging in.
 
 ```sh
 fly apps create YOUR_APP
-fly secrets set SA2_ROOM=YOUR_PRIVATE_CODE --stage -a YOUR_APP
 fly deploy -a YOUR_APP --ha=false
 ```
 
 Then run the client from the game directory. The launcher verifies the server certificate for the app hostname and provides a temporary loopback relay to the game.
 
 ```sh
-./play.sh --fly YOUR_APP --name Alex --room YOUR_PRIVATE_CODE
+./play.sh --fly YOUR_APP --name Alex
 ```
 
 The packaged static server passed a local multiplayer test. A local TLS endpoint exercised certificate and hostname checks, reconnects and game traffic. The Docker daemon and an authenticated Fly session were unavailable on the build host, so the image build and a live Fly deployment remain unverified.

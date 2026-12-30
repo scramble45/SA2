@@ -1,10 +1,9 @@
-# Hosting the SA2 friends server on Fly.io
+# Hosting the SA2 server on Fly.io
 
-Extract the server-only tarball into its own folder and run these commands there. Install flyctl and sign in with your Fly.io account. Choose a unique app name, set the primary region near your group in `fly.toml`, and replace both placeholders. The room code accepts 1–40 letters, digits, underscores or hyphens.
+Extract the server-only tarball into its own folder and run these commands there. Install flyctl and sign in with your Fly.io account. Choose a unique app name, set the primary region near your group in `fly.toml`, and replace YOUR_APP with its name.
 
 ```sh
 fly apps create YOUR_APP
-fly secrets set SA2_ROOM=YOUR_PRIVATE_CODE --stage -a YOUR_APP
 fly config validate --strict -a YOUR_APP
 fly deploy --ha=false -a YOUR_APP
 fly status -a YOUR_APP
@@ -28,12 +27,14 @@ If both types are listed, identify the old **shared** IPv4 in the list and relea
 
 ## Join and verify
 
-Players can set the IP or app hostname in their private `build/master.cfg` with `port=7443` and `tls_name=YOUR_APP.fly.dev`. The command below uses the app name even with a dedicated IP. The launcher verifies the TLS certificate for YOUR_APP.fly.dev. Port 7450 is internal plain TCP. From the game directory on two clients, run the launcher with different names and the same code.
+Players can set the IP or app hostname in their private `build/master.cfg` with `port=7443` and `tls_name=YOUR_APP.fly.dev`. The command below uses the app name even with a dedicated IP. The launcher verifies the TLS certificate for YOUR_APP.fly.dev. Port 7450 is internal plain TCP. From the game directory on two clients, run the launcher with different names.
 
 ```sh
-./play.sh --fly YOUR_APP --name Alex --room YOUR_PRIVATE_CODE
+./play.sh --fly YOUR_APP --name Alex
 ```
 
-Use `play.cmd` in Windows. Choose the same map or use Find Room. Check `fly checks list -a YOUR_APP` and `fly logs -a YOUR_APP` if either client cannot connect. A TCP check confirms a listener. Joining a room and seeing a second player confirms the game protocol.
+Use `play.cmd` in Windows. Open Normal Battle. Create a match on the first client, then select it from the room list on the second. Check `fly checks list -a YOUR_APP` and `fly logs -a YOUR_APP` if either client cannot connect. A TCP check confirms a listener. Joining a room and seeing a second player confirms the game protocol.
 
-Room lookup is by code. This host has no account database, global public server directory or persistent player progression.
+This host is both the master directory and the match simulation. There is no separate dedicated server to run per map. The public list shows active room names, maps, human and bot counts, scores and match state. Names are unauthenticated and progression is not persisted. Anyone who can connect can play.
+
+A host that explicitly sets `SA2_ROOM` runs a private single room instead. In that mode, the directory is closed and players need the configured name to enter. Leave that variable unset for the public master. If it was set on a previous deployment, remove it with `fly secrets unset SA2_ROOM -a YOUR_APP` when ready to reopen the server. This restarts the app.

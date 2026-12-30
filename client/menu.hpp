@@ -15,6 +15,83 @@ struct Lobby {
     std::optional<net::Stream> lookup;
     Uint32 lookupStart = 0;
     std::vector<Pawn> roster;
+    struct Listing {
+        int id, map, players, bots, red, blue, goal, status;
+        std::string name;
+    };
+    std::vector<Listing> rooms;
+    int listedID = 0, directoryPage = 0;
+    Uint32 refreshed = 0;
+    void browse() {
+        if (!label(player, 16)) {
+            error = "Enter a player name";
+            return;
+        }
+        if (page != Directory) {
+            rooms.clear();
+            directoryPage = 0;
+        }
+        closeLookup();
+        switchTo(Directory);
+        refreshed = SDL_GetTicks();
+        try {
+            lookup.emplace(net::dial(host, port));
+            lookupStart = refreshed;
+            lookup->output = "SA2R4 " + player + "\nCQ_ListRooms\n";
+        } catch (const std::exception &e) {
+            error = e.what();
+        }
+    }
+    void directory() {
+        if (!lookup && SDL_GetTicks() - refreshed >= 8000)
+            browse();
+        readRoster();
+        back("NORMAL BATTLE");
+        image("room-list").draw(341, 277);
+        labelAt(370, 203, 38, "TEAM DEATHMATCH", gold);
+        labelAt(1538, 209, 26, std::to_string(rooms.size()) + " ROOMS", paper, 1);
+        for (auto [x, title] : std::initializer_list<std::pair<int, const char *>>{
+                 {375, "ROOM"}, {842, "MAP"}, {1080, "PLAYERS"}, {1235, "SCORE"}, {1380, "STATUS"}})
+            labelAt(x, 291, 27, title, muted);
+        if (directoryPage * 8 >= int(rooms.size()))
+            directoryPage = 0;
+        for (int i = directoryPage * 8; i < std::min(int(rooms.size()), directoryPage * 8 + 8); i++) {
+            const auto &r = rooms[i];
+            int y = 349 + 62 * (i % 8);
+            bool full = r.players >= maxPlayers;
+            ui.rect(363, y, 1190, 59, inside(363, y, 1190, 59) ? 0x495361 : 0x131b23, .94f);
+            labelAt(375, y + 14, r.name.size() > 25 ? 18 : 26, r.name, paper);
+            labelAt(842, y + 14, 25, arena(r.map).title);
+            labelAt(1080, y + 14, 25, std::to_string(r.players) + " / 16", paper);
+            if (r.bots)
+                labelAt(1157, y + 18, 19, "+" + std::to_string(r.bots) + " AI", muted);
+            labelAt(1235, y + 14, 25, std::to_string(r.red) + "  :  " + std::to_string(r.blue));
+            labelAt(1380, y + 14, 24,
+                    full            ? "FULL"
+                    : r.status == 2 ? "RESULTS"
+                    : r.status      ? "PLAYING"
+                                    : "WAITING",
+                    full ? muted : gold);
+            if (!full && press("room" + std::to_string(r.id), 363, y, 1190, 59)) {
+                room = r.name;
+                mapID = r.map;
+                listedID = r.id;
+                start();
+            }
+        }
+        if (rooms.empty() || !error.empty())
+            labelAt(960, 558, 31,
+                    !error.empty() ? error
+                    : lookup       ? "CONNECTING..."
+                                   : "NO MATCHES YET",
+                    gold, .5f);
+        if (button(380, 893, 220, 59, "REFRESH"))
+            browse();
+        if (rooms.size() > 8 && button(783, 893, 276, 59, directoryPage ? "PREVIOUS" : "NEXT"))
+            directoryPage = 1 - directoryPage;
+        if (button(1245, 893, 319, 59, "CREATE ROOM", true))
+            switchTo(Room);
+    }
     int scores[2] = {}, target = 0;
     void closeLookup() {
         if (lookup)
@@ -32,7 +109,7 @@ struct Lobby {
         try {
             lookup.emplace(net::dial(host, port));
             lookupStart = SDL_GetTicks();
-            lookup->output = "SA2R3 " + player + "\nCQ_RoomList " + room + "\n";
+            lookup->output = "SA2R4 " + player + "\nCQ_RoomList " + room + "\n";
         } catch (const std::exception &e) {
             error = e.what();
         }
@@ -48,6 +125,27 @@ struct Lobby {
             in >> tag;
             if (tag == "W")
                 return true;
+            if (page == Directory) {
+                if (tag != "SA_ListRooms" || !(in >> n) || n < -1 || n > 16)
+                    return false;
+                std::vector<Listing> fresh;
+                for (int i = 0; i < n; i++) {
+                    Listing r;
+                    if (!(in >> r.id >> r.name >> r.map >> r.players >> r.bots >> r.red >> r.blue >>
+                          r.goal >> r.status) ||
+                        !label(r.name, 40) || r.id < 1 || r.map < 1 || r.map > int(arenas.size()) ||
+                        r.players < 1 || r.players > maxPlayers || r.bots < 0 ||
+                        r.bots > maxPlayers - r.players || r.status < 0 || r.status > 2)
+                        return false;
+                    fresh.push_back(r);
+                }
+                if (n < 0)
+                    error = "PRIVATE SERVER   /   ENTER THE ROOM NAME IN CREATE ROOM";
+                rooms.swap(fresh);
+                done = true;
+                refreshed = SDL_GetTicks();
+                return true;
+            }
             if (tag != "SA_RoomList" || !(in >> map) || map > int(arenas.size()))
                 return false;
             done = true;
@@ -111,7 +209,7 @@ struct Lobby {
         if (!roster.empty() && button(1312, 893, 252, 59, "JOIN", true))
             start();
     }
-    enum Page { Room, Characters, Maps, Settings, Players, Exit } page = Room;
+    enum Page { Room, Characters, Maps, Settings, Players, Directory, Exit } page = Room;
     bool click = false, held = false, joining = false, quit = false;
     float x = 0, y = 0, rotation = 125, scale = 1;
     int left = 0, bottom = 0, viewW = 0, viewH = 0, team = 0, field = 0, lastModel = -1, inspect = -1;
@@ -167,9 +265,11 @@ struct Lobby {
             SDL_StopTextInput();
     }
     void switchTo(Page p) {
-        if (p != Players)
+        if (p != Players && p != Directory)
             closeLookup();
         page = p;
+        if (p != Players)
+            listedID = 0;
         error.clear();
         setField(0);
         if (page == Settings)
@@ -285,14 +385,14 @@ struct Lobby {
         ui.rect(918, 573, 894, 256, black, .94f);
         edit(1, 964, 598, 780, "PLAYER", player);
         edit(2, 964, 660, 780, "ROOM", room);
-        labelAt(966, 737, 26, "Use the same room code and map to join friends.", muted);
+        labelAt(966, 737, 26, "Choose a room name or browse the match list.", muted);
         labelAt(966, 774, 26, "Teams balance when players join.", muted);
         if (!error.empty())
             labelAt(946, 865, 30, error, ui.red);
         if (button(925, 967, 230, 57, "OPTIONS"))
             switchTo(Settings);
-        if (button(1170, 967, 280, 57, "FIND ROOM"))
-            search();
+        if (button(1170, 967, 280, 57, "ROOM LIST"))
+            browse();
         if (button(739, 49, 119, 51, "EXIT"))
             switchTo(Exit);
         bool over = inside(1542, 943, 276, 100);
@@ -727,6 +827,8 @@ struct Lobby {
                 else if (!s.empty())
                     s.pop_back();
             }
+            if (!field && code == SDLK_b)
+                browse();
             if (!field && code == SDLK_c)
                 switchTo(Characters);
             if (!field && code == SDLK_m)
@@ -790,6 +892,8 @@ struct Lobby {
                 characters();
             else if (page == Maps)
                 maps();
+            else if (page == Directory)
+                directory();
             else if (page == Players)
                 players();
             else if (page == Settings)

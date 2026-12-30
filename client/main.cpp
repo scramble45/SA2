@@ -47,11 +47,16 @@ struct Game {
     int captain = 0;
     bool inBattle = false;
     Game(Hud &ui, Sound &audio, const std::string &host, const std::string &port,
-         const std::string &room, const std::string &name, int character)
+         const std::string &room, const std::string &name, int character, int listedID)
         : world("assets/" + ui.level.directory() + "warehouse.txt"), view(ui.level), hud(ui),
           sound(audio), stream(net::dial(host, port)) {
-        stream.output = "SA2R4 " + name + "\nCQ_CreateRoom " + room + " " +
-                        std::to_string(ui.level.id) + " " + std::to_string(character) + "\n";
+        stream.output = "SA2R4 " + name + "\n";
+        if (listedID)
+            stream.output +=
+                "CQ_JoinRoom " + std::to_string(listedID) + " " + std::to_string(character) + "\n";
+        else
+            stream.output += "CQ_CreateRoom " + room + " " + std::to_string(ui.level.id) + " " +
+                             std::to_string(character) + "\n";
     }
     ~Game() {
         if (typing)
@@ -91,8 +96,10 @@ struct Game {
         }
         if (kind == "SA_JoinRoom") {
             int number, code, battle;
-            if (!(in >> number >> code >> captain >> battle) || code < 0)
+            if (!(in >> number >> code >> captain >> battle))
                 return false;
+            if (code < 0)
+                throw std::runtime_error("Room closed. Refresh the room list.");
             if (!battle)
                 stream.output += captain == id ? "CQ_StartBattle\n" : "CQ_ChangePlayerState Ready\n";
             return true;
@@ -601,7 +608,7 @@ int main(int argc, char **argv) try {
                 Hud ui(level);
                 ui.loadingScreen(float(width) / height);
                 SDL_GL_SwapWindow(win);
-                Game g(ui, audio, host, port, room, name, character);
+                Game g(ui, audio, host, port, room, name, character, lobby.listedID);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;
                 AttackButtons attacks;

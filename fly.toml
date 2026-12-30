@@ -11,7 +11,7 @@ kill_timeout = "5s"
   internal_port = 7450
   auto_stop_machines = "stop"
   auto_start_machines = true
-  # Keep the friends server warm. Use 0 to allow idle shutdown.
+  # Keep the master server warm. Use 0 to allow idle shutdown.
   min_machines_running = 1
 
   [[services.ports]]

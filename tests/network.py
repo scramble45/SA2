@@ -79,6 +79,17 @@ with ExitStack() as stack:
     else:
         raise AssertionError("room message missing")
     assert b'SN_Chat' not in b''.join(c.readline() for _ in range(6))
+    observer.sendall(b'CQ_ListRooms\n')
+    rows = listing.readline().split()
+    assert rows[:2]==[b'SA_ListRooms', b'2'] and len(rows)==20
+    rooms = {rows[i+1]: rows[i:i+9] for i in (2,11)}
+    assert rooms[b'test'][2:5]==[b'1', b'2', b'0']
+    assert rooms[b'other'][2:5]==[b'1',b'1',b'1']
+    observer.sendall(b'CQ_JoinRoom 99999 0\n')
+    assert listing.readline().split()[2]==b'-1'
+    observer.sendall(b'CQ_JoinRoom '+rooms[b'other'][0]+b' 1\n')
+    assert listing.readline().split()[2]==b'0'
+    assert b'Observer' in until(c,lambda line:b'Observer' in line)
     x = float(snap[11])
     for i in range(1, 18):
         s1.sendall(f'I {i} 65 0 0\n'.encode())
