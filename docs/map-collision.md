@@ -23,7 +23,7 @@ Both Python builders accept `--content` for the extracted `SA2Game/Content` dire
 
 ## What the tests cover
 
-The [per-map results](map-coverage.json) record **1,530 successful routes out of 1,530** in the supplied build. The C++ test loads every generated collision file and graph using the game server's own code. It checks for unobstructed standing room, support directly underfoot and a matching waypoint at every start. It then walks from every start to every opposing start, including the reverse trip. The pawn follows the shortest graph path using forward movement at 60 ticks per second, with acceleration, gravity and step-up collision enabled. It has 50 seconds to reach within 32 units of the destination. The longest recorded trip took 2,321 ticks, about 38.7 seconds.
+The [per-map results](map-coverage.json) record **1,530 successful routes out of 1,530** in the supplied build. The C++ test loads every generated collision file and graph using the game server's own code. It checks for unobstructed standing room, support directly underfoot and a matching waypoint at every start. It then walks from every start to every opposing start, including the reverse trip. The pawn follows the shortest graph path using forward movement at 60 ticks per second, with acceleration, gravity and step-up collision enabled. It has 50 seconds to reach within 32 units of the destination. The longest recorded trip took 2,308 ticks, about 38.5 seconds.
 
 | Map | Starts per team | Spawn floor Z | Successful routes |
 | --- | ---: | ---: | ---: |
@@ -40,7 +40,15 @@ The [per-map results](map-coverage.json) record **1,530 successful routes out of
 | StormVill | 12 | 733.2 to 739 | 288 |
 | Waterfall | 8 | −145 to 84.8 | 128 |
 
-These checks cover spawn-to-spawn movement in an empty world. Other areas, jumps, ladders, projectile behavior, destructible objects and scripted game modes remain unverified.
+WareHouse has a separate 128-route test because its starts sit between grid points. Together the suites cover 1,658 routes between 202 spawns on 13 maps.
+
+## Dedicated server navigation
+
+`make package-server` runs `tools/walk_links.cpp` against the source tables before packaging. It checks standing clearance and floor support at each waypoint, then walks each directed link from rest for up to half a second. A walking link fails if it enters ladder movement, misses the eight-unit horizontal arrival radius or arrives more than one step above or below the waypoint. The packager retains the component reachable in both directions from the first spawn and fails if any other spawn loses access. It writes the result to a temporary directory, leaving the source navigation and player collision unchanged.
+
+The current tables have 83,190 supported waypoints and 593,390 directed links. The filter kept every waypoint and removed 38 links across Mansion (15), NigerDelta (10), MGarden (5), Salvatore (3), RadarSite (2), Waterfall (2) and StormVill (1). `make check-hosting` walks all 1,658 spawn routes again using the extracted deployment archive. It also checks a synthetic wall detour and a one-way trap.
+
+These tests exercise ordinary walking in an empty world. Momentum when entering a turn, jumps, deliberate ladder use and surfaces away from the navigation graph need separate checks. The movement suite exercises all nine ladder volumes and four wooden floor locations in Salvatore.
 
 ## Geometry and navigation
 

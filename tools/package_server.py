@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Create a self-contained Fly build context with the same assets as the local simulation."""
 from pathlib import Path
+import subprocess
 import tarfile
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,16 +24,25 @@ def package():
             names.append(f"build/assets/hit-nodes/{family}.{suffix}")
     out = ROOT / "dist" / "SA2-server-fly.tar.gz"
     out.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        filtered = Path(tmp) / assets
+        subprocess.run([ROOT / 'build/walk-links', ROOT / assets, filtered], check=True)
+        archive(out, names, Path(tmp))
+    print(f"{out}   {out.stat().st_size:,} bytes   {len(names)} files")
+
+
+def archive(out, names, staging):
     with tarfile.open(out, "w:gz") as bundle:
         for name in names:
             source = ROOT / name
             if not source.is_file() or source.is_symlink():
                 raise FileNotFoundError(name)
+            if source.name == "navigation.txt":
+                source = staging / name
             bundle.add(source, arcname=name, recursive=False)
     with tarfile.open(out) as bundle:
         if bundle.getnames() != names or not bundle.getmember("build/server-static").mode & 0o111:
             raise ValueError("Bad server bundle")
-    print(f"{out}   {out.stat().st_size:,} bytes   {len(names)} files")
 
 
 if __name__ == "__main__":

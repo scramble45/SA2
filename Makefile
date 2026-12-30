@@ -81,7 +81,7 @@ check: native fly.toml
 	python3 tests/test_map_collision.py
 	$(MAKE) check-bomb-sites
 	python3 tools/map_art.py --check
-	$(CXX) $(FLAGS) tests/map_routes.cpp -o build/map-routes
+	$(MAKE) build/map-routes
 	build/map-routes > build/map-coverage.json
 	$(MAKE) check-movement
 	$(CXX) $(FLAGS) -Iclient tests/presentation.cpp -o build/test-presentation
@@ -92,7 +92,7 @@ check: native fly.toml
 	build/test-loadout
 	$(CXX) $(FLAGS) tests/grenade.cpp -o build/test-grenade
 	build/test-grenade
-	$(CXX) $(FLAGS) tests/routes.cpp -o build/routes
+	$(MAKE) build/routes
 	build/routes
 	$(CXX) $(FLAGS) tests/simulation.cpp -o build/test-match
 	build/test-match
@@ -144,7 +144,13 @@ gamefiles:
 	python3 tools/gamefiles.py
 fly.toml:
 	cp -n fly.example.toml $@
-package-server: build/server-static fly.toml
+build/walk-links: tools/walk_links.cpp $(SERVER) $(SHARED) | build
+	$(CXX) $(FLAGS) $< -o $@
+build/map-routes: tests/map_routes.cpp $(SERVER) $(SHARED) | build
+	$(CXX) $(FLAGS) $< -o $@
+build/routes: tests/routes.cpp $(SERVER) $(SHARED) | build
+	$(CXX) $(FLAGS) $< -o $@
+package-server: build/server-static build/walk-links fly.toml
 	python3 tools/package_server.py
 .PHONY: check-hosting check-hit-nodes check-movement
 check-movement: | build
@@ -155,7 +161,7 @@ check-movement: | build
 check-hit-nodes: | build
 	$(CXX) $(FLAGS) tests/hit-nodes.cpp -o build/test-hit-nodes
 	build/test-hit-nodes
-check-hosting: package-server check-hit-nodes check-movement
+check-hosting: package-server build/map-routes build/routes check-hit-nodes check-movement
 	$(CXX) $(FLAGS) tests/bomb_match.cpp -o build/test-bomb-match
 	build/test-bomb-match
 	$(CXX) $(FLAGS) tests/grenade.cpp -o build/test-grenade
