@@ -88,6 +88,7 @@ check: native fly.toml
 	python3 tests/test_models.py
 	python3 tests/test_legacy_audio.py
 	python3 tests/test_sidearms.py
+	python3 tests/test_weapon_catalog.py
 	python3 tests/test_secondary.py
 	python3 tests/test_preview_poses.py
 	python3 tests/test_locomotion.py

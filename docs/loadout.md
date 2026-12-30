@@ -141,3 +141,9 @@ A second build in a separate directory reproduced every WAV and the manifest byt
 ## Reticle
 
 `SA2GFxHUD_Crosshair` lines 294–297 select one of ten frames. `SA2Weapon.GetDynamicPerturb` lines 4964–4982 return the larger of motion and firing spread on the current weapons. The client multiplies that value by ten, truncates and clamps to a frame index from 0 through 9. It updates once per local gameplay tick and uses the server's shot count. A delayed acknowledgement can delay the visual kick. The static dot and custom crosshair controls retain their own layouts.
+
+## Multiplayer weapon catalog
+
+Run `python3 tools/weapon_catalog.py > work/weapon-catalog.json` to inspect explicit overrides in the 33 original multiplayer weapon packages. Each record includes its package and export index. Of the 78 records, 12 are bot variants. The remaining records include equipment and cosmetic variants. This inventory does not indicate which weapons can be equipped in a match.
+
+An absent field can be inherited. For example, AK47 export 134 omits the fire mode array, while USP45 export 25 supplies it. Keep zero-duration animation slots in place so the attack indices stay aligned. Grenade projectile damage requires inspecting the projectile separately.
