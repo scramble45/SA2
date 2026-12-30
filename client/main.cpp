@@ -74,7 +74,14 @@ struct Game {
         if (typing)
             chat(false);
         stream.output += "CQ_LeaveRoom\n";
-        stream.flush();
+        // Drain in-flight snapshots through the leave acknowledgement. Closing a socket
+        // with unread data can reset the loopback connection to the TLS relay.
+        const Uint32 leaving = SDL_GetTicks();
+        while (SDL_GetTicks() - leaving < 250 && stream.flush() &&
+               stream.receive(
+                   8192,
+                   [](const std::string &line) { return line.compare(0, 13, "SA_LeaveRoom ") != 0; }))
+            SDL_Delay(1);
         net::close(stream.fd);
     }
     bool message(const std::string &line) {
