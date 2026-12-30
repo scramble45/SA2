@@ -337,6 +337,8 @@ struct Game {
             if (pawns.count(sender) && pawns.at(sender).team == self.team) {
                 const Pawn &p = pawns.at(sender);
                 sound.call(Sound::voice(p) + "ZXCV"[code / 6] + "_" + std::to_string(code % 6 + 1));
+                if (code < 18 && sender != id)
+                    hud.radioStart[sender] = clock;
                 feed(p.name, commands[code], true);
             }
             return true;
@@ -729,6 +731,7 @@ struct Game {
         if (spawn) {
             reticle = {};
             if (newRound) {
+                hud.radioStart.clear();
                 view.bulletDecals.stamps.clear();
                 idle = {};
                 announcer = {};
@@ -889,6 +892,7 @@ struct Game {
         post.apply(&view.env, 50, prefs.fireEffect && self.hp && fireCamera.blur(clock));
         Pawn gunner = self;
         gunner.pos = camera.pos;
+        gunner.signalAge += elapsed;
         gunner.reload = std::max(0.f, self.reload - (clock - updated));
         gunner.draw = std::max(0.f, self.draw - (clock - updated));
         auto hand = grenades.hand(id);
@@ -929,7 +933,7 @@ struct Game {
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
                  killFeed, picked ? pawns.at(picked).name : "",
                  reticle.frame(),
-                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing);
+                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock);
         if (idle.remaining && !end && self.hp)
             hud.text(hud.width / 2, 265, 30,
                      "INACTIVE   /   RETURNING TO ROOM IN " + std::to_string(idle.remaining) + "s",

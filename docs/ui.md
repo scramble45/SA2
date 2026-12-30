@@ -17,6 +17,8 @@ The coordinates below come from static Scaleform placement records, text fields 
 
 ## Radar
 
+SA2GFxHUD_Radar lines 190–206 show radio waves on the teammate marker. Default__SA2Pawn export 4716 gives 0.8 seconds. The HUD starts its timer when a teammate radio message arrives. Sprite 106 mirrors sprite 97 at offsets (7, −6) and (−6, −6) and replaces RGB with (128, 223, 224). The 13-frame loop runs at 30 Hz. Subimages 88, 91 and 94 retain their original alpha and start two frames apart.
+
 In `SA2HUD.upk`, export 22 is `newMinimapProperty.warehouse`. The game selects that record and seeks to the frame named `warehouse` in `SA2HUD_Radar` (export 70). Sprite 39 uses shape 12 and subimage 11. Its 532×282 crop lies at (0,716) on `SA2HUD_Radar_IB` (export 232). Sprite 133 uses the smaller spectator view from subimage 111 on `SA2HUD_Radar_ID` (export 233).
 
 For Warehouse, center the player at the following pixel in `minimap.rgba` and rotate the image about that position. Unreal yaw uses 65,536 units per turn, with positive screen Y downward.

@@ -601,12 +601,12 @@ struct RiggedWeapon {
     Model gun;
     int detail = -1;
     explicit RiggedWeapon(const std::string &folder, int frames, int bones, int vertices,
-                          const std::string &mesh = {})
-        : motion(folder + "/motion", frames), jointCount(bones) {
-        std::string path = "assets/" + folder + "/";
+                          const std::string &mesh = {}, const std::string &animation = {})
+        : motion((animation.empty() ? folder : animation) + "/motion", frames), jointCount(bones) {
+        std::string path = "assets/" + (animation.empty() ? folder : animation) + "/";
         std::ifstream hands(path + "hands.frames", std::ios::binary);
         std::ifstream joints(path + "joints.frames", std::ios::binary);
-        std::ifstream ids(path + "joints.bin", std::ios::binary);
+        std::ifstream ids("assets/" + folder + "/joints.bin", std::ios::binary);
         read(hands, hand, frames * 89);
         read(joints, joint, frames * bones);
         read(ids, bone, vertices);
@@ -1191,6 +1191,43 @@ struct View {
         }
         glPopMatrix();
     }
+    std::map<std::string, std::unique_ptr<RiggedWeapon>> signalRigs;
+    bool handSignal(const Pawn &p, int grenadeStage) {
+        bool throwing = grenadeStage >= 0;
+        if (p.signalClip < 0 || p.signalClip >= 60 || p.signalClip / 10 != p.movementGroup(throwing) ||
+            (throwing && grenadeStage != 1) || p.draw > 0 || p.reload > 0 || p.signalAge >= 1.5f)
+            return false;
+        // The first-person clips share the weapon rig, except for the bind-pose
+        // pistol and knife meshes that normally use baked vertex animation.
+        struct Rig { int frames, bones, vertices; const char *folder, *mesh; };
+        static const std::map<std::string, Rig> rigs = {
+            {"M4A1", {205, 20, 30786, "rifles/M4A1", "rifle"}},
+            {"AK47", {205, 13, 30669, "rifles/AK47", "AK47/weapon"}},
+            {"MP5", {205, 10, 29925, "MP5", ""}},
+            {"M16", {205, 5, 29721, "M16", ""}},
+            {"TRG21", {215, 10, 31218, "TRG21", ""}},
+            {"G400", {210, 9, 6834, "G400", ""}},
+            {"USP45", {215, 10, 16482, "signals/USP45", ""}},
+            {"Magnum", {225, 19, 26328, "signals/Magnum", ""}},
+            {"Gurkha", {215, 2, 5922, "signals/Gurkha", ""}},
+        };
+        std::string key = throwing ? "G400" : p.item().name;
+        auto &bank = signalRigs[key];
+        if (!bank) {
+            auto folder = "signals/" + key;
+            if (!std::ifstream("assets/" + folder + "/motion.txt"))
+                return false;
+            const auto &r = rigs.at(key);
+            bank = std::make_unique<RiggedWeapon>(r.folder, r.frames, r.bones, r.vertices, r.mesh, folder);
+        }
+        static constexpr const char *names[] = {"go", "bk", "no", "ok", "hold"};
+        auto name = names[p.signalClip % 10 / 2];
+        float seconds = (bank->motion.clips.at(name).size() - 1) / 30.f;
+        if (p.signalAge >= seconds)
+            return false;
+        bank->draw(arms(p.character), p.character, name, p.signalAge / seconds, weaponFX, p, 100);
+        return true;
+    }
     void weapon(const Pawn &p, float aspect, float time, float shotAge,
                 int grenadeStage = -1, float elapsed = 0) {
         glDisable(GL_FOG);
@@ -1206,6 +1243,8 @@ struct View {
         modelDetail(held, detail[meshSlot]);
         actorLight(p.eye(), &p);
         ActorFlashes flashes(level.baked, p.eye(), &p);
+        if (handSignal(p, grenadeStage))
+            return;
         if (hasG400 && grenadeStage >= 0 && grenadeStage < 5) {
             static constexpr const char *names[] = {"select", "idle", "pull", "held", "throw"};
             static constexpr float duration[] = {.5146f, 10.f, .612f, .012f, .625f};

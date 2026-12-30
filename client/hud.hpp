@@ -105,7 +105,32 @@ struct Hud {
         }
         loading.draw((width - loading.w) / 2, 0);
     }
-    void radar(const Pawn &p, const std::map<int, Pawn> &all) {
+    std::map<int, float> radioStart;
+    std::array<std::optional<Sprite>, 3> radioWaves;
+    void radioIcon(float x, float y, float age) {
+        if (age < 0 || age >= .8f)
+            return;
+        // SA2HUD_Radar sprite 97, mirrored by the two children of sprite 106.
+        int frame = int(age * 30) % 13;
+        for (int i = 0; i < 3; ++i) {
+            int phase = frame - 2 * i;
+            if (phase <= 0 || phase >= 8)
+                continue;
+            auto &wave = radioWaves[i];
+            if (!wave) {
+                auto name = "radio-" + std::to_string(i);
+                if (!std::ifstream("assets/" + name + ".rgba"))
+                    continue;
+                wave.emplace(name);
+            }
+            float dx = i ? (i == 2 ? 3.f : 0.f) + .5f * std::min(phase, 4) : 0;
+            float top = y - 6 - (i == 0 ? 0.f : i == 1 ? 2.15f : 6.f);
+            float alpha = 1 - .25f * std::abs(phase - 4);
+            wave->fit(x + 7 + dx, top, wave->w, wave->h, alpha, 0x80dfe0);
+            wave->fit(x - 6 - dx, top, -wave->w, wave->h, alpha, 0x80dfe0);
+        }
+    }
+    void radar(const Pawn &p, const std::map<int, Pawn> &all, float clock = 0) {
         // SA2GFxHUD_Radar rotates the map under a fixed camera cone.
         float angle = -p.yaw - offset * 2 * pi / 65536;
         float c = std::cos(angle), s = std::sin(angle);
@@ -134,7 +159,11 @@ struct Hud {
                 continue;
             auto d = (t.pos - p.pos) * unit;
             float scale = 100 / std::max(100.f, std::hypot(d.x, d.y));
-            teammate.draw(105.5f + scale * (c * d.x - s * d.y), 103.5f + scale * (s * d.x + c * d.y));
+            float x = 116 + scale * (c * d.x - s * d.y), y = 114 + scale * (s * d.x + c * d.y);
+            auto signal = radioStart.find(id);
+            if (signal != radioStart.end())
+                radioIcon(x, y, clock - signal->second);
+            teammate.draw(x - 10.5f, y - 10.5f);
         }
     }
     static std::string padded(int value, int places = 3) {
@@ -275,7 +304,7 @@ struct Hud {
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const KillFeed &feed,
               const std::string &enemyName, int reticleFrame, int grenadeAmmo = -1,
-              bool showResult = true) {
+              bool showResult = true, float clock = 0) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -291,7 +320,12 @@ struct Hud {
                         alpha * (prefs.blood ? 1.f : .699f));
             glPopMatrix();
         }
-        radar(p, all);
+        for (auto it = radioStart.begin(); it != radioStart.end();)
+            if (clock - it->second >= .8f || !all.count(it->first))
+                it = radioStart.erase(it);
+            else
+                ++it;
+        radar(p, all, clock);
         timer.draw(4, 237);
         int remain = std::max(0, 600 - ticks / 60);
         text(120, 238, 45, padded(remain / 60, 2) + ":" + padded(remain % 60, 2), white, .5);

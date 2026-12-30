@@ -320,6 +320,28 @@ int main() {
         q.pos.y += 69;
         {
             Hud hud;
+            if (std::ifstream("assets/radio-0.rgba")) {
+                Pawn viewer, caller;
+                viewer.id = 1;
+                caller.id = 2;
+                caller.pos.y = 300;
+                hud.radioStart[2] = 0;
+                auto radar = [&](float clock, int team) {
+                    caller.team = team;
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    hud.begin(referenceAspect);
+                    hud.radar(viewer, {{2, caller}}, clock);
+                    std::vector<unsigned char> rgb(120 * 120 * 3);
+                    glReadPixels(0, 420, 120, 120, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+                    return rgb;
+                };
+                auto quiet = radar(0, 0);
+                assert(radar(.2f, 0) != quiet);
+                saveScreen("radio-waves");
+                assert(radar(.8f, 0) == quiet);
+                assert(radar(.2f, 1) == radar(0, 1));
+                hud.radioStart.clear();
+            }
             if (std::ifstream("assets/kill-Magnum.rgba")) {
                 KillFeed log;
                 Pawn shooter, victim;
@@ -732,6 +754,27 @@ int main() {
                 view.actor(spectator, slot + age, age, &level);
                 view.weapon(shooter, referenceAspect, slot + age, age);
                 saveScreen("burst-" + std::to_string(slot) + "-" + std::to_string(frame));
+            }
+        }
+        if (std::ifstream("assets/signals/M4A1/motion.txt")) {
+            for (std::string key : {"M4A1", "M16", "AK47", "TRG21", "MP5", "USP45", "Magnum", "Gurkha", "G400"}) {
+                Pawn caller = camera;
+                caller.ak47 = key == "AK47";
+                caller.m16 = key == "M16";
+                caller.mp5 = key == "MP5";
+                caller.trg = key == "TRG21";
+                caller.magnum = key == "Magnum";
+                caller.weapon = key == "Gurkha" ? Gurkha : caller.magnum || key == "USP45" ? USP45 : M4A1;
+                bool grenade = key == "G400";
+                for (int gesture = 0; gesture < 5; ++gesture) {
+                    caller.character = gesture % 2 ? 6 : 0;
+                    caller.signalClip = 10 * caller.movementGroup(grenade) + 2 * gesture;
+                    caller.signalAge = .6f;
+                    view.scene(camera, referenceAspect, 0);
+                    view.weapon(caller, referenceAspect, 0, 100, grenade ? 1 : -1);
+                    assert(view.signalRigs.at(key));
+                    saveScreen("hands-" + key + "-" + std::to_string(gesture));
+                }
             }
         }
         if (std::ifstream("assets/movement/soldier.radio")) {
