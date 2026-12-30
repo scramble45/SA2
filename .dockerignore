@@ -7,3 +7,8 @@ build/**
 build/assets/**
 !build/assets/warehouse.txt
 !build/assets/navigation.txt
+!build/assets/maps/
+build/assets/maps/**
+!build/assets/maps/*/
+!build/assets/maps/*/warehouse.txt
+!build/assets/maps/*/navigation.txt

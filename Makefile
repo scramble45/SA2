@@ -51,6 +51,7 @@ check: native
 	$(CXX) $(FLAGS) -Iclient tests/sound.cpp -o build/test-sound $$(sdl2-config --cflags --libs)
 	cd build && ./test-sound
 	python3 tests/network.py
+	python3 tests/launcher.py
 build/libwinpthread-1.dll: | build
 	cp /usr/$(WIN)/bin/libwinpthread-1.dll $@
 

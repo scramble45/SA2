@@ -83,13 +83,4 @@ The base rifle is export 127 in `SA2Weapon_M4A1.upk`. The campaign weapon is exp
 
 ## Local sound effects
 
-`python3 tools/sfx.py` needs FFmpeg on PATH and the extracted client. It builds four 44.1 kHz, 16-bit mono WAV files under `build/assets`. The sound selection is a local playback choice.
-
-| Output | Source package and SoundNodeWave exports |
-| --- | --- |
-| `shot.wav` | `SA2_Weapon_M4A1.upk` #55, first-person fire |
-| `reload.wav` | `SA2_Weapon_M4A1.upk` #54, #52, #53, #60, magazine removal, insertion and rattle |
-| `step.wav` | `SA2_Char_Footstep.upk` #103, stone footstep |
-| `hit.wav` | `SA2_Char_Hit.upk` #59, bullet hit |
-
-The reload uses the four sound events from `Anim_PC_FP_M4A1.upk` export 100 at 0, 1.75, 2.7 and 3.325 seconds, rescaled from the 3.63333-second animation to the 2.916-second weapon duration. Both reload variants use the same output in this build. The script reads only the named effects and leaves the original packages unchanged.
+The [sound notes](audio.md) describe the stereo mixer, room music, character sounds, weapon layers, and world emitters. The reload uses the four events from `Anim_PC_FP_M4A1.upk` export 100 at 0, 1.75, 2.7 and 3.325 seconds, rescaled from the 3.63333-second animation to the 2.916-second weapon duration. The extractor leaves the original packages unchanged.

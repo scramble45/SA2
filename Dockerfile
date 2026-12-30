@@ -4,6 +4,7 @@ FROM scratch
 WORKDIR /game
 COPY build/server-static /game/server
 COPY build/assets/warehouse.txt build/assets/navigation.txt /game/assets/
+COPY build/assets/maps/ /game/assets/maps/
 USER 65532:65532
 EXPOSE 7450
 ENTRYPOINT ["/game/server", "--bind", "0.0.0.0"]
