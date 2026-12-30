@@ -1,0 +1,193 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace sa {
+constexpr float dt = 1.f / 60, pi = 3.14159265f, reloadTime = 2.916f, interval = .10805f;
+constexpr int maxPlayers = 16;
+enum Key {
+    Forward = 1,
+    Back = 2,
+    Left = 4,
+    Right = 8,
+    Jump = 16,
+    Duck = 32,
+    Fire = 64,
+    Reload = 128,
+    Walk = 256
+};
+struct Vec {
+    float x = 0, y = 0, z = 0;
+    Vec operator+(Vec b) const { return {x + b.x, y + b.y, z + b.z}; }
+    Vec operator-(Vec b) const { return {x - b.x, y - b.y, z - b.z}; }
+    Vec operator*(float k) const { return {x * k, y * k, z * k}; }
+    float dot(Vec b) const { return x * b.x + y * b.y + z * b.z; }
+    float len() const { return std::sqrt(dot(*this)); }
+    Vec unit() const { return *this * (1 / std::max(.00001f, len())); }
+};
+inline Vec look(float yaw, float pitch = 0) {
+    return {std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch)};
+}
+inline std::istream &operator>>(std::istream &in, Vec &v) {
+    return in >> v.x >> v.y >> v.z;
+}
+inline std::ostream &operator<<(std::ostream &out, Vec v) {
+    return out << v.x << ' ' << v.y << ' ' << v.z;
+}
+struct Input {
+    int seq = 0, keys = 0;
+    float yaw = 0, pitch = 0;
+};
+struct Pawn {
+    int id = 0, team = 0, hp = 100, armor = 100, ammo = 30, reserve = 150, kills = 0, deaths = 0,
+        shots = 0, hits = 0, seq = 0;
+    std::string name;
+    Vec pos, vel;
+    float yaw = 0, pitch = 0, reload = 0, dead = 0, cool = 0, shield = 0;
+    bool duck = false, ground = true;
+    float height() const { return duck ? 108 : 128; }
+    Vec eye() const { return pos + Vec{0, 0, height() - 20}; }
+};
+inline std::ostream &operator<<(std::ostream &o, const Pawn &p) {
+    return o << p.id << ' ' << p.team << ' ' << p.name << ' ' << p.seq << ' ' << p.pos << ' ' << p.vel
+             << ' ' << p.yaw << ' ' << p.pitch << ' ' << p.hp << ' ' << p.armor << ' ' << p.ammo << ' '
+             << p.reserve << ' ' << p.kills << ' ' << p.deaths << ' ' << p.shots << ' ' << p.hits << ' '
+             << p.duck << ' ' << p.ground << ' ' << p.reload << ' ' << p.dead << ' ' << p.shield;
+}
+inline std::istream &operator>>(std::istream &i, Pawn &p) {
+    return i >> p.id >> p.team >> p.name >> p.seq >> p.pos >> p.vel >> p.yaw >> p.pitch >> p.hp >>
+           p.armor >> p.ammo >> p.reserve >> p.kills >> p.deaths >> p.shots >> p.hits >> p.duck >>
+           p.ground >> p.reload >> p.dead >> p.shield;
+}
+struct Box {
+    Vec lo, hi;
+    bool over(Vec p) const {
+        return p.x + 24 > lo.x && p.x - 24 < hi.x && p.y + 24 > lo.y && p.y - 24 < hi.y;
+    }
+    // Slab intersection. The direction is normalized and the result is in Unreal units.
+    float ray(Vec o, Vec d, float limit) const {
+        float enter = 0, leave = limit;
+        auto axis = [&](float a, float b, float x, float v) {
+            if (std::abs(v) < .000001f)
+                return x >= a && x <= b;
+            float t = (a - x) / v, u = (b - x) / v;
+            enter = std::max(enter, std::min(t, u));
+            leave = std::min(leave, std::max(t, u));
+            return enter <= leave;
+        };
+        return axis(lo.x, hi.x, o.x, d.x) && axis(lo.y, hi.y, o.y, d.y) && axis(lo.z, hi.z, o.z, d.z)
+                   ? enter
+                   : limit;
+    }
+};
+struct Spawn {
+    Vec pos;
+    float yaw;
+};
+struct World {
+    std::vector<Box> boxes;
+    std::vector<Spawn> starts[2];
+    explicit World(const std::string &path) {
+        std::ifstream in(path);
+        std::string kind;
+        while (in >> kind) {
+            if (kind == "box") {
+                Box b;
+                in >> b.lo >> b.hi;
+                boxes.push_back(b);
+            } else if (kind == "spawn") {
+                int team;
+                Spawn s;
+                if (!(in >> team >> s.pos >> s.yaw) || team < 0 || team > 1)
+                    throw std::runtime_error("Bad spawn");
+                starts[team].push_back(s);
+            } else
+                throw std::runtime_error("Unknown map record");
+        }
+        if (boxes.empty() || starts[0].empty() || starts[1].empty())
+            throw std::runtime_error("Missing or invalid map: " + path);
+    }
+    float trace(Vec from, Vec direction, float range = 7600) const {
+        for (auto &b : boxes)
+            range = b.ray(from, direction, range);
+        return range;
+    }
+    bool clear(Vec pos, float height) const {
+        for (auto &b : boxes)
+            if (b.over(pos) && pos.z + height > b.lo.z + .001f && pos.z < b.hi.z - .001f)
+                return false;
+        return true;
+    }
+    void move(Pawn &p, Input input) const {
+        p.yaw = input.yaw;
+        p.pitch = input.pitch;
+        if (!p.hp)
+            return;
+        int k = input.keys;
+        p.duck = (k & Duck) || (p.duck && !clear(p.pos, 128));
+        Vec forward = look(p.yaw), right = {-forward.y, forward.x, 0};
+        Vec wish = (forward * float(!!(k & Forward) - !!(k & Back)) +
+                    right * float(!!(k & Right) - !!(k & Left)))
+                       .unit();
+        if (p.ground) {
+            Vec dv = wish * (p.duck ? 142.f : (k & Walk) ? 180.f : 330.f) - p.vel;
+            Vec change = dv.unit() * std::min(3000 * dt, dv.len());
+            p.vel = p.vel + change;
+            if (k & Jump) {
+                p.vel.z = 566;
+                p.ground = false;
+            }
+        }
+        auto slide = [&](float dx, float dy) {
+            if (!dx && !dy)
+                return;
+            Vec trial = p.pos + Vec{dx, dy, 0};
+            float floor = trial.z;
+            for (auto &b : boxes)
+                if (b.over(trial) && trial.z + p.height() > b.lo.z + .001f && trial.z < b.hi.z - .001f)
+                    floor = std::max(floor, b.hi.z);
+            if (floor > trial.z) {
+                if (!p.ground || floor - trial.z > 28.01f)
+                    return;
+                trial.z = floor;
+                if (!clear(trial, p.height()))
+                    return;
+            }
+            p.pos = trial;
+        };
+        slide(p.vel.x * dt, 0);
+        slide(0, p.vel.y * dt);
+        p.vel.z = std::max(-2000.f, p.vel.z - 1500 * dt);
+        float next = p.pos.z + p.vel.z * dt;
+        p.ground = false;
+        for (auto &b : boxes)
+            if (b.over(p.pos)) {
+                if (p.vel.z <= 0 && p.pos.z >= b.hi.z - .001f && next <= b.hi.z) {
+                    next = b.hi.z;
+                    p.ground = true;
+                }
+                if (p.vel.z > 0 && p.pos.z + p.height() <= b.lo.z + .001f &&
+                    next + p.height() >= b.lo.z) {
+                    next = b.lo.z - p.height();
+                    p.vel.z = 0;
+                }
+            }
+        if (p.ground)
+            p.vel.z = 0;
+        p.pos.z = next;
+    }
+};
+inline bool label(const std::string &s, size_t max) {
+    return !s.empty() && s.size() <= max &&
+           s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") ==
+               std::string::npos;
+}
+} // namespace sa

@@ -1,0 +1,318 @@
+#pragma once
+#include "shared.hpp"
+#include <map>
+#include <queue>
+#include <random>
+namespace sa {
+struct Navigation {
+    struct Node {
+        Vec pos;
+        std::vector<int> edges;
+    };
+    std::vector<Node> nodes;
+    explicit Navigation(const std::string &file) {
+        std::ifstream in(file);
+        std::string line;
+        while (std::getline(in, line)) {
+            Node n;
+            std::istringstream row(line);
+            if (!(row >> n.pos))
+                continue;
+            int i;
+            while (row >> i)
+                n.edges.push_back(i);
+            nodes.push_back(n);
+        }
+        for (auto &n : nodes)
+            for (int i : n.edges)
+                if (i < 0 || size_t(i) >= nodes.size())
+                    throw std::runtime_error("Invalid navigation edge");
+    }
+    int closest(Vec pos) const {
+        float best = 1e20f;
+        int idx = -1;
+        for (size_t i = 0; i < nodes.size(); i++) {
+            Vec d = nodes[i].pos - pos;
+            float cost = d.dot(d);
+            if (cost < best) {
+                best = cost;
+                idx = int(i);
+            }
+        }
+        return idx;
+    }
+    // A shortest route in reverse order, popped as the bot reaches each waypoint.
+    std::vector<Vec> path(Vec pos, Vec target) const {
+        int start = closest(pos), end = closest(target);
+        if (start < 0 || start == end)
+            return {target};
+        std::vector<int> prev(nodes.size(), -1);
+        std::queue<int> q;
+        q.push(start);
+        prev[start] = start;
+        while (!q.empty() && prev[end] < 0) {
+            int i = q.front();
+            q.pop();
+            for (int k : nodes[i].edges)
+                if (prev[k] < 0) {
+                    prev[k] = i;
+                    q.push(k);
+                }
+        }
+        if (prev[end] < 0)
+            return {};
+        std::vector<Vec> route;
+        for (int i = end; i != start; i = prev[i])
+            route.push_back(nodes[i].pos);
+        route.push_back(nodes[start].pos);
+        return route;
+    }
+};
+struct Fighter : Pawn {
+    bool bot = false;
+    Input action;
+    int seen = 0;
+    std::vector<Vec> route;
+};
+struct Match {
+    const World &world;
+    const Navigation &nav;
+    std::map<int, Fighter> players;
+    int scores[2] = {}, ticks = 0, intermission = 0, limit, fill;
+    std::mt19937 rng;
+    std::string events;
+    Match(const World &w, const Navigation &n, int goal = 30, int bots = 2)
+        : world(w), nav(n), limit(goal), fill(bots), rng(1211) {}
+    int balance() const {
+        int delta = 0;
+        for (auto &[id, p] : players)
+            delta += p.team ? 1 : -1;
+        return delta < 0 ? 1 : 0;
+    }
+    void spawn(Fighter &p) {
+        auto &starts = world.starts[p.team];
+        auto s = starts[rng() % starts.size()];
+        for (auto candidate : starts) {
+            bool free = true;
+            for (auto &[id, other] : players)
+                if (id != p.id && other.hp && (other.pos - candidate.pos).len() < 70)
+                    free = false;
+            if (free) {
+                s = candidate;
+                break;
+            }
+        }
+        p.pos = s.pos;
+        p.yaw = s.yaw;
+        p.pitch = 0;
+        p.vel = {};
+        p.ground = true;
+        p.duck = false;
+        p.ammo = 30;
+        p.reserve = 150;
+        p.hp = p.armor = 100;
+        p.dead = p.reload = p.cool = 0;
+        p.shield = 1.5f;
+        p.action = {p.seq, 0, p.yaw, 0};
+        p.route.clear();
+        p.seen = 0;
+    }
+    void add(int id, const std::string &name, bool bot = false) {
+        int team = balance();
+        Fighter &p = players[id];
+        p.id = id;
+        p.name = name;
+        p.team = team;
+        p.bot = bot;
+        spawn(p);
+    }
+    void adjustBots() {
+        int humans = 0;
+        for (auto &[id, p] : players)
+            if (!p.bot)
+                humans++;
+        if (!humans) {
+            players.clear();
+            return;
+        }
+        const int desired = std::max(humans, fill);
+        while (int(players.size()) > desired) {
+            auto it =
+                std::find_if(players.begin(), players.end(), [](auto &x) { return x.second.bot; });
+            if (it == players.end())
+                break;
+            players.erase(it);
+        }
+        for (int n = 0; int(players.size()) < desired; n++)
+            if (!players.count(1000 + n))
+                add(1000 + n, "AI-" + std::to_string(n + 1), true);
+    }
+    bool join(int id, const std::string &name) {
+        // Humans take the next bot's team, keeping the teams balanced.
+        for (auto it = players.begin(); it != players.end(); ++it)
+            if (it->second.bot) {
+                players.erase(it);
+                break;
+            }
+        if (players.size() >= maxPlayers)
+            return false;
+        add(id, name);
+        adjustBots();
+        return true;
+    }
+    void remove(int id) {
+        players.erase(id);
+        adjustBots();
+    }
+    void think(Fighter &p) {
+        Fighter *target = nullptr;
+        float best = 1e9;
+        bool visible = false;
+        for (auto &[id, t] : players) {
+            if (t.team == p.team || !t.hp)
+                continue;
+            Vec d = t.eye() - Vec{0, 0, 16} - p.eye();
+            float dist = d.len();
+            bool see = world.trace(p.eye(), d.unit(), dist) >= dist;
+            float cost = dist + (see ? 0 : 10000);
+            if (cost < best) {
+                target = &t;
+                best = cost;
+                visible = see;
+            }
+        }
+        auto &a = p.action;
+        a.keys = 0;
+        if (!target)
+            return;
+        if (visible) {
+            p.seen++;
+            p.route.clear();
+            Vec d = target->eye() - Vec{0, 0, 14} - p.eye();
+            a.yaw = std::atan2(d.y, d.x) + .025f * std::sin(ticks * .046f);
+            a.pitch = std::atan2(d.z, std::hypot(d.x, d.y)) + .014f * std::cos(ticks * .033f);
+            if (p.seen > 36 && ticks % 93 < 35)
+                a.keys |= Fire;
+            if (d.len() > 1200)
+                a.keys |= Forward;
+            return;
+        }
+        p.seen = 0;
+        if (p.ammo < 10)
+            a.keys |= Reload;
+        if (p.route.empty() || ticks % 180 == 0)
+            p.route = nav.path(p.pos, target->pos);
+        while (!p.route.empty() &&
+               std::hypot(p.route.back().x - p.pos.x, p.route.back().y - p.pos.y) < 8)
+            p.route.pop_back();
+        if (p.route.empty())
+            return;
+        Vec d = p.route.back() - p.pos;
+        a.yaw = std::atan2(d.y, d.x);
+        a.pitch = 0;
+        a.keys |= Forward;
+    }
+    void fire(Fighter &p) {
+        p.ammo--;
+        p.shots++;
+        p.cool += interval;
+        p.shield = 0;
+        Vec o = p.eye(), dir = look(p.yaw, p.pitch);
+        float best = world.trace(o, dir);
+        Fighter *victim = nullptr;
+        float weight = 0;
+        for (auto &[id, t] : players) {
+            if (t.team == p.team || !t.hp || t.shield > 0)
+                continue;
+            float h = t.height();
+            auto zone = [&](float radius, float bottom, float top, float factor) {
+                Box b{t.pos + Vec{-radius, -radius, bottom}, t.pos + Vec{radius, radius, top}};
+                float f = b.ray(o, dir, best);
+                if (f < best) {
+                    victim = &t;
+                    weight = factor;
+                    best = f;
+                }
+            };
+            zone(13, h - 25, h, 2.1f);
+            zone(22, h * .43f, h - 25, 1);
+            zone(16, 0, h * .43f, .3f);
+        }
+        if (!victim)
+            return;
+        auto &t = *victim;
+        int damage = std::lround(71 * weight * std::uniform_real_distribution<float>(.8f, 1.2f)(rng));
+        if (weight == 1) {
+            int absorbed =
+                std::min(t.armor, int(damage * std::uniform_real_distribution<float>(.60f, .70f)(rng)));
+            t.armor -= absorbed;
+            damage -= absorbed;
+        }
+        t.hp = std::max(0, t.hp - damage);
+        p.hits++;
+        if (!t.hp) {
+            t.dead = 3;
+            t.deaths++;
+            p.kills++;
+            scores[p.team]++;
+            events += "K " + p.name + " " + t.name + " " + (weight > 1 ? "1" : "0") + "\n";
+            if (scores[p.team] >= limit)
+                intermission = 360;
+        }
+    }
+    void tick() {
+        ticks++;
+        if (intermission) {
+            if (--intermission == 0) {
+                scores[0] = scores[1] = ticks = 0;
+                for (auto &[id, p] : players) {
+                    p.kills = p.deaths = 0;
+                    spawn(p);
+                }
+            }
+            return;
+        }
+        for (auto &[id, p] : players) {
+            if (!p.hp) {
+                p.dead -= dt;
+                if (p.dead <= 0)
+                    spawn(p);
+                continue;
+            }
+            if (p.bot)
+                think(p);
+            world.move(p, p.action);
+            if (p.pos.z < 900 || p.pos.z > 2200) {
+                spawn(p);
+                continue;
+            }
+            p.shield = std::max(0.f, p.shield - dt);
+            p.cool = std::max(-dt + .00001f, p.cool - dt);
+            if (p.reload > 0) {
+                p.reload -= dt;
+                if (p.reload <= 0) {
+                    int n = std::min(30 - p.ammo, p.reserve);
+                    p.ammo += n;
+                    p.reserve -= n;
+                    p.reload = 0;
+                }
+            } else if (((p.action.keys & Reload) || !p.ammo) && p.ammo < 30 && p.reserve)
+                p.reload = reloadTime;
+            else if ((p.action.keys & Fire) && p.ammo && p.cool <= 0)
+                fire(p);
+            if (intermission)
+                break;
+        }
+        if (ticks >= 600 * 60)
+            intermission = 360;
+    }
+    std::string snapshot() const {
+        std::ostringstream out;
+        out << std::fixed << std::setprecision(4) << "S " << ticks << ' ' << scores[0] << ' '
+            << scores[1] << ' ' << limit << ' ' << intermission << ' ' << players.size();
+        for (auto &[id, p] : players)
+            out << ' ' << static_cast<const Pawn &>(p);
+        return out.str() + "\n";
+    }
+};
+} // namespace sa
