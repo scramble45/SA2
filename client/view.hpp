@@ -632,8 +632,12 @@ struct View {
         }
         auto [it, born] = corpses.try_emplace(p.id);
         auto &corpse = it->second;
-        if (born)
-            corpse.init(rig, world, p, impact.dir * (p.ground ? 210 : 385), impact.head, frame);
+        if (born) {
+            bool supported = p.ground ||
+                             world.trace(p.pos + Vec{0, 0, 1}, {0, 0, -1}, 9.01f) <= 9;
+            corpse.init(rig, world, p, impact.impulse(supported), impact.head, frame,
+                        impact.located ? &impact.point : nullptr);
+        }
         corpse.advance(rig, world, delta);
         for (int j : {0, 2, 11, 15})
             shadow(world, corpse.pos[j], j < 3 ? 30 : 18);

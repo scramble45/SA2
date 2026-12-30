@@ -24,6 +24,8 @@ struct Game {
         selected = slot;
     }
     Vec attackedFrom, spawnPosition;
+    Vec lethalPoint;
+    bool locatedKill = false;
     float spawned = -100, markTime = -100;
     int quickDelay = -1, nextSlot = M4A1;
     bool died = false;
@@ -246,6 +248,8 @@ struct Game {
             if (e.lethal) {
                 lethalFrom = e.from;
                 lethalTarget = e.to;
+                lethalPoint = e.point;
+                locatedKill = e.located();
             }
             if (e.located() && pawns.count(e.to)) {
                 view.wound(e, pawns.at(e.to), clock, id == e.to);
@@ -279,6 +283,8 @@ struct Game {
                 return false;
             // The preceding lethal hit identifies the shooter even for duplicate names.
             bool mine = lethalTarget == victimID ? lethalFrom == id : self.name == killer;
+            view.impacts[victimID] = {direction, bool(head), lethalPoint,
+                                      locatedKill && lethalTarget == victimID};
             if (victimID == id)
                 revengeTarget = lethalTarget == victimID ? lethalFrom : -1;
             lethalTarget = -1;
@@ -287,7 +293,6 @@ struct Game {
                 opponent = died ? killer : victim;
                 markTime = clock;
             }
-            view.impacts[victimID] = {direction, bool(head)};
             kill = killer + "   " + (head ? "HEADSHOT" : loadout[killWeapon].name) + "   " + victim;
             killTime = clock;
             if (mine && victimID != id) {

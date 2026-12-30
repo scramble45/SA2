@@ -60,6 +60,12 @@ struct Segment {
 struct Impact {
     Vec dir;
     bool head = false;
+    Vec point{};
+    bool located = false;
+    Vec impulse(bool supported) const {
+        // Default__SA2Weapon and the three AT_Original weapon archetypes.
+        return dir * (25.f * (supported ? 1.f : 300.f));
+    }
 };
 struct Corpse {
     static constexpr float step = 1.f / 120;
@@ -74,14 +80,16 @@ struct Corpse {
     std::vector<const Box *> near;
     int ticks = 0, frame = 0;
     bool frozen = false;
-    float remainder = 0, yaw = 0;
+    double remainder = 0;
+    float yaw = 0;
     Vec center{1e6f, 0, 0};
     static Vec turn(Vec v, float angle) {
         float s = std::sin(angle), c = std::cos(angle);
         return {c * v.x - s * v.y, s * v.x + c * v.y, v.z};
     }
     void init(const Rig &rig, const World &world, const Pawn &p, Vec impulse, bool head,
-              int startFrame = 0) {
+              int startFrame = 0, const Vec *point = nullptr) {
+        *this = {};
         frame = startFrame;
         auto &rest = rig.pose(frame);
         yaw = p.yaw;
@@ -93,6 +101,9 @@ struct Corpse {
                  fore,  4,    thigh, calf,
                  4,     3,    thigh, calf,
                  4,     3};
+        Vec inherited = p.vel.len() > 500 ? p.vel.unit() * 500 : p.vel;
+        int target = head ? 3 : 1;
+        float closest = 1e9f;
         for (int i = 0; i < 18; i++) {
             radii[i] *= .7f;
             auto v = rest[i] - Vec{rig.centers[0].x, rig.centers[0].y, 0};
@@ -111,11 +122,20 @@ struct Corpse {
                     dist = std::max(0.f, limit - .01f);
             }
             pos[i] = anchor + travel.unit() * dist;
-            float hit = i == (head ? 3 : 1) ? 1.f : i <= 4 ? .42f : .08f;
-            Vec velocity = frame ? turn(rest[i] - rig.pose(frame - 1)[i], yaw) * 4.2f
-                                 : p.vel * .55f + impulse * hit;
+            if (point && !head) {
+                float distance = (pos[i] - *point).len() - radii[i];
+                if (distance < closest) {
+                    closest = distance;
+                    target = i;
+                }
+            }
+            Vec velocity = frame ? turn(rest[i] - rig.pose(frame - 1)[i], yaw) * 4.2f : inherited;
             prev[i] = pos[i] - velocity * step;
         }
+        // AddImpulse with velocity change applies at the hit location. The
+        // constraint solve transmits its motion to adjacent links.
+        if (!frame)
+            prev[target] = prev[target] - impulse * step;
         auto link = [&](int a, int b, float low = 1, float high = 1) {
             float len = (rest[a] - rest[b]).len() * .7f;
             links.push_back({a, b, len * low, len * high});
@@ -175,6 +195,54 @@ struct Corpse {
             return {0, 0, dz};
         return std::abs(dx) < std::abs(dy) ? Vec{dx, 0, 0} : Vec{0, dy, 0};
     }
+    // Clip a moving joint against the same expanded boxes as the contact solve.
+    // Use the first entering face so a fast limb cannot emerge on the far side.
+    static bool sweep(const Box &box, Vec start, Vec travel, float radius, float &best, Vec &normal) {
+        float enter = -1, exit = best;
+        Vec face;
+        auto axis = [&](float a, float b, float x, float dx, Vec n) {
+            a -= radius;
+            b += radius;
+            if (std::abs(dx) < 1e-6f)
+                return x > a && x < b;
+            float t0 = (a - x) / dx, t1 = (b - x) / dx;
+            if (dx < 0)
+                std::swap(t0, t1);
+            if (t0 > enter) {
+                enter = t0;
+                face = dx > 0 ? n * -1 : n;
+            }
+            exit = std::min(exit, t1);
+            return enter <= exit;
+        };
+        if (!axis(box.lo.x, box.hi.x, start.x, travel.x, {1, 0, 0}) ||
+            !axis(box.lo.y, box.hi.y, start.y, travel.y, {0, 1, 0}) ||
+            !axis(box.lo.z, box.hi.z, start.z, travel.z, {0, 0, 1}) || enter < 0 || enter >= best)
+            return false;
+        best = enter;
+        normal = face;
+        return true;
+    }
+    void continuous(int i, Vec start) {
+        Vec travel = pos[i] - start;
+        // Shorter moves cannot cross the midpoint of a slab from outside.
+        if (travel.dot(travel) < radii[i] * radii[i])
+            return;
+        Vec speed = pos[i] - prev[i];
+        for (int plane = 0; plane < 3; ++plane) {
+            float best = 1;
+            Vec normal;
+            for (const auto *box : near)
+                sweep(*box, start, travel, radii[i], best, normal);
+            if (best >= 1)
+                break;
+            start = start + travel * best + normal * .002f;
+            travel = (travel - normal * travel.dot(normal)) * (1 - best);
+            speed = (speed - normal * std::min(speed.dot(normal), 0.f)) * .76f;
+            pos[i] = start + travel;
+            prev[i] = pos[i] - speed;
+        }
+    }
     void simulate(const World &world) {
         if ((pos[0] - center).len() > 48) {
             center = pos[0];
@@ -187,9 +255,11 @@ struct Corpse {
         }
         for (int i = 0; i < 18; i++) {
             Vec last = pos[i];
-            pos[i] = last + (last - prev[i]) * .991f - Vec{0, 0, 1500 * step * step};
+            pos[i] = last + (last - prev[i]) * .991f + Vec{0, 0, gravityZ * step * step};
             prev[i] = last;
+            continuous(i, last);
         }
+        auto checkpoint = pos;
         for (int it = 0; it < 8; it++) {
             for (auto &joint : links) {
                 int a = joint.a, b = joint.b;
@@ -202,7 +272,8 @@ struct Corpse {
             }
             if (it % 2 == 0)
                 continue;
-            for (int i = 0; i < 18; i++)
+            for (int i = 0; i < 18; i++) {
+                continuous(i, checkpoint[i]);
                 for (auto box : near) {
                     Vec n = penetration(*box, pos[i], radii[i]);
                     if (n.dot(n) == 0)
@@ -212,6 +283,8 @@ struct Corpse {
                     Vec velocity = pos[i] - prev[i];
                     prev[i] = pos[i] - (velocity - n * velocity.dot(n)) * .76f;
                 }
+                checkpoint[i] = pos[i];
+            }
         }
         if (++ticks % 360 == 0) {
             frozen = true;
@@ -223,10 +296,10 @@ struct Corpse {
     void advance(const Rig &rig, const World &world, float delta) {
         if (frozen)
             return;
-        remainder += std::clamp(delta, 0.f, .1f);
-        while (remainder >= step && !frozen) {
+        remainder += 120.0 * std::clamp(delta, 0.f, .1f);
+        while (remainder >= 1.0 - 1e-5 && !frozen) {
             simulate(world);
-            remainder -= step;
+            remainder -= 1;
         }
         update(rig);
     }
