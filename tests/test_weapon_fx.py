@@ -137,6 +137,31 @@ class WeaponFXTest(unittest.TestCase):
             out = Path(d)
             wf.build(out=out)
             self.assertEqual(len(list(out.glob('*.rgba'))), 38)
+            with (out/'g400-lods.txt').open() as stream:
+                self.assertEqual(stream.readline().split(), ['GL01', '6', '8'])
+                for surface, mid, far in [('Stone', 2000, 4000), ('Metal', 1800, 3000),
+                                          ('Wood', 1500, 3000), ('Clay', 1800, 3000),
+                                          ('StagnantWater', 1500, 2500), ('Water', 1500, 3000)]:
+                    name, a, b = stream.readline().split()
+                    self.assertEqual((name, float(a), float(b)), (surface, mid, far))
+                    for tier in (1, 2):
+                        for _ in range(8):
+                            fragments, chips, spray, ring, count = map(float, stream.readline().split())
+                            if tier == 2:
+                                self.assertEqual((fragments, chips), (0, 0))
+                            if surface == 'Water':
+                                self.assertAlmostEqual(ring, .2 if tier == 1 else .3)
+                            if surface == 'StagnantWater':
+                                self.assertEqual(spray, 7 if tier == 1 else 5)
+                            rows = np.asarray([stream.readline().split() for _ in range(int(count))], float)
+                            self.assertEqual(rows.shape, (int(count), 107))
+                            self.assertTrue(np.isfinite(rows).all())
+                            if surface == 'Metal':
+                                sparks = sum(rows[:, 1] == 21189)
+                                self.assertIn(sparks, (3, 4) if tier == 1 else (0,))
+                            if surface == 'Water':
+                                self.assertEqual(sum(rows[:, 1] == 21221), tier - 1)
+                self.assertFalse(stream.read())
             with (out/'metal-trails.txt').open() as stream:
                 self.assertEqual(stream.readline().split(), ['MT01', '8', '30.0'])
                 curve = np.array([stream.readline().split() for _ in range(13)], float)

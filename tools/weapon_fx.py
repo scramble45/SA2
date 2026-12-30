@@ -64,10 +64,10 @@ def trg_sockets(content):
         yield props['RelativeLocation']
 
 
-def bursts(pkg, index, explosion=False):
+def bursts(pkg, index, explosion=False, level=0):
     props = lambda i: pkg.properties(i)[0]
     for emitter, in fx._array(props(index)['Emitters'], 'i'):
-        lod = props(fx._array(props(emitter)['LODLevels'], 'i')[0][0])
+        lod = props(fx._array(props(emitter)['LODLevels'], 'i')[level][0])
         req = props(lod['RequiredModule'])
         material = req.get('Material')
         if not lod.get('bEnabled', True) or lod.get('TypeDataModule') or (explosion and material == -258):
@@ -77,10 +77,12 @@ def bursts(pkg, index, explosion=False):
         if explosion:
             rate = fx.distribution(pkg, spawn, props(spawn)['Rate']).get('Constant', 0)
             times = [(i + 1) / rate for i in range(round(rate * req.get('EmitterDuration', 1)))]
+            variable = False
             if 'BurstList' in props(spawn):
                 for item in loadout_audio.tagged(pkg, spawn, 'BurstList', array=True):
+                    variable |= 0 < item['CountLow'] < item['Count']
                     times.extend([item['Time']] * item['Count'])
-            burst = dict(Count=1, CountLow=1, times=times)
+            burst = dict(Count=1, CountLow=1, times=times, variable=variable)
         else:
             burst, = loadout_audio.tagged(pkg, spawn, 'BurstList', array=True)
             if burst['Time'] != 0 or burst['Count'] not in (1, 2, 3):
@@ -139,7 +141,7 @@ def sample(layer, rng):
         yield ' '.join(f'{x:.8g}' for x in data)
 
 
-BLAST_TEXTURES = {-311: 2908, 13877: 2792, -262: 2823, -267: 2829, -300: 2888,
+BLAST_TEXTURES = {-318: 2920, -311: 2908, 13877: 2792, -262: 2823, -267: 2829, -300: 2888,
                   -260: 2789, -291: 2878, -281: 2861, -342: 2925, -341: 2920, -323: 2929,
                   -322: 2927, -317: 2916, -316: 2915, -298: 2896, -295: 2882,
                   -293: 2880, -286: 2874, -279: 2864, -278: 2861, -263: 2823, 13878: 2792}
@@ -334,7 +336,51 @@ def metal_trails(wp, out):
                 print(*(f'{v:.8g}' for v in row), file=table)
 
 
+def explosion_lods(wp, out):
+    props = lambda i: wp.properties(i)[0]
+    with (out/'g400-lods.txt').open('w', encoding='ascii', newline='\n') as table:
+        print('GL01', len(BLAST_SYSTEMS), VARIANTS, file=table)
+        for surface, index in BLAST_SYSTEMS.items():
+            distances = [v for v, in fx._array(props(index)['LODDistances'], 'f')]
+            if len(distances) != 3 or not 0 == distances[0] < distances[1] < distances[2]:
+                raise ValueError('Unexpected blast LOD distances')
+            print(surface, *distances[1:], file=table)
+            for level in (1, 2):
+                rng = np.random.default_rng(index * 3 + level)
+                def lod(emitter):
+                    return props(fx._array(props(emitter)['LODLevels'], 'i')[level][0])
+                def count(emitter):
+                    if not emitter or not lod(emitter).get('bEnabled', True):
+                        return 0
+                    item, = loadout_audio.tagged(wp, lod(emitter)['SpawnModule'], 'BurstList', array=True)
+                    lo, hi = item['CountLow'], item['Count']
+                    return int(rng.integers(lo, hi + 1)) if lo > 0 else hi
+                ring = 0
+                if surface in WATER_MESHES:
+                    modules = fx._array(lod(WATER_MESHES[surface][-1])['Modules'], 'i')
+                    life, = [i for i, in modules if 'Lifetime' in props(i)]
+                    ring = fx.distribution(wp, life, props(life)['Lifetime'])['Constant']
+                layers = list(bursts(wp, index, explosion=True, level=level))
+                for _ in range(VARIANTS):
+                    fragments = count(FRACTURES.get(surface))
+                    secondary = sum(count(e) for e in CHIP_EMITTERS.get(surface, ()))
+                    spray = sum(count(e) << i for i, e in enumerate(WATER_MESHES.get(surface, ())))
+                    particles = []
+                    for layer in layers:
+                        times = layer[-1]['times']
+                        if layer[-1]['variable']:
+                            times = times[:count(layer[0])]
+                        for time in times:
+                            delay = time + layer[2].get('EmitterDelay', 0.)
+                            row, = sample(layer, rng)
+                            particles.append(f'{delay:.8g} {row}')
+                    print(fragments, secondary, spray, ring, len(particles), file=table)
+                    for row in particles:
+                        print(row, file=table)
+
+
 def explosion(wp, env, out):
+    explosion_lods(wp, out)
     metal_trails(wp, out)
     chips(wp, env, out)
     water_meshes(wp, env, out)

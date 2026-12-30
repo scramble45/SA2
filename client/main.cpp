@@ -256,7 +256,7 @@ struct Game {
         } else if (e.kind == 2) {
             sound.call("G400-explosion", gain, pan);
             unsigned seed = unsigned(e.owner) + unsigned(e.tick);
-            view.explosion(e.pos, sound.surface(e.pos), clock, seed);
+            view.explosion(e.pos, sound.surface(e.pos), clock, seed, (self.eye() - e.pos).len());
             blastShake.begin(e.pos, self, clock, seed);
         } else if (pawns.count(e.victim) && pawns.count(e.owner)) {
             auto &victim = pawns.at(e.victim);

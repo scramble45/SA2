@@ -84,6 +84,7 @@ def inventory(root=ROOT):
     sprite("weapon-fx/22508")
     sprite("weapon-fx/22509")
     add("weapon-fx/g400.txt")
+    add("weapon-fx/g400-lods.txt")
     sprite("weapon-fx/g400-scorch")
     for surface in ("Metal", "Wood", "Clay", "StagnantWater", "Water"):
         add(f"weapon-fx/g400-{surface}.txt")

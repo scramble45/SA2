@@ -520,6 +520,22 @@ int main() {
             materials.push_back(blastPixels);
             saveScreen("g400-material-" + surface);
             fx.drawExplosions(9);
+            float middle = surface == "Stone" ? 2000 : surface == "Clay" || surface == "Metal" ? 1800 : 1500;
+            float farDistance = surface == "Stone" ? 4000 : surface == "StagnantWater" ? 2500 : 3000;
+            assert(fx.blastLevel(surface, middle - 1) == 0);
+            assert(fx.blastLevel(surface, middle) == 1 && fx.blastLevel(surface, farDistance - 1) == 1);
+            assert(fx.blastLevel(surface, farDistance) == 2);
+            auto previous = blastPixels;
+            for (float distance : {middle, farDistance}) {
+                fx.explode({-1000, 200, 1177}, 0, 1, surface, {0,0,1}, distance);
+                view.scene(camera, referenceAspect, 0);
+                fx.drawExplosions(.24f, &view.level.receiver);
+                glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, blastPixels.data());
+                assert(previous != blastPixels && beforeBlast != blastPixels);
+                previous = blastPixels;
+                saveScreen("g400-lod-" + surface + (distance == middle ? "-1" : "-2"));
+                fx.drawExplosions(9);
+            }
         }
         for (std::string surface : {"Water", "StagnantWater"}) {
             fx.explode({-1000, 200, 1177}, 0, 1, surface);

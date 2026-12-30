@@ -851,9 +851,9 @@ struct View {
         GLfloat dir[] = {key.x, key.y, key.z, 0};
         glLightfv(GL_LIGHT0, GL_POSITION, dir);
     }
-    void explosion(Vec origin, const std::string &surface, float now, unsigned seed) {
+    void explosion(Vec origin, const std::string &surface, float now, unsigned seed, float distance = 0) {
         Vec n = blastDecals.explode(level.receiver, origin, surface, now);
-        weaponFX.explode(origin, now, seed, surface, n);
+        weaponFX.explode(origin, now, seed, surface, n, distance);
         if (prefs.lighting < 2 && prefs.effect < 2 && prefs.flash) {
             Vec hit, normal;
             float offset = 200;

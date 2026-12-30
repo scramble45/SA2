@@ -35,6 +35,16 @@ class WeaponFX {
     Fractures fractures;
     MetalTrails trails;
     BlastMesh blastMeshes;
+    struct Detail {
+        BlastMesh::Detail mesh;
+        unsigned fragments = 7;
+        std::vector<Layer> layers;
+    };
+    struct Distances {
+        float middle, farDistance;
+        std::array<std::array<Detail, 8>, 2> levels;
+    };
+    std::map<std::string, Distances> distances;
     struct Blast {
         Vec pos;
         float start;
@@ -43,6 +53,7 @@ class WeaponFX {
         Vec normal, right, up;
         std::vector<Fractures::Particle> debris;
         std::vector<MetalTrails::Spark> sparks;
+        const Detail *detail;
     };
     std::map<std::string, std::array<std::vector<Layer>, 8>> blasts;
     std::vector<Blast> active;
@@ -132,6 +143,30 @@ class WeaponFX {
                     throw std::runtime_error("Invalid explosion count");
                 layers.resize(count);
                 readLayers(grenade, layers, true);
+            }
+        }
+        std::ifstream lod("assets/weapon-fx/g400-lods.txt");
+        if (lod) {
+            int surfaces;
+            if (!(lod >> magic >> surfaces >> count) || magic != "GL01" || surfaces != 6 || count != 8)
+                throw std::runtime_error("Invalid G400 detail table");
+            for (int i = 0; i < surfaces; ++i) {
+                std::string name;
+                if (!(lod >> name) || !blasts.count(name) || distances.count(name))
+                    throw std::runtime_error("Invalid G400 detail surface");
+                auto &d = distances[name];
+                if (!(lod >> d.middle >> d.farDistance) || !(0 < d.middle && d.middle < d.farDistance && d.farDistance <= 10000))
+                    throw std::runtime_error("Invalid G400 distances");
+                for (auto &level : d.levels)
+                    for (auto &v : level) {
+                        auto &mesh = v.mesh;
+                        if (!(lod >> v.fragments >> mesh.chips >> mesh.spray >> mesh.ringLife >> count) ||
+                            v.fragments > 7 || mesh.chips > 6 || mesh.spray > 7 ||
+                            !(mesh.ringLife >= 0 && mesh.ringLife <= 1) || count < 1 || count > 128)
+                            throw std::runtime_error("Invalid G400 detail variant");
+                        v.layers.resize(count);
+                        readLayers(lod, v.layers, true);
+                    }
             }
         }
         program.link(R"glsl(
@@ -313,8 +348,14 @@ void main() {
     }
 
   public:
+    int blastLevel(const std::string &surface, float distance) const {
+        auto it = distances.find(surface);
+        if (it == distances.end())
+            return 0;
+        return int(distance >= it->second.middle) + int(distance >= it->second.farDistance);
+    }
     void explode(Vec pos, float now, unsigned seed, std::string surface = "Stone",
-                 Vec normal = {0, 0, 1}) {
+                 Vec normal = {0, 0, 1}, float distance = 0) {
         if (surface == "StagWater")
             surface = "StagnantWater";
         if (!blasts.count(surface))
@@ -327,13 +368,21 @@ void main() {
         Vec right =
             std::hypot(normal.x, normal.y) > .0001f ? Vec{-normal.y, normal.x, 0}.unit() : Vec{0, 1, 0};
         Vec up = cross(normal, right);
-        active.push_back({pos, now, seed % 8, surface, normal, right, up,
-                          fractures.spawn(surface, seed % 8, pos, normal, right, up), {}});
+        // Lock the emitter set at spawn so camera movement cannot restart an active burst.
+        int tier = blastLevel(surface, distance);
+        const Detail *detail = tier ? &distances.at(surface).levels[tier - 1][seed % 8] : nullptr;
+        active.push_back({pos, now, seed % 8, surface, normal, right, up, {}, {}, detail});
+        if (!detail || detail->fragments) {
+            auto &debris = active.back().debris;
+            debris = fractures.spawn(surface, seed % 8, pos, normal, right, up);
+            if (detail && debris.size() > detail->fragments)
+                debris.resize(detail->fragments);
+        }
         if (surface == "Metal" && prefs.effect < 2) {
             const auto &sources = trails.variants[seed % 8];
             auto &sparks = active.back().sparks;
             auto rotate = [&](Vec v) { return normal * v.x + right * v.y + up * v.z; };
-            for (const auto &layer : blasts.at(surface)[seed % 8]) {
+            for (const auto &layer : detail ? detail->layers : blasts.at(surface)[seed % 8]) {
                 if (layer.emitter != 21189 || sparks.size() >= sources.size())
                     continue;
                 const auto &source = sources[sparks.size()];
@@ -373,7 +422,8 @@ void main() {
         glDepthMask(GL_FALSE);
         for (const auto &blast : active)
             blastMeshes.draw(blast.surface, blast.variant, now - blast.start, blast.pos, blast.normal,
-                       blast.right, blast.up, program, kind, tint, alpha);
+                             blast.right, blast.up, program, kind, tint, alpha,
+                             blast.detail ? blast.detail->mesh : BlastMesh::Detail{});
         for (auto &blast : active) {
             for (auto &spark : blast.sparks)
                 spark.advance(now - blast.start, trails.spacing, level);
@@ -384,7 +434,8 @@ void main() {
         glLoadIdentity();
         for (const auto &blast : active) {
             size_t sparkIndex = 0;
-            for (const auto &layer : blasts.at(blast.surface)[blast.variant]) {
+            const auto &layers = blast.detail ? blast.detail->layers : blasts.at(blast.surface)[blast.variant];
+            for (const auto &layer : layers) {
                 size_t source = layer.emitter == 21189 ? sparkIndex++ : 0;
                 float age = now - blast.start - layer.delay;
                 if (age < 0 || age >= layer.life || (prefs.effect >= 2 && layer.delay > .6f))

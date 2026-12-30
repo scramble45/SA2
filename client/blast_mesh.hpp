@@ -111,12 +111,16 @@ struct BlastMesh {
         glEnd();
         glPopMatrix();
     }
+    struct Detail {
+        unsigned chips = 6, spray = 7;
+        float ringLife = 0;
+    };
     void draw(const std::string &surface, unsigned variant, float elapsed, Vec origin, Vec normal,
-              Vec right, Vec up, Program &program, GLint kind, GLint tint, GLint alpha) const {
+              Vec right, Vec up, Program &program, GLint kind, GLint tint, GLint alpha, Detail detail) const {
         if (elapsed < 0 || elapsed >= 2 || prefs.effect >= 2)
             return;
         auto batch = chips.find(surface);
-        if (batch != chips.end()) {
+        if (detail.chips && batch != chips.end()) {
             // World-space particles launch along local X. Gravity stays vertical.
             struct Item {
                 const Particle *particle;
@@ -127,7 +131,11 @@ struct BlastMesh {
             int n = 0;
             GLfloat m[16];
             glGetFloatv(GL_MODELVIEW_MATRIX, m);
+            unsigned remaining = detail.chips;
             for (const auto &p : batch->second.at(variant)) {
+                if (!remaining)
+                    break;
+                --remaining;
                 if (elapsed >= p.life)
                     continue;
                 Vec q = p.pos + p.velocity * elapsed;
@@ -159,9 +167,16 @@ struct BlastMesh {
                                  up.x,     up.y,     up.z,     0, origin.x, origin.y, origin.z, 1};
         glPushMatrix();
         glMultMatrixf(basis);
+        unsigned bit = 1;
         for (const auto &layer : it->second) {
+            bool enabled = detail.spray & bit;
+            bit <<= 1;
+            if (!enabled)
+                continue;
             float age = elapsed - layer.delay;
             const auto &p = layer.variants.at(variant);
+            if (layer.mesh == 22398 && detail.ringLife > 0)
+                age *= p.life / detail.ringLife;
             if (age < 0 || age >= p.life)
                 continue;
             Key k = p.sample(age);
