@@ -443,6 +443,31 @@ int main() {
         q.pos.y += 69;
         {
             Hud hud;
+            if (std::ifstream("assets/bomb-notice/device.rgba")) {
+                BombNotice notice;
+                ObjectiveState obj;
+                auto draw = [&](float clock) {
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    hud.begin(referenceAspect);
+                    notice.update(obj, true, clock, .025f);
+                    hud.bombNotice(notice, clock);
+                    std::vector<unsigned char> rgb(220 * 64 * 3);
+                    glReadPixels(370, 434, 220, 64, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+                    return rgb;
+                };
+                auto zone = draw(0);
+                assert(hud.bombSprites.size() == 15 && draw(.6f) != zone);
+                saveScreen("bomb-zone");
+                auto hidden = draw(2);
+                assert(zone != hidden);
+                obj.site = 0;
+                obj.fuse = 1905;
+                auto timer = draw(3);
+                assert(timer != hidden && timer != zone);
+                saveScreen("bomb-countdown");
+                obj.result = 5;
+                assert(draw(4) != hidden && draw(5) == hidden);
+            }
             if (std::ifstream("assets/radio-0.rgba")) {
                 Pawn viewer, caller;
                 viewer.id = 1;

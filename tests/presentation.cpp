@@ -103,9 +103,25 @@ int main() {
         };
         assert(read("3 1 8397 0 2 0 0 0 -1 -1 0 0 0") && state.seconds() == 140);
         assert(read("601 1 7900 2299 0 2600 1100 29 1 -1 0 0 101"));
-        assert(state.seconds() == 39 && state.progress == 101);
+        assert(state.seconds() == 132 && state.stopped() && state.progress == 101);
+        BombNotice notice;
+        notice.update(state, true, 1, .02f);
+        assert(notice.zoneStart < 0 && notice.visible(1) && notice.hundredths() == 3831);
+        notice.update(state, true, 1.01f, .01f);
+        assert(notice.hundredths() == 3830);
         assert(read("905 1 7900 1995 0 2600 1100 29 1 2 5 180 0"));
         assert(state.defuser == 2 && state.pause == 180);
+        notice.update(state, false, 6, .01f);
+        assert(state.seconds() == 132 && notice.hundredths() == 3325 && notice.visible(6.99f));
+        notice.update(state, false, 7, .02f);
+        assert(notice.hundredths() == 3325 && !notice.visible(7));
+        assert(read("1100 2 8400 0 2 0 0 0 -1 -1 0 0 0"));
+        notice.update(state, true, 10, .02f);
+        assert(notice.zoneStart == 10 && !notice.visible(10) && !state.stopped());
+        notice.update(state, true, 11, .02f);
+        assert(notice.zoneStart == 10);
+        notice.update(state, false, 12, .02f);
+        assert(notice.zoneStart < 0);
         assert(!read("905 1 7900 1995 0 2600 1100 29 1 2 6 180 0"));
         assert(!read("905 1 7900 1995 0 2600 1100 29 1 2 5"));
     }

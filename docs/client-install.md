@@ -114,7 +114,9 @@ On a B2 server, use the same map on both clients, for example `./play.sh --quick
 
 Red can plant at a marked site. Crouch, stop moving, aim at the floor and hold **Use** (default **E**) for seven seconds. Blue can aim at the planted C4 and hold **Use** to defuse. Stay close and keep the device in sight. The fuse lasts 40 seconds. After dying, wait four seconds or press primary fire to watch a living teammate in first person. Use primary and alternate fire to cycle forward and backward. When the watched player dies, either fire button skips their death camera. If no teammate survives, the camera remains at the last death scene until the round ends.
 
-The preview uses a text HUD and site markers. First-person C4 handling, objective animations, halftime switching and additional camera modes are still missing. Rooms start without bots and close to new players once play begins. For now both teams use standard kits.
+With v0.1.72 the radar clock stops when C4 is planted. A separate fuse countdown appears below the score. Extract the private Bomb HUD update beside your existing `build` folder to install the 15 images under `build/assets/bomb-notice`. Older data uses text for the countdown. The full Windows archive includes the images.
+
+The preview retains text instructions and site markers. First-person C4 handling, objective animations, halftime switching and additional camera modes are still missing. Rooms start without bots and close to new players once play begins. For now both teams use standard kits.
 
 With v0.1.57, merge the Bomb Audio update into the game folder containing `build` on either platform. Check for `build/assets/audio/bomb.txt` and 39 `call-Bomb-*.wav` files. The updated full Windows archive already contains these. Older game data still loads with the new objective sounds disabled.
 

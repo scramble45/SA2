@@ -203,6 +203,7 @@ struct Game {
     ObjectivePose pose;
     float fuseTime = 0;
     ObjectiveAudio objectiveAudio;
+    BombNotice notice;
     std::string bombTeam() const { return self.team ? "Bomb-Blue-" : "Bomb-Red-"; }
     void objectiveSounds() {
         if (objective.result) {
@@ -598,6 +599,7 @@ struct Game {
             spectator = {};
             observedAim = {};
             objective = {};
+            notice = {};
             pose = {};
             pending.clear();
             newRound = true;
@@ -1120,8 +1122,9 @@ struct Game {
         else
             title += std::string(self.team ? "    DEFEND A" : "    PLANT AT A") +
                      (sites.zones[0].empty() || !sites.zones[1].empty() ? " / B" : "");
-        hud.rect(cx - 225, 76, 450, 39, hud.dark, .8f);
-        hud.text(cx, 81, 25, title, hud.yellow, .5f);
+        float top = notice.visible(clock) || notice.zoneStart >= 0 ? 195 : 76;
+        hud.rect(cx - 225, top, 450, 39, hud.dark, .8f);
+        hud.text(cx, top + 5, 25, title, hud.yellow, .5f);
         if (o.result)
             return;
         if (!self.hp) {
@@ -1309,15 +1312,21 @@ struct Game {
                  std::atan2(source.y, source.x) - yaw, watching ? 0.f : .2f - (clock - hit),
                  killFeed, picked ? pawns.at(picked).name : "",
                  reticle.frame(),
-                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock, camera.eye().z, bomb ? objective.seconds() : -1, ads);
+                 hand.stage >= 0 ? int(hand.available) : -1, announcer.showing, clock, camera.eye().z, bomb ? &objective : nullptr, ads);
         if (idle.remaining && !end && self.hp)
             hud.text(hud.width / 2, 265, 30,
                      "INACTIVE   /   RETURNING TO ROOM IN " + std::to_string(idle.remaining) + "s",
                      hud.yellow, .5f);
         if (!paused && !tab && !end && self.hp && !died)
             hud.killEvent(award, clock - lastKill);
-        if (bomb && !paused && !tab && !end)
-            drawObjective(camera.eye(), forward, right, up, f);
+        if (bomb) {
+            notice.update(objective, self.hp && sites.locate(self) != BombSites::None, clock, delta);
+            if (!paused && !tab) {
+                if (!end)
+                    drawObjective(camera.eye(), forward, right, up, f);
+                hud.bombNotice(notice, clock);
+            }
+        }
         if (!paused && !tab && !end && !bomb)
             hud.status(self, replaceSeconds(), quickDelay, opponent, died, clock - markTime);
         if (!paused && !tab) {

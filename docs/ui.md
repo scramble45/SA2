@@ -97,3 +97,9 @@ Team text uses the movie's orange and blue constants. The client fits long names
 Sprite 162 runs at 30 Hz. Its normal timeline occupies frames 1–14. The local killer or victim gets the focus timeline on frames 15–28. The client samples weapon opacity, scale, white flash, position and the black backing rectangle on those keys. Sprite 157 scales shape 155, a black rectangle with alpha 76/255. Rotation moves surviving rows to frame 13 or 27 so only the newest row animates. It approximates the movie's blur and text filters with the existing HUD shadow.
 
 The movie checks for Wall Shot before Head Shot. A confirmed lethal hit through cover appends `Wall` to the server's K event, including for observers. The client draws sprite 85's frame 12 (subimage 82) for that event. Headshots still count for awards when the wall icon takes precedence.
+
+## Bomb Mission clocks
+
+The original SA2TeamBombGame stops the round countdown on planting. SA2GFxHUD_Radar_Time displays the stopped round clock at half brightness. The server still owns detonation and defusal. SA2GFxHUD_BombNotice supplies a separate countdown in hundredths, filling gaps between updates at 90% speed and retaining the final value for one second.
+
+The importer reads 15 standalone textures from SA2HUD.upk export 41 and strips DXT padding using the external image bounds. The renderer centers the 800 by 1080 movie, uses the settled digit positions from sprite 32 frame 20, pulses the lamp over 30 frames and starts the site indicator on entry at frame 2 of sprite 39. The pulse curves approximate the 32 fps timeline. The initial blur and full Scaleform playback remain unimplemented. The supplied scripts refer to a configurable red clock threshold but no corresponding game configuration was found.

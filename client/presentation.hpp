@@ -129,7 +129,9 @@ struct ObjectiveState {
     int tick = 0, round = 1, remaining = 8400, fuse = 0, site = 2;
     Vec point;
     int planter = -1, defuser = -1, result = 0, pause = 0, progress = 0;
-    int seconds() const { return ((site == 2 ? remaining : fuse) + 59) / 60; }
+    // Planting stops the round clock. The device uses a separate countdown.
+    int seconds() const { return (remaining + 59) / 60; }
+    bool stopped() const { return site != 2 || result != 0; }
     bool read(std::istream &in) {
         std::string extra;
         return (in >> tick >> round >> remaining >> fuse >> site >> point >> planter >> defuser >>
@@ -138,6 +140,40 @@ struct ObjectiveState {
                site <= 2 && result >= 0 && result <= 5 && pause >= 0 && pause <= 180 &&
                progress >= 0 && progress <= 420 && std::isfinite(point.len());
     }
+};
+
+// SA2GFxHUD_BombNotice smooths replicated time at 90% speed and holds
+// the final digits for one second. The server alone decides detonation.
+struct BombNotice {
+    float zoneStart = -1, planted = -1, finished = -1;
+    double seconds = 0;
+    int round = 0;
+    void update(const ObjectiveState &o, bool inside, float now, float delta) {
+        if (o.round != round) {
+            *this = {};
+            round = o.round;
+        }
+        if (!inside || o.stopped())
+            zoneStart = -1;
+        else if (zoneStart < 0)
+            zoneStart = now;
+        if (o.site == 2) {
+            planted = finished = -1;
+            seconds = 0;
+            return;
+        }
+        if (planted < 0)
+            planted = now;
+        double authoritative = o.fuse / 60.0;
+        if (o.result && finished < 0)
+            finished = now;
+        if (o.result || seconds <= 0 || seconds > authoritative || authoritative - seconds > 2)
+            seconds = authoritative;
+        else
+            seconds = std::max(0.0, seconds - .9 * delta);
+    }
+    bool visible(float now) const { return planted >= 0 && (finished < 0 || now - finished < 1); }
+    int hundredths() const { return int(seconds * 100 + 1.e-7); }
 };
 
 // SA2WeapC4_Proj.PlayBeep schedules each interval from the remaining fuse.

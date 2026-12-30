@@ -287,6 +287,25 @@ def kill_icons(hud, out):
     save(out, 'kill-wall', sprites[82])
 
 
+def bomb_notice(hud, out):
+    """Standalone external images in BombNotice retain DXT block padding."""
+    target = out / 'bomb-notice'
+    target.mkdir(parents=True, exist_ok=True)
+    images = {1: 'device', 4: 'lamp', 29: 'colon', 33: 'zone', 36: 'glow'}
+    images.update({8 + 2*i: str(i) for i in range(10)})
+    for kind, data in gfx_tags(hud, 'SA2HUD_BombNotice'):
+        if kind != 1009 or u16(data) not in images:
+            continue
+        width, height = unpack_from('<HH', data, 6)
+        key = data[12:12+data[11]].decode('ascii').removesuffix('.tga')
+        image = texture(hud, key)
+        if not (0 <= image.width-width < 4 and 0 <= image.height-height < 4):
+            raise ValueError(f'Unexpected BombNotice image bounds for {key}')
+        save(target, images.pop(u16(data)), image.crop((0, 0, width, height)))
+    if images:
+        raise ValueError(f'Missing BombNotice images {images}')
+
+
 def build(root, out):
     out.mkdir(parents=True, exist_ok=True)
     ui = root / 'SA-RE/UI'
@@ -298,6 +317,7 @@ def build(root, out):
     save(out, 'loading', texture(Package(ui / 'MapLoading.upk'), 'WareHouse_I1').crop((0, 0, 1920, 1080)))
 
     hud = Package(ui / 'SA2HUD.upk')
+    bomb_notice(hud, out)
     radar = Sprites(hud, 'SA2HUD_Radar')
     for name, index in [('minimap', 11), ('radar', 47), ('timer', 53), ('cone', 55),
                         ('teammate', 98), ('teammate-up', 100), ('teammate-down', 102),

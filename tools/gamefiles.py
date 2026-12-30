@@ -35,6 +35,8 @@ def inventory(root=ROOT):
     def sprite(name):
         add(f"{name}.rgba")
 
+    for name in "device lamp colon zone glow 0 1 2 3 4 5 6 7 8 9".split():
+        sprite("bomb-notice/" + name)
     for gun in ("DesertEagle", "Anaconda", "B93R"):
         sprite("inventory/weapon-" + gun.lower())
         for file in ("motion.txt", "hands.frames", "joints.frames", "joints.bin", "weapon.bin",

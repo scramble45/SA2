@@ -325,10 +325,57 @@ struct Hud {
             y += 40;
         }
     }
+    // SA2HUD_BombNotice, 800 x 1080 centered movie at 32 fps.
+    bool checkedBombSprites = false;
+    std::map<std::string, Sprite> bombSprites;
+    void bombNotice(const BombNotice &notice, float clock) {
+        if (!notice.visible(clock) && notice.zoneStart < 0)
+            return;
+        if (!checkedBombSprites) {
+            checkedBombSprites = true;
+            for (auto key : {"device", "lamp", "colon", "zone", "glow", "0", "1", "2", "3", "4",
+                             "5", "6", "7", "8", "9"})
+                if (!std::ifstream(std::string("assets/bomb-notice/") + key + ".rgba"))
+                    break;
+                else
+                    bombSprites.try_emplace(key, std::string("bomb-notice/") + key);
+        }
+        float cx = width * .5f;
+        if (notice.visible(clock)) {
+            int value = notice.hundredths();
+            std::string digits = padded(value / 6000, 2) + padded(value / 100 % 60, 2) + padded(value % 100, 2);
+            if (bombSprites.size() != 15) {
+                text(cx, 116, 56, digits.substr(0, 2) + ":" + digits.substr(2, 2) + ":" + digits.substr(4),
+                     white, .5f);
+                return;
+            }
+            float x = cx - 195;
+            int frame = int((clock - notice.planted) * 32) % 30;
+            bombSprites.at("device").draw(x, 106);
+            bombSprites.at("lamp").draw(x + 64, 105, frame <= 14 ? frame / 14.f : (29 - frame) / 15.f);
+            // Sprite 32, settled frame 20. Shape 11 has a seven-unit inset.
+            constexpr int offsets[] = {101, 140, 204, 243, 306, 344};
+            for (int i = 0; i < 6; ++i)
+                bombSprites.at(digits.substr(i, 1)).draw(x + offsets[i] + (digits[i] == '1' ? 7 : 0),
+                                                         digits[i] == '4' ? 104 : 105);
+            bombSprites.at("colon").draw(x + 183.85f, 118);
+            bombSprites.at("colon").draw(x + 286.1f, 118);
+        } else if (notice.zoneStart >= 0 && bombSprites.size() == 15) {
+            // ZoneNotice starts at frame 2 on entry, ends at frame 45.
+            int frame = int((clock - notice.zoneStart) * 32);
+            if (frame >= 43)
+                return;
+            float pulse = frame < 6 ? .7f * frame / 6 : frame < 23 ? .7f + .1f * (frame - 6) / 17
+                                                                   : .8f * (43 - frame) / 20;
+            float alpha = 225.f / 256;
+            bombSprites.at("zone").fit(cx - 44.75f, 98, 92.25f, 75.75f, alpha);
+            bombSprites.at("glow").fit(cx - 54.5f, 87.5f, 111.75f, 93, alpha * pulse);
+        }
+    }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const KillFeed &feed,
               const std::string &enemyName, int reticleFrame, int grenadeAmmo = -1,
-              bool showResult = true, float clock = 0, std::optional<float> eyeZ = {}, int objectiveTime = -1, float precision = 0) {
+              bool showResult = true, float clock = 0, std::optional<float> eyeZ = {}, const ObjectiveState *objective = nullptr, float precision = 0) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -351,8 +398,11 @@ struct Hud {
                 ++it;
         radar(p, all, clock, eyeZ);
         timer.draw(4, 237);
-        int remain = objectiveTime >= 0 ? objectiveTime : std::max(0, 600 - ticks / 60);
-        text(120, 238, 45, padded(remain / 60, 2) + ":" + padded(remain % 60, 2), white, .5);
+        int playTicks = end ? ticks - (360 - end) : ticks;
+        int remain = objective ? objective->seconds() : std::max(0, 600 - playTicks / 60);
+        bool stopped = end || (objective && objective->stopped());
+        text(120, 238, 45, padded(remain / 60, 2) + ":" + padded(remain % 60, 2),
+             stopped ? 0x797b7c : white, .5);
         text(119, 293, 28,
              "MY KILLS   " + std::to_string(p.kills) + "   /   " + std::to_string(p.deaths), white, .5);
         score.draw(cx - 261.5f, 0);
