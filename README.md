@@ -38,6 +38,22 @@ The current data build has 835 files totaling 13,066,076,825 bytes after extract
 
 Those are all 16 persistent levels under `SA-RE/Umap` in the [supplied build](docs/archives.md). The 139 .umap files include many sublevels for art, sounds, lighting, logic and special modes. EnvyEntry and LobbyDedi are program levels without opposing team starts. The [Provence preview images](docs/menu.md) have no corresponding persistent level in these archives.
 
+## Choose a master server
+
+Edit `build/master.cfg` beside the client. The build creates a private copy of [master.example.cfg](master.example.cfg) once. Changes take effect on the next launch. Both clients and the launcher read it. Keep the file out of releases and Git because it can contain a private room code.
+
+```ini
+ip=YOUR_APP.fly.dev
+port=7443
+tls_name=YOUR_APP.fly.dev
+room=YOUR_PRIVATE_CODE
+name=Alex
+```
+
+For a dedicated Fly IPv4, replace only `ip` with that address and retain the DNS name in `tls_name` for certificate verification. TLS uses the Python relay in `play.py`, including when the native executable opens a TLS config. Launch Proton through `./play.sh --proton`. For a trusted LAN, set `ip` to the host, `port=7450` and leave `tls_name=` blank. Blank IP starts a private server via the launcher or connects directly to loopback from a standalone client. A blank port uses the transport default.
+
+Use `--local`, `--lan`, `--connect` or `--fly` to override the configured destination for one launch. Each also clears the private file's name and room for that launch. Otherwise explicit name, room and port flags override individual settings. The environment variable `SA2_ROOM` takes precedence over the file in the launcher.
+
 ## Play with friends
 
 On a trusted LAN, one player hosts and the others join the host's local IPv4 address. Choose the same room code on all clients. Names accept up to 16 letters, digits, hyphens or underscores. Room codes accept up to 40 of those characters. Find Room checks the code and selects the active map. The first human chooses the map. The server balances teams, replacing bots when people join.

@@ -14,6 +14,23 @@ import play
 
 
 async def test():
+    with tempfile.TemporaryDirectory() as tmp:
+        original, play.BUILD = play.BUILD, Path(tmp)
+        cfg = play.BUILD / "master.cfg"
+        cfg.write_text("ip=127.0.0.1\nport=7443\ntls_name=localhost\nname=Friend\nroom=Trial\n")
+        a = play.arguments(["--name", "Alex"])
+        assert (a.name, a.connect, a.port, a.tls_name) == ("Alex", "127.0.0.1", 7443, "localhost")
+        b = play.arguments(["--connect", "10.1.2.3"])
+        assert not b.tls_name and b.port is None and b.room != "Trial"
+        assert not play.arguments(["--local"]).connect
+        for invalid in ("port=0", "port=65536", "ip=abc.fly.dev", "ip=a\nip=b", "tls_name=x", "room=two words"):
+            cfg.write_text(invalid)
+            try:
+                play.master(cfg)
+                raise AssertionError(invalid)
+            except ValueError:
+                pass
+        play.BUILD = original
     # A throwaway certificate and local TLS listener stand in for the Fly proxy.
     with tempfile.TemporaryDirectory() as directory:
         crt, key = (Path(directory) / f for f in ('cert.pem', 'key.pem'))
@@ -47,7 +64,7 @@ async def test():
 
         async with await asyncio.start_server(edge, '127.0.0.1', 0, ssl=service) as proxy:
             port = proxy.sockets[0].getsockname()[1]
-            async with play.tls_relay('localhost', port, client) as local:
+            async with play.tls_relay('127.0.0.1', port, client, server_name='localhost') as local:
                 for _ in range(2):
                     reader, writer = await asyncio.open_connection('127.0.0.1', local)
 

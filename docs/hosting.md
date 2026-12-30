@@ -28,7 +28,7 @@ If both types are listed, identify the old **shared** IPv4 in the list and relea
 
 ## Join and verify
 
-Players use the app name even with a dedicated IP. The launcher verifies the TLS certificate for YOUR_APP.fly.dev. Port 7450 is internal plain TCP. From the game directory on two clients, run the launcher with different names and the same code.
+Players can set the IP or app hostname in their private `build/master.cfg` with `port=7443` and `tls_name=YOUR_APP.fly.dev`. The command below uses the app name even with a dedicated IP. The launcher verifies the TLS certificate for YOUR_APP.fly.dev. Port 7450 is internal plain TCP. From the game directory on two clients, run the launcher with different names and the same code.
 
 ```sh
 ./play.sh --fly YOUR_APP --name Alex --room YOUR_PRIVATE_CODE

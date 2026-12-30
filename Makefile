@@ -2,14 +2,16 @@ CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/catalog.hpp server/shared.hpp server/net.hpp
-CLIENT = client/main.cpp client/menu.hpp client/view.hpp client/blood.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
+CLIENT = client/main.cpp client/master.hpp client/menu.hpp client/view.hpp client/blood.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
-native: build/sa2-server build/sa2-client
-windows: build/sa2-server.exe build/sa2-client.exe build/SDL2.dll build/libwinpthread-1.dll
+native: build/master.cfg build/sa2-server build/sa2-client
+windows: build/master.cfg build/sa2-server.exe build/sa2-client.exe build/SDL2.dll build/libwinpthread-1.dll
 build:
 	mkdir -p build
+build/master.cfg: | build
+	cp -n master.example.cfg $@
 build/sa2-client: $(CLIENT) $(SHARED) | build
 	$(CXX) $(FLAGS) $< -o $@ $$(sdl2-config --cflags --libs) -lGL
 build/sa2-server: $(SERVER) $(SHARED) | build
@@ -71,6 +73,8 @@ check: native
 	$(CXX) $(FLAGS) -Iclient tests/sound.cpp -o build/test-sound $$(sdl2-config --cflags --libs)
 	cd build && ./test-sound
 	python3 tests/network.py
+	$(CXX) $(FLAGS) -Iclient tests/master.cpp -o build/test-master
+	build/test-master
 	python3 tests/launcher.py
 build/libwinpthread-1.dll: | build
 	cp /usr/$(WIN)/bin/libwinpthread-1.dll $@

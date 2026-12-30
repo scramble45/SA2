@@ -50,3 +50,6 @@ node_modules/
 
 # Temporary data-only compression directory
 /.gamefiles-*/
+
+# Per-player endpoint and private room code
+master.cfg

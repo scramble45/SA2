@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include "master.hpp"
 #include "menu.hpp"
 #include "net.hpp"
 #include <deque>
@@ -455,6 +456,30 @@ void capture(const std::string &path, int w, int h) {
 int main(int argc, char **argv) try {
     net::init();
     std::string host = "127.0.0.1", port = "7450", room = "local", name = "Player", screen;
+    if (!std::filesystem::is_directory("assets")) {
+        if (char *base = SDL_GetBasePath()) {
+            std::filesystem::current_path(base);
+            SDL_free(base);
+        }
+    }
+    bool manualEndpoint = false;
+    for (int i = 1; i < argc; i++)
+        if (std::string(argv[i]) == "--host")
+            manualEndpoint = true;
+    if (!manualEndpoint) {
+        std::ifstream file("master.cfg");
+        if (file) {
+            Master cfg;
+            cfg.read(file);
+            if (!cfg.tls.empty())
+                return launchSecure(argc, argv);
+            if (!cfg.ip.empty())
+                host = cfg.ip;
+            port = cfg.port;
+            name = cfg.name;
+            room = cfg.room;
+        }
+    }
     prefs.read();
     int width = prefs.width, height = prefs.height;
     bool maximum = false, manual = false;
