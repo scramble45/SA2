@@ -90,6 +90,25 @@ class Locomotion(unittest.TestCase):
                                   for d in DIRECTIONS}
                         self.assertEqual(len(starts), 8)
 
+    def test_secondary_motion(self):
+        for prefix in FAMILIES:
+            if '/f_' not in prefix:
+                continue
+            with self.subTest(model=prefix):
+                body, clips = read_bank(prefix + 'soldier')
+                weighted = set(body['joints'][body['weights'] > 0])
+                self.assertTrue({94, 95}.issubset(weighted))
+                moving = set()
+                for name, (_, rows) in clips.items():
+                    # Remove Spine003 rotation so a rigid torso turn cannot pass.
+                    parent = rows[:, 6, :, :3].transpose(0, 2, 1)
+                    local = parent[:, None] @ rows[:, 94:96, :, :3]
+                    if (np.max(abs(local - local[:1]), axis=(0, 2, 3)) > .0001).all():
+                        moving.add(name)
+                self.assertEqual(len(moving), 141)
+                self.assertTrue({'M_AR_Walk_RF', 'M_AR_Run_L', 'M_SR_Run_F',
+                                 'M_F_jump_Start', 'M_F_jump_Land'}.issubset(moving))
+
     def test_tree(self):
         for prefix in FAMILIES:
             name = prefix + 'soldier'
