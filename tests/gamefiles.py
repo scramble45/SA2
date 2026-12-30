@@ -26,7 +26,8 @@ assert sorted(folders) == sorted({parent.as_posix() for name in names
 assert ASSETS.relative_to(prefix).as_posix() in folders
 assert 'build/assets/menu/lobby.rgba' in names
 assert len({name.casefold() for name in names}) == len(names), 'Windows file name collision'
-assert all(Path(s).suffix in ('.bin', '.frames', '.rgba', '.rgb', '.rig', '.pose', '.dyn', '.surfaces', '.txt', '.wav')
+assert sum(s.endswith('soldier.phys') for s in names) == 18
+assert all(Path(s).suffix in ('.bin', '.frames', '.rgba', '.rgb', '.rig', '.phys', '.pose', '.dyn', '.surfaces', '.txt', '.wav')
            and Path(s).is_relative_to(ASSETS) for s in names)
 paths = set(names)
 stages = sorted((content / 'Umap').glob('*/*_P.umap'))

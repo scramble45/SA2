@@ -43,10 +43,16 @@ export WIN_CXX="$stage/$toolchain/bin/x86_64-w64-mingw32-clang++"
 cp "$stage/$toolchain/LICENSE.TXT" "$win/MinGW-NOTICES.txt"
 
 # Link the MinGW C++ and threading runtimes into the exe. Use the official SDL2 DLL.
+bash tools/physics/build.sh build/bullet "${CXX:-g++}"
+bash tools/physics/build.sh "$stage/bullet-win" "$WIN_CXX"
+for platform in "$win" "$linux"; do
+    cp build/bullet/source/LICENSE.txt "$platform/Bullet-LICENSE.txt"
+done
+physics=(-lBulletDynamics -lBulletCollision -lLinearMath)
 flags=(-std=c++17 -O2 -Wall -Wextra -Iserver -s)
 read -ra sdl_flags <<< "$(sdl2-config --cflags --libs | tr '\n' ' ')"
 "${CXX:-g++}" "${flags[@]}" -include tools/linux_glibc.hpp -static-libgcc -static-libstdc++ \
-    client/main.cpp -o "$linux/build/sa2-client" "${sdl_flags[@]}" -lGL -lcurl
+    client/main.cpp -o "$linux/build/sa2-client" "${sdl_flags[@]}" -lGL -lcurl -isystem build/bullet/source/src -Lbuild/bullet "${physics[@]}"
 glibc=$(readelf --version-info "$linux/build/sa2-client" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
 echo "Linux client requires $glibc"
 if [[ $(printf '%s\n' GLIBC_2.39 "$glibc" | sort -V | tail -1) != GLIBC_2.39 ]]; then
@@ -55,6 +61,7 @@ if [[ $(printf '%s\n' GLIBC_2.39 "$glibc" | sort -V | tail -1) != GLIBC_2.39 ]];
 fi
 TLS_NOTICES="$win/TLS-NOTICES.txt" bash tools/windows_tls.sh "${flags[@]}" -static -mwindows -Dmain=SDL_main \
     -I"$sdl/include/SDL2" client/main.cpp -o "$win/build/sa2-client.exe" \
+    -isystem "$stage/bullet-win/source/src" -L"$stage/bullet-win" "${physics[@]}" \
     -lmingw32 "$sdl/lib/libSDL2main.a" "$sdl/lib/libSDL2.dll.a" -lopengl32 -lws2_32 -lwinpthread
 "$stage/$toolchain/bin/x86_64-w64-mingw32-objdump" -p "$win/build/sa2-client.exe" > "$stage/imports"
 if grep -Ei 'DLL Name: (lib(gcc|stdc|winpthread|curl|ssl|crypto|c\+\+|unwind)|python)' "$stage/imports"; then
@@ -64,10 +71,10 @@ fi
 
 # Always create new archives. Updating an old ZIP in place could keep obsolete files.
 tar -C "$linux" --owner=0 --group=0 --mtime="@$SOURCE_DATE_EPOCH" -czf "$stage/SA2-Linux-x86_64.tar.gz" \
-    build/sa2-client play.sh master.example.cfg INSTALL.md
+    build/sa2-client play.sh master.example.cfg INSTALL.md Bullet-LICENSE.txt
 find "$win" -type f -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
 (cd "$win" && zip -q -X "$stage/SA2-Windows-x86_64.zip" build/sa2-client.exe build/SDL2.dll \
-    play.cmd play.sh master.example.cfg INSTALL.md SDL2-LICENSE.txt MinGW-NOTICES.txt TLS-NOTICES.txt)
+    play.cmd play.sh master.example.cfg INSTALL.md Bullet-LICENSE.txt SDL2-LICENSE.txt MinGW-NOTICES.txt TLS-NOTICES.txt)
 (cd "$stage" && sha256sum SA2-Linux-x86_64.tar.gz SA2-Windows-x86_64.zip > SHA256SUMS)
 mv "$stage"/{SA2-Linux-x86_64.tar.gz,SA2-Windows-x86_64.zip,SHA256SUMS} dist/clients/
 cat dist/clients/SHA256SUMS

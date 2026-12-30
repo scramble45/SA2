@@ -1218,6 +1218,7 @@ int main() {
         assert(view.blood.skin.empty() && view.blood.particles.empty() && view.blood.world.empty());
         prefs.blood = 1;
         assert(view.corpses.size() == 2);
+        assert(view.corpses.at(1).physical && view.corpses.at(2).physical);
         assert(view.corpses.at(1).fromLive && !view.corpses.at(2).fromLive);
         assert(!view.livePoses.count(1) && !view.livePoses.count(2));
         for (auto &[id, body] : view.corpses) {

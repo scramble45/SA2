@@ -23,7 +23,7 @@ struct BodyMotion {
                 offset = speed = {};
         }
     };
-    Spring sway, twist;
+    Spring sway, twist, arms, legs;
     Vec velocity, position;
     float yaw = 0;
     bool started = false, grounded = true, duck = false;
@@ -32,7 +32,7 @@ struct BodyMotion {
         const float turn = std::remainder(p.yaw - yaw, 2*pi);
         if (!started || elapsed < 0 || elapsed > .25f || std::abs(turn) > pi/2 ||
             (p.pos - position).len() > 64 + elapsed * std::max(p.vel.len(), velocity.len())) {
-            sway = twist = {};
+            sway = twist = arms = legs = {};
         } else if (elapsed > 0) {
             Vec dv = p.vel - velocity;
             // Free fall carries the entire skeleton. Only takeoff, impacts,
@@ -43,6 +43,10 @@ struct BodyMotion {
             dv.z = std::clamp(dv.z + stance, -900.f, 900.f);
             sway.step({-dv.x * .007f, -dv.y * .007f, dv.z * .004f}, elapsed, 21.f);
             twist.step({0, 0, -turn * 5.f}, elapsed, 25.f);
+            // Relative displacement of a driven limb in mesh units. The
+            // stronger leg drive keeps a planted foot aligned on landing.
+            arms.step(dv * (-.18f / .7f), elapsed, 26.f);
+            legs.step(dv * (-.13f / .7f), elapsed, 33.f);
         }
         started = true;
         velocity = p.vel;
@@ -80,8 +84,8 @@ class Dynamics {
     static Vec transform(const Matrix &m, Vec p) {
         return column(m, 0) * p.x + column(m, 1) * p.y + column(m, 2) * p.z;
     }
-    static void swing(std::vector<Matrix> &bones, const Joint &joint, Vec pivot, Vec axis) {
-        const float s = std::sin(joint.angle), c = std::cos(joint.angle);
+    static void swing(std::vector<Matrix> &bones, const Joint &joint, Vec pivot, Vec axis, float angle) {
+        const float s = std::sin(angle), c = std::cos(angle);
         for (size_t i = joint.first; i <= joint.last; ++i) {
             Matrix &m = bones[i];
             for (size_t j = 0; j < 4; ++j) {
@@ -117,7 +121,13 @@ class Dynamics {
 
     // Call once per frame on freshly interpolated 3x4 skin matrices, before
     // blending vertices. Use a monotonic clock, independent of clip loops.
-    void update(std::vector<Matrix> &bones, float seconds, float rotationRadians) {
+    struct Contacts {
+        std::array<Vec, 4> centers;
+        Vec lag;
+    };
+    bool active() const { return !joints.empty(); }
+    void update(std::vector<Matrix> &bones, float seconds, float rotationRadians,
+                const Contacts *contact = nullptr) {
         if (joints.empty())
             return;
         if (bones.size() < boneCount)
@@ -135,7 +145,7 @@ class Dynamics {
         const int steps = std::max(1, int(std::ceil(elapsed * 120)));
         const float h = elapsed / steps;
         for (auto &j : joints) {
-            if (turn == 0 && j.angle == 0 && j.speed == 0)
+            if (turn == 0 && j.angle == 0 && j.speed == 0 && (!contact || !contact->lag.dot(contact->lag)))
                 continue;
             // A parent swing also rotates the child's current pivot and basis.
             const Matrix &m = bones[j.first];
@@ -158,8 +168,26 @@ class Dynamics {
             }
             if (std::abs(j.angle) < .00001f && std::abs(j.speed) < .0001f)
                 j.angle = j.speed = 0;
-            if (j.angle != 0 && axis.len() > .0001f)
-                swing(bones, j, pivot, axis.unit());
+            Vec rotation = axis.unit() * j.angle;
+            if (contact) {
+                rotation = rotation + perpendicular(link, contact->lag) * (.32f / j.span);
+                if (rotation.len() > bound)
+                    rotation = rotation.unit() * bound;
+                // Do not push the moving tip deeper into the head, neck or
+                // shoulders than its authored position. Keep tangential drag.
+                constexpr float radii[] = {8.66f, 4.27f, 4.34f, 4.34f};
+                Vec desired = (link + perpendicular(rotation, link)).unit();
+                for (size_t k = 0; k < contact->centers.size(); ++k) {
+                    Vec center = contact->centers[k];
+                    Vec d = pivot + desired * j.span - center;
+                    float radius = std::min(radii[k] + 1.f, (tip - center).len());
+                    if (d.len() < radius)
+                        desired = (center + d.unit() * radius - pivot).unit();
+                }
+                rotation = perpendicular(link, desired);
+            }
+            if (rotation.len() > .00001f)
+                swing(bones, j, pivot, rotation.unit(), std::min(bound, rotation.len()));
         }
     }
 };

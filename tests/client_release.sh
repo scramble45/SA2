@@ -20,6 +20,7 @@ proton="${PROTON_DIR:-$HOME/.local/share/Steam/compatibilitytools.d/Proton-GE La
 test -x "$proton"
 for platform in linux windows; do
     cd "$scratch/$platform"
+    test -s Bullet-LICENSE.txt
     test ! -e build/master.cfg
     test ! -e build/assets
     test ! -e play.py

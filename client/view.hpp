@@ -1,5 +1,6 @@
 #pragma once
 #include "actor_lights.hpp"
+#include "articulation.hpp"
 #include "blast_decals.hpp"
 #include "blood.hpp"
 #include "bullet_decals.hpp"
@@ -607,6 +608,7 @@ struct Body {
     Locomotion movement;
     int detail = -1;
     Rig rig;
+    PhysicsAsset physics;
     Model soldier;
     std::string base;
     std::array<std::vector<Vec>, 4> weapons;
@@ -620,6 +622,7 @@ struct Body {
             if (i + 4 < soldier.size())
                 bodyOnlyCount = bodyCount;
         }
+        physics.load(prefix, bodyOnlyCount);
         frames(walk, prefix + "soldier", bodyCount * 20);
         frames(crouch, prefix + "soldier-crouch", bodyCount * 31);
         frames(fall, prefix + "soldier-death", bodyCount * 10);
@@ -1246,8 +1249,8 @@ struct View {
         glLightfv(GL_LIGHT0, GL_POSITION, dir);
         level.draw(env, eye.z, time, clock);
     }
-    std::map<int, Corpse> corpses;
-    struct LivePose : FallPose {
+    std::map<int, FallenBody> corpses;
+    struct LivePose : PhysicalPose {
         FirePose::Sample recoil;
     };
     std::map<int, LivePose> livePoses;
@@ -1279,6 +1282,17 @@ struct View {
         glPopMatrix();
         glPopAttrib();
     }
+    // The local and spectated character still need a body pose when the
+    // first-person camera hides the third-person draw.
+    void hiddenActor(const Pawn &p, float time, const World &world, int stage, float elapsed) {
+        auto &m = body(p.character);
+        if (m.movement.sample(p, time, m.base, m.bodyOnlyCount, &world, stage, elapsed)) {
+            auto &pose = livePoses[p.id];
+            pose.record(m.movement, p, time);
+            pose.recoil = {};
+        } else
+            livePoses.erase(p.id);
+    }
     void fallen(const Pawn &p, const World &world, float delta, float time) {
         auto &m = body(p.character);
         modelDetail(m.soldier, m.detail);
@@ -1308,9 +1322,15 @@ struct View {
             auto last = livePoses.find(p.id);
             const auto *live = !frame && last != livePoses.end() && last->second.fresh(p, time)
                                    ? &last->second : nullptr;
-            corpse.init(rig, world, p, impact.impulse(supported), impact.head, frame,
-                        impact.located ? &impact.point : nullptr, live);
-            if (live) {
+            if (!m.physics.parts.empty() && (!m.movement.prepare(m.base, m.bodyOnlyCount) ||
+                                             m.movement.bones != m.physics.owner.size() + 1))
+                throw std::runtime_error("Mismatched character physics " + m.base);
+            corpse.begin(m.physics, rig, world, p, impact, supported, frame, live);
+            if (live && corpse.physical && live->recoil.first) {
+                corpse.kick.resize(m.bodyOnlyCount);
+                for (size_t j = 0; j < m.bodyOnlyCount; ++j)
+                    corpse.kick[j] = live->recoil.at(j);
+            } else if (live && !corpse.physical) {
                 corpse.liveVertices.resize(m.bodyOnlyCount);
                 for (size_t j = 0; j < m.bodyOnlyCount; ++j) {
                     Vec v = m.movement.skin(live->matrices, j);
@@ -1333,8 +1353,12 @@ struct View {
             auto &batch = m.soldier[i];
             temp = batch.vertices;
             for (auto &v : temp) {
-                Vec rest = corpse.fromLive ? corpse.liveVertices[j] : m.fall[corpse.frame * m.bodyCount + j];
-                v.pos = corpse.skin(rig.vertices[j], rest);
+                if (corpse.physical)
+                    v.pos = corpse.vertex(m.movement, j);
+                else {
+                    Vec rest = corpse.fromLive ? corpse.liveVertices[j] : m.fall[corpse.frame * m.bodyCount + j];
+                    v.pos = corpse.skin(rig.vertices[j], rest);
+                }
                 ++j;
             }
             batch.smooth.apply(temp);

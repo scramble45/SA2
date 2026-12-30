@@ -15,6 +15,7 @@ on:
       - 'master.example.cfg'
       - 'docs/client-install.md'
       - 'tools/build_clients.sh'
+      - 'tools/physics/**'
       - 'tools/linux_glibc.hpp'
       - 'tools/windows_tls.sh'
       - 'tests/client_release.sh'
@@ -40,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            g++ xz-utils libsdl2-dev libgl-dev libcurl4-openssl-dev \
+            g++ cmake xz-utils libsdl2-dev libgl-dev libcurl4-openssl-dev \
             libgl1-mesa-dri libglx-mesa0 xvfb xauth zip unzip
       - name: Compile and package both clients
         run: bash tools/build_clients.sh

@@ -53,6 +53,9 @@ struct Locomotion : PoseBank {
   private:
     std::map<int, State> players;
     std::vector<Joint> joints;
+    // Each list contains the bones between the fixed shoulder/hip and
+    // wrist/ankle, including twist helpers in all three PSK orderings.
+    std::array<std::vector<uint8_t>, 4> chains;
     std::vector<Offset> aim, interpolated;
     std::array<Action, 60> signals;
     std::array<Action, 14> actions;
@@ -155,6 +158,19 @@ struct Locomotion : PoseBank {
             pivots[i] = j.pivot;
             if (j.parent >= (i ? i : 1) || j.upper > 1 || !(j.pivot.len() < 10000))
                 throw std::runtime_error("Invalid movement joint");
+        }
+        if (bones == 82 || bones == 118) {
+            const auto &ids = physicsOrder();
+            for (int limb = 0; limb < 4; ++limb) {
+                int start = limbIds[limb];
+                for (size_t bone = 1; bone < joints.size(); ++bone) {
+                    unsigned ancestor = bone;
+                    while (ancestor && ancestor != ids[start] && ancestor != ids[start + 2])
+                        ancestor = joints[ancestor].parent;
+                    if (ancestor == ids[start])
+                        chains[limb].push_back(uint8_t(bone));
+                }
+            }
         }
         offsets(data, aim, 2 * groups * joints.size());
         if (data.peek() != EOF)
@@ -386,6 +402,40 @@ struct Locomotion : PoseBank {
         attach(94, 95, 6); // left and right chest helpers on Spine003
     }
 
+    // Project inertial lag onto the free swivel of a two-link chain.
+    // Rotating around the endpoints preserves both bone lengths, the elbow
+    // or knee bend, the grip, and the exact planted foot position.
+    void applyLimbs(const BodyMotion &motion) {
+        if (bones != 82 && bones != 118)
+            return;
+        const auto &ids = physicsOrder();
+        Vec f = look(motion.yaw), right{-f.y, f.x, 0};
+        auto joint = [&](int i) { return transform(current[ids[i]], pivots[ids[i]]); };
+        for (int limb = 0; limb < 4; ++limb) {
+            bool arm = limb < 2;
+            Vec inertial = arm ? motion.arms.offset : motion.legs.offset;
+            if (!inertial.dot(inertial) && !motion.twist.offset.z)
+                continue;
+            int i = limbIds[limb];
+            Vec pivot = joint(i), mid = joint(i+1);
+            Vec axis = (joint(i+2) - pivot).unit();
+            Vec tangent = cross(axis, mid - pivot);
+            Vec target{inertial.dot(f), inertial.dot(right), inertial.z};
+            target = target + Vec{-mid.y,mid.x,0} * (motion.twist.offset.z * (arm ? .7f : .4f));
+            float limit = (arm ? 6.f : 4.f) * pi / 180;
+            float angle = std::clamp(tangent.dot(target) / (tangent.dot(tangent) + 36.f), -limit, limit);
+            Segment r;
+            r.axis = axis * std::sin(angle * .5f);
+            r.w = std::cos(angle * .5f);
+            for (uint8_t id : chains[limb]) {
+                auto &m = current[id];
+                for (int j = 0; j < 3; ++j)
+                    setColumn(m, j, r.rotate(column(m, j)));
+                setColumn(m, 3, pivot + r.rotate(column(m, 3) - pivot));
+            }
+        }
+    }
+
     // Bend at the actual posed pivots. Inherit each correction through
     // the hierarchy so hands, equipment and the head stay attached.
     void applyMotion(const BodyMotion &motion) {
@@ -496,12 +546,16 @@ struct Locomotion : PoseBank {
 
     // RIG1 joint order in the three shipped movement skeletons. Keep the
     // original asset format so existing installations need no reconversion.
-    Rig::Pose physicsPose() const {
-        using Order = std::array<uint8_t, 18>;
+    using Order = std::array<uint8_t, 18>;
+    static constexpr int limbIds[] = {4, 7, 10, 14};
+    const Order &physicsOrder() const {
         static constexpr Order female{2, 5, 7, 8, 70, 74, 75, 44, 45, 46, 98, 100, 102, 103, 104, 106, 108, 109};
         static constexpr Order male{2, 5, 58, 59, 8, 12, 16, 33, 37, 41, 67, 70, 71, 72, 60, 63, 64, 65};
         static constexpr Order legsFirst{2, 19, 72, 73, 22, 23, 25, 47, 48, 50, 3, 5, 6, 7, 10, 12, 13, 14};
-        const auto &order = bones == 118 ? female : spine == 17 ? legsFirst : male;
+        return bones == 118 ? female : spine == 17 ? legsFirst : male;
+    }
+    Rig::Pose physicsPose() const {
+        const auto &order = physicsOrder();
         Rig::Pose pose;
         for (size_t i = 0; i < order.size(); ++i) {
             unsigned bone = order[i];
@@ -538,15 +592,18 @@ struct Locomotion : PoseBank {
         return base;
     }
 
+    bool prepare(const std::string &base, size_t count) {
+        if (!checked)
+            load(base, count);
+        return !joints.empty();
+    }
     bool sample(const Pawn &p, float time, const std::string &base, size_t count,
                 const World *world = nullptr, int stage = -1, float elapsed = 0, StrideSpan *span = nullptr) {
         if (span)
             *span = {};
         if (!p.hp || p.weapon < M4A1 || p.weapon > Gurkha)
             return false;
-        if (!checked)
-            load(base, count);
-        if (joints.empty())
+        if (!prepare(base, count))
             return false;
         if (players.size() >= 2 * maxPlayers && !players.count(p.id))
             players.clear();
@@ -668,7 +725,14 @@ struct Locomotion : PoseBank {
         adjust(profile, std::min(1.f, std::abs(p.pitch) * 2 / pi), false);
         s.body.update(p, delta);
         applyMotion(s.body);
-        s.hair.update(current, time, p.yaw);
+        applyLimbs(s.body);
+        if (s.hair.active()) {
+            auto points = physicsPose();
+            Vec f = look(p.yaw), right{-f.y,f.x,0}, lag = s.body.arms.offset;
+            Dynamics::Contacts contact{{points[3],points[2],points[4],points[7]},
+                                       {lag.dot(f),lag.dot(right),lag.z}};
+            s.hair.update(current, time, p.yaw, &contact);
+        }
         return true;
     }
 };

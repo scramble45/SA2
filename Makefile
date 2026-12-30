@@ -2,7 +2,10 @@ CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/bomb_sites.hpp server/awards.hpp server/catalog.hpp server/shared.hpp server/net.hpp
-CLIENT = client/main.cpp client/combat_hud.hpp client/footsteps.hpp server/hit_nodes.hpp client/grenades.hpp client/presentation.hpp client/connection.hpp client/master.hpp client/menu.hpp client/lobby_chat.hpp client/loadout.hpp client/match_menu.hpp client/preview.hpp client/pose.hpp client/locomotion.hpp client/particles.hpp client/water.hpp client/weapon_fx.hpp client/laser.hpp client/fractures.hpp client/blast_mesh.hpp client/metal_trails.hpp client/light_volume.hpp client/actor_lights.hpp client/optics.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/impact.hpp client/blast_decals.hpp client/bullet_decals.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
+PHYSICS_BUILD = tools/physics/build.sh tools/physics/CMakeLists.txt tools/linux_glibc.hpp
+PHYSICS_LIBS = -lBulletDynamics -lBulletCollision -lLinearMath
+BULLET = -isystem build/bullet/source/src -Lbuild/bullet $(PHYSICS_LIBS)
+CLIENT = client/main.cpp client/articulation.hpp client/combat_hud.hpp client/footsteps.hpp server/hit_nodes.hpp client/grenades.hpp client/presentation.hpp client/connection.hpp client/master.hpp client/menu.hpp client/lobby_chat.hpp client/loadout.hpp client/match_menu.hpp client/preview.hpp client/pose.hpp client/locomotion.hpp client/particles.hpp client/water.hpp client/weapon_fx.hpp client/laser.hpp client/fractures.hpp client/blast_mesh.hpp client/metal_trails.hpp client/light_volume.hpp client/actor_lights.hpp client/optics.hpp client/materials.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/impact.hpp client/blast_decals.hpp client/bullet_decals.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/bomb_round.hpp server/hit_nodes.hpp client/locomotion.hpp client/pose.hpp client/dynamics.hpp client/ragdoll.hpp server/grenade.hpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
@@ -12,12 +15,16 @@ build:
 	mkdir -p build
 build/master.cfg: | build
 	cp -n master.example.cfg $@
-build/sa2-client: $(CLIENT) $(SHARED) | build
-	$(CXX) $(FLAGS) $< -o $@ $$(sdl2-config --cflags --libs) -lGL -lcurl
+build/bullet/ready: $(PHYSICS_BUILD) | build
+	bash tools/physics/build.sh build/bullet $(CXX)
+build/bullet-win/ready: $(PHYSICS_BUILD) | build
+	bash tools/physics/build.sh build/bullet-win $(WIN)-g++
+build/sa2-client: $(CLIENT) $(SHARED) build/bullet/ready | build
+	$(CXX) $(FLAGS) $< -o $@ $$(sdl2-config --cflags --libs) -lGL -lcurl $(BULLET)
 build/sa2-server: $(SERVER) $(SHARED) | build
 	$(CXX) $(FLAGS) $< -o $@
-build/sa2-client.exe: $(CLIENT) $(SHARED) tools/windows_tls.sh | build
-	WIN_CXX=$(WIN)-g++ bash tools/windows_tls.sh $(FLAGS) $< -o $@ $$( $(WIN)-sdl2-config --cflags --libs ) -lopengl32 -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
+build/sa2-client.exe: $(CLIENT) $(SHARED) tools/windows_tls.sh build/bullet-win/ready | build
+	WIN_CXX=$(WIN)-g++ bash tools/windows_tls.sh $(FLAGS) $< -o $@ $$( $(WIN)-sdl2-config --cflags --libs ) -isystem build/bullet-win/source/src -Lbuild/bullet-win $(PHYSICS_LIBS) -lopengl32 -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
 build/sa2-server.exe: $(SERVER) $(SHARED) | build
 	$(WIN)-g++ $(FLAGS) -static $< -o $@ -lws2_32
 build/SA2-Startup-Check.exe: tools/stock_check.cpp server/net.hpp | build
@@ -60,6 +67,7 @@ data:
 	python3 tools/hit_nodes.py --client
 	python3 tools/dynamics.py
 	python3 tools/ragdoll.py
+	python3 tools/articulation.py
 	python3 tools/loadout_audio.py
 	python3 tools/radar.py
 	python3 tools/preview_cameras.py
@@ -126,6 +134,8 @@ check: native fly.toml
 	build/test-settings
 	$(CXX) $(FLAGS) -Iclient tests/physics.cpp -o build/test-physics
 	cd build && ./test-physics
+	$(CXX) $(FLAGS) -Iclient tests/articulation.cpp -o build/test-articulation $(BULLET)
+	cd build && ./test-articulation
 	$(CXX) $(FLAGS) -Iclient tests/fractures.cpp -o build/test-fractures $$(sdl2-config --cflags --libs) -lGL
 	build/test-fractures
 	python3 tools/surfaces.py --check
@@ -188,8 +198,8 @@ check-hosting: package-server build/map-routes build/routes check-hit-nodes chec
 	build/test-grenade
 	python3 tests/hosting.py
 
-build/test-visuals: tests/render-physics.cpp $(CLIENT) $(SHARED) | build
-	$(CXX) $(FLAGS) -Iclient $< -o $@ $$(sdl2-config --cflags --libs) -lGL -lcurl
+build/test-visuals: tests/render-physics.cpp $(CLIENT) $(SHARED) build/bullet/ready | build
+	$(CXX) $(FLAGS) -Iclient $< -o $@ $$(sdl2-config --cflags --libs) -lGL -lcurl $(BULLET)
 .PHONY: check-render
 build/test-lighting: tests/lighting.cpp $(CLIENT) $(SHARED) | build
 	$(CXX) $(FLAGS) -Iclient $< -o $@ $$(sdl2-config --cflags --libs) -lGL

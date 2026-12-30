@@ -190,6 +190,7 @@ static void liveBody(Locomotion &m, const World &world, const Family &family, Hi
     Locomotion::State actor;
     Rig rig;
     rig.load(family.prefix(), m.vertices.size());
+    bool flexed[4]{};
     FallPose last;
     World empty = world;
     empty.boxes.clear();
@@ -245,6 +246,22 @@ static void liveBody(Locomotion &m, const World &world, const Family &family, Hi
         tables.forPawn(p).sample(server, p, time, world);
         for (size_t j = 0; j < visible.centers.size(); ++j)
             assert((visible.centers[j] - server.centers[j]).len() < .01f);
+        if (step == 7 || step == 24 || step == 35 || step == 51 || step == 97) {
+            // Remove just the limb response. The torso and weapon stay posed.
+            auto without = actor;
+            without.body.arms = without.body.legs = {};
+            m.evaluate(without, p, time, &world, -1, 0);
+            auto atRest = m.physicsPose();
+            for (int k = 0; k < 4; ++k) {
+                int root = Locomotion::limbIds[k];
+                for (int j : {root,root+2})
+                    assert((atRest[j] - last.joints[j]).len() < .001f);
+                for (int j : {root,root+1})
+                    assert(std::abs((atRest[j+1] - atRest[j]).len() -
+                                    (last.joints[j+1] - last.joints[j]).len()) < .001f);
+                flexed[k] |= (atRest[root+1] - last.joints[root+1]).len() > .005f;
+            }
+        }
         if (step == 7 || step == 97) {
             auto neutral = actor;
             neutral.body = {};
@@ -255,6 +272,8 @@ static void liveBody(Locomotion &m, const World &world, const Family &family, Hi
             assert((visible.centers[17] - resting.centers[17]).len() < .001f);
         }
     }
+    for (bool moved : flexed)
+        assert(moved);
     if (p.character < 6)
         return;
     // The jump helpers keep their animated local rotation under the gun stance.

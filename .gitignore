@@ -36,6 +36,7 @@ SuddenAttack2Assets/
 *.rgb
 *.surfaces
 *.rig
+*.phys
 *.pose
 *.dyn
 sa2-settings.ini

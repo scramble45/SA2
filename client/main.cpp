@@ -1327,7 +1327,11 @@ struct Game {
                     view.fallen(body, world, delta, clock);
                 } else
                     view.fallen(p, world, delta, clock);
-            } else if (pid != id && pid != watching && p.hp) {
+            } else if (p.hp && (pid == id || pid == watching)) {
+                auto held = grenades.hand(pid);
+                view.hiddenActor(pid == id ? self : shown.at(pid).sample(p, clock - updated),
+                                 clock, world, held.stage, held.ticks * dt + elapsed);
+            } else if (p.hp) {
                 Pawn f = shown.at(pid).sample(p, clock - updated);
                 f.signalAge += std::clamp(clock - updated, 0.f, .05f);
                 view.shadow(world, f.pos, 40);
