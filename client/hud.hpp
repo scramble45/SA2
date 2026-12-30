@@ -175,7 +175,10 @@ struct Hud {
     }
     void cross(float cx, float cy, const Options &opt, bool enemy, int size = 5) {
         int colors[] = {0x78ff60, 0xffffff, 0x57e2ff, 0xffcf43, 0xff7dbc};
-        int tint = enemy && opt.autoColor ? 0xff4848 : opt.custom ? colors[opt.tint] : 0xffffff;
+        int tint = enemy && opt.autoColor ? 0xff4848
+                   : opt.custom           ? colors[opt.tint]
+                   : opt.crosshair == 1   ? 0xffe944
+                                          : 0x78ff60;
         if (!opt.custom) {
             int n = opt.crosshair;
             if (n == 3)
@@ -195,9 +198,15 @@ struct Hud {
                 rect(cx - 1, cy - 1, 2, 2, tint);
         }
     }
+    void aim(float cx, const std::string &name, int frame) {
+        cross(cx, 540, prefs, !name.empty(), frame);
+        // SA2HUD_Crosshair, sprite 189, EnemyName at (-48,45), width 96.
+        if (!name.empty())
+            text(cx, 585, 16, name, 0xff4848, .5f);
+    }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const std::string &kill, int killWeapon,
-              bool enemy, int reticleFrame, const char *killRifle = nullptr, int grenadeAmmo = -1) {
+              const std::string &enemyName, int reticleFrame, const char *killRifle = nullptr, int grenadeAmmo = -1) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -239,7 +248,7 @@ struct Hud {
                 text(width - 176, 62, 23, "HEADSHOT", yellow, .5);
         }
         if (p.hp && !end) {
-            cross(cx, 540, prefs, enemy, reticleFrame);
+            aim(cx, enemyName, reticleFrame);
             if (prefs.hitMarker && hit > 0) {
                 color(white);
                 glLineWidth(2);

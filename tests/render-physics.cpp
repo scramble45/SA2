@@ -188,6 +188,47 @@ int main() {
         q.pos.y += 69;
         {
             Hud hud;
+            // Same character in front and behind. Use the displayed matrices
+            // immediately after each draw, before the next actor reuses them.
+            Pawn viewer = camera, target = p;
+            viewer.pitch = viewer.yaw = 0;
+            target.team = 1;
+            target.pos = viewer.pos + Vec{240, 0, 0};
+            target.yaw = pi;
+            target.id = 81;
+            for (int family = 0; family < int(families.size()); ++family) {
+                target.character = family;
+                target.id = 81 + family;
+                AimPick aim{viewer.eye(), look(0), 0};
+                view.scene(viewer, referenceAspect, 0);
+                view.actor(target, 3, 100, &level, -1, true, 0, &aim);
+                auto &body = view.body(family);
+                assert(body.hasNodes && aim.visible(level) == target.id);
+                auto blocked = level;
+                blocked.boxes.push_back({viewer.pos + Vec{80,-30,0}, viewer.pos + Vec{85,30,140}});
+                assert(!aim.visible(blocked));
+                if (!family) {
+                    hud.begin(referenceAspect);
+                    hud.aim(hud.width * .5f, "EnemyPlayer", 3);
+                    saveScreen("enemy-name");
+                }
+                AimPick over{viewer.eye(), Vec{240, 0, 18}.unit(), 0};
+                body.pick(over, target, true);
+                assert(!over.visible(level));
+                Pawn ally = target;
+                ally.team = 0;
+                ally.pos.x -= 90;
+                body.pick(aim, ally, true);
+                assert(!aim.visible(level));
+                body.pick(aim, target, true);
+                assert(!aim.visible(level));
+                target.duck = true;
+                AimPick high{viewer.eye(), look(0), 0};
+                view.scene(viewer, referenceAspect, 0);
+                view.actor(target, 4, 100, &level, -1, true, 0, &high);
+                assert(!high.visible(level));
+                target.duck = false;
+            }
             for (int gun : {M4A1, USP45}) {
                 Pawn remote = p;
                 remote.weapon = gun;

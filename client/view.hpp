@@ -2,6 +2,7 @@
 #include "blast_decals.hpp"
 #include "blood.hpp"
 #include "light_volume.hpp"
+#include "hit_nodes.hpp"
 #include "locomotion.hpp"
 #include "materials.hpp"
 #include "particles.hpp"
@@ -447,7 +448,48 @@ struct FirePose {
     }
     Vec next() { return (data[a++].value() * (1 - mix) + data[b++].value() * mix) * weight; }
 };
+// SA2GFxHUD_Crosshair and CustomAim both pick from the camera before
+// filtering by team. A nearer teammate therefore obscures a hostile name.
+struct AimPick {
+    Vec eye, direction;
+    int team;
+    float distance = 1000000;
+    int enemy = 0;
+    void consider(const Pawn &p, const HitGeometry *geometry, const PoseBank::Matrices &pose) {
+        if (!p.hp)
+            return;
+        float d = distance;
+        if (geometry) {
+            HitGeometry::Centers centers;
+            geometry->place(centers, p, pose);
+            geometry->trace(centers, eye - p.pos, direction, d);
+        } else {
+            // Older data and baked melee strikes lack bone matrices.
+            Box box{p.pos - Vec{18, 18, 0}, p.pos + Vec{18, 18, p.height()}};
+            d = box.ray(eye, direction, d);
+        }
+        if (d < distance) {
+            distance = d;
+            enemy = p.team == team ? 0 : p.id;
+        }
+    }
+    int visible(const World &world) const {
+        return enemy && world.trace(eye, direction, distance) >= distance ? enemy : 0;
+    }
+};
 struct Body {
+    HitGeometry hitGeometry;
+    bool checkedNodes = false, hasNodes = false;
+    void pick(AimPick &aim, const Pawn &p, bool animated) {
+        if (animated && !checkedNodes) {
+            auto path = "assets/movement/" + base + "soldier";
+            hasNodes = std::ifstream(path + ".nodes").good();
+            if (hasNodes)
+                hitGeometry.loadNodes(path, movement.bones);
+            checkedNodes = true;
+        }
+        aim.consider(p, animated && hasNodes ? &hitGeometry : nullptr, movement.current);
+    }
     FirePose fire[2];
     Locomotion movement;
     int detail = -1;
@@ -937,7 +979,8 @@ struct View {
         glPopMatrix();
     }
     void actor(const Pawn &p, float time, float shotAge = 100, const World *world = nullptr,
-               int grenadeStage = -1, bool inHand = true, float grenadeElapsed = 0) {
+               int grenadeStage = -1, bool inHand = true, float grenadeElapsed = 0,
+               AimPick *aim = nullptr) {
         if (grenadeStage >= 0)
             shotAge = 100;
         Vec center = p.pos + Vec{0, 0, p.height() * .55f};
@@ -959,6 +1002,8 @@ struct View {
                       shotAge < (p.heavy ? 1.08f : loadout[Gurkha].interval);
         bool animated =
             p.hp && !strike && model.movement.sample(p, time, model.base, model.bodyOnlyCount, world, grenadeStage, grenadeElapsed);
+        if (aim)
+            model.pick(*aim, p, animated);
         // Legacy poses include the assembled rifle. Skeletal poses carry a
         // separate weapon on the same socket for all three slots.
         bool swap = p.hp && (animated || p.weapon != M4A1);

@@ -688,8 +688,9 @@ struct Game {
         view.blood.update(clock);
         post.beginScene();
         float widening = prefs.fireEffect && self.hp ? fireCamera.offset(clock) : 0;
-        view.scene(camera, ratio, self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f,
-                   tick * dt + clock - updated, clock, widening);
+        float kick = self.weapon == Gurkha ? 0 : std::max(0.f, .12f - age) * .12f;
+        view.scene(camera, ratio, kick, tick * dt + clock - updated, clock, widening);
+        AimPick pick{camera.eye(), look(camera.yaw, camera.pitch + kick), self.team};
         float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
         for (auto &[pid, p] : pawns)
             if (!p.hp && p.dead >= 5) {
@@ -699,7 +700,7 @@ struct Game {
                 view.shadow(world, f.pos, 40);
                 auto hand = grenades.hand(pid);
                 view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100, &world,
-                           hand.stage, hand.available, hand.ticks * dt + elapsed);
+                           hand.stage, hand.available, hand.ticks * dt + elapsed, self.hp ? &pick : nullptr);
             }
         for (const auto &g : grenades.flights)
             view.projectile(g.sample(elapsed), g.age * dt + elapsed, g.vel.len());
@@ -714,21 +715,14 @@ struct Game {
         auto hand = grenades.hand(id);
         view.weapon(gunner, ratio, clock, age, hand.stage, hand.ticks * dt + elapsed);
         hud.begin(ratio);
-        bool enemy = false;
-        Vec forward = look(yaw, pitch), right = look(yaw + pi * .5f), up = cross(forward, right);
+        int picked = pick.visible(world);
+        Vec forward = pick.direction, right = look(yaw + pi * .5f), up = cross(forward, right);
         float f = hud.width * .5f / horizontalTangent((prefs.fov ? 90 : 85) + widening, ratio);
         for (auto &[n, p] : pawns) {
             if (n == id || !p.hp || !self.hp)
                 continue;
             Vec eye = camera.eye();
-            if (p.team != self.team) {
-                if (!prefs.autoColor || enemy)
-                    continue;
-                Box target{p.pos - Vec{18, 18, 0}, p.pos + Vec{18, 18, p.height()}};
-                float dist = target.ray(eye, forward, 7600);
-                if (dist < 7600 && world.trace(eye, forward, dist) >= dist)
-                    enemy = true;
-            } else if (prefs.labels && !paused && !tab && !end) {
+            if (p.team == self.team && prefs.labels && !paused && !tab && !end) {
                 Vec pos = shown.at(n).sample(p, clock - updated).pos;
                 Vec d = pos + Vec{0, 0, p.height() + 12} - eye;
                 float z = d.dot(forward);
@@ -748,7 +742,8 @@ struct Game {
         Vec source = attackedFrom - self.eye();
         hud.draw(self, pawns, tick, a, b, goal, end, tab, clock - hurt,
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
-                 clock - killTime < 4 ? kill : "", killWeapon, enemy, reticle.frame(), killRifle,
+                 clock - killTime < 4 ? kill : "", killWeapon, picked ? pawns.at(picked).name : "",
+                 reticle.frame(), killRifle,
                  hand.stage >= 0 ? int(hand.available) : -1);
         if (!paused && !tab && !end && self.hp && !died)
             hud.killEvent(award, clock - lastKill);

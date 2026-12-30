@@ -97,3 +97,7 @@ The display menu exposes the 12 fields in the table above. SDL display sizes ext
 | Character detail | Character and weapon texture mip levels and animation interpolation. The converted mesh remains LOD0. |
 
 The other pages support two saved profiles, 31 key or mouse assignments, click/hold, acceleration, inversion, sound previews, four independent [SA1 sound styles](legacy-audio.md), firing effects and HUD choices. The four crosshair choices use original SA2HUD_Crosshair image sequences starting at 7, 29, 50 and 71. The mapping of those sequences to buttons and the spread response are inferred. Enemy tint uses line of sight. The original [controls inventory](controls-evidence.md) also includes unavailable actions and service features. Community, clan and rank services, recording, complete teammate labels and every original command are still incomplete.
+
+### Enemy identification
+
+The supplied SA2GFxHUD_Crosshair and SA2GFxHUD_CustomAim ScriptText select a pawn before filtering teammates. The class defaults enable names out to 1,000,000 units. Automatic color affects the reticle independently of the enemy name. The HUD movie centers EnemyName below the crosshair. Colors are approximations. Native PickPawn internals remain unverified. The client tests the displayed skeleton using the server hit nodes, with a box fallback for old asset sets and baked melee poses.
