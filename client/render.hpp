@@ -247,17 +247,20 @@ struct BakedLight : Program {
         }
     };
     std::vector<Flash> flashes;
+    float sampleTime = 0;
     GLint count;
     struct Locations {
         GLint pos, color, invRadius;
     };
-    std::array<Locations, 16> locations;
+    static constexpr size_t maxFlashes = 16;
+    std::array<Locations, maxFlashes> locations;
     void flash(Vec center, float now) {
         if (flashes.size() >= locations.size())
             flashes.erase(flashes.begin());
         flashes.push_back({center, now});
     }
     void begin(float now) {
+        sampleTime = now;
         UseProgram(program);
         flashes.erase(
             std::remove_if(flashes.begin(), flashes.end(),

@@ -34,6 +34,21 @@ void main() {
     vec3 ambient = gl_LightModel.ambient.rgb;
     vec3 direct = gl_LightSource[0].diffuse.rgb;
     vec3 light = ambient * 0.92 + direct * (0.12 + 0.39 * ndl);
+    vec3 flash = vec3(0.);
+    for (int i = 2; i < 6; ++i) {
+        vec3 energy = gl_LightSource[i].diffuse.rgb;
+        if (energy.r > 0.) {
+            vec3 ray = gl_LightSource[i].position.xyz - point;
+            float facingLight = max(dot(n, ray), 0.) * inversesqrt(max(dot(ray, ray), .00001));
+            flash += (pow(energy + vec3(1.), vec3(2.2)) - vec3(1.)) * facingLight;
+        }
+    }
+    if (flash.r > 0.) {
+        // Combine in linear space, then match the fixed-function diffuse
+        // ceiling on the adjacent neck, arms and hair.
+        vec3 combined = pow(pow(light, vec3(2.2)) + flash, vec3(1./2.2));
+        light = max(light, min(combined, vec3(1.)));
+    }
     vec3 result = base * light;
     if (eye) {
         result += vec3((0.45 + 0.55 * material.a) * pow(facing, 140.0));

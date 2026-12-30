@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import weapon_fx as wf
+from tools import scripts, weapon_fx as wf
 
 fx = wf.fx
 
@@ -38,6 +38,16 @@ class WeaponFXTest(unittest.TestCase):
                     if 'MaterialExpression' in e.kind and pkg.path(i).startswith(prefix)}
             self.assertIn(sheet, refs)
         self.assertEqual([len(list(wf.bursts(wp, s))) for s in wf.SYSTEMS], [5, 4, 2, 3, 1, 1, 1, 1])
+
+    @unittest.skipUnless(scripts.DEFAULT_PACKAGE.with_name('UDKBase.u').is_file(), 'Extract UDKBase')
+    def test_explosion_channels(self):
+        pkg = scripts.Package(scripts.DEFAULT_PACKAGE.with_name('UDKBase.u'))
+        light = pkg.exports[325]
+        self.assertEqual(light.name, 'Default__UDKExplosionLight')
+        defaults = pkg.tags(light.offset + 4, light.offset + light.size)[0]
+        self.assertFalse(defaults['CastShadows'])
+        channels = fx.structs(pkg, 325, defaults['LightingChannels'])
+        self.assertTrue(channels['Weapon1'] and channels['Character3'])
 
     def test_grenade_materials(self):
         pkg = fx.Package(fx.SOURCE/'Archetypes/AT_Original/ImpactInfos/ImpactInfos.upk')

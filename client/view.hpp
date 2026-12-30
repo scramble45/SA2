@@ -680,6 +680,58 @@ struct View {
         glLightModelfv(GL_LIGHT_MODEL_AMBIENT, k);
         glLightfv(GL_LIGHT0, GL_DIFFUSE, d);
     }
+    // The sun and muzzle flash use lights 0 and 1. Reserve four more
+    // for the strongest blasts while drawing this mesh, including its face shader.
+    struct ActorFlashes {
+        int count = 0;
+        ActorFlashes(const BakedLight &light, Vec at, const Pawn *firstPerson = nullptr) {
+            if (light.flashes.empty())
+                return;
+            struct Candidate {
+                Vec delta, color;
+            };
+            std::array<Candidate, BakedLight::maxFlashes> nearby;
+            size_t size = 0;
+            for (const auto &f : light.flashes) {
+                Vec delta = f.center - at;
+                float radius = f.radius(light.sampleTime);
+                float falloff = 1 - delta.dot(delta) / (radius * radius);
+                if (falloff > 0)
+                    nearby[size++] = {delta, f.color(light.sampleTime) * (falloff * falloff)};
+            }
+            std::sort(nearby.begin(), nearby.begin() + size,
+                      [](const Candidate &a, const Candidate &b) { return a.color.x > b.color.x; });
+            for (size_t i = 0; i < size && count < 4; ++i) {
+                // UDKBase export 325 disables shadow casting on explosion lights.
+                Vec d = nearby[i].delta;
+                Vec center = at + d;
+                if (firstPerson) {
+                    Vec f = look(firstPerson->yaw, firstPerson->pitch);
+                    Vec r = look(firstPerson->yaw + pi * .5f);
+                    center = {d.dot(f), d.dot(r), d.dot(cross(f, r))};
+                    if (prefs.hand)
+                        center.y = -center.y;
+                }
+                if (!count)
+                    glPushAttrib(GL_LIGHTING_BIT);
+                GLenum slot = GL_LIGHT2 + count++;
+                // The mesh pipeline modulates gamma-encoded diffuse textures.
+                Vec c = nearby[i].color;
+                auto boost = [](float x) { return std::pow(1.f + x, 1.f / 2.2f) - 1.f; };
+                GLfloat color[] = {boost(c.x), boost(c.y), boost(c.z), 1};
+                GLfloat pos[] = {center.x, center.y, center.z, 1};
+                glEnable(slot);
+                glLightfv(slot, GL_POSITION, pos);
+                glLightfv(slot, GL_DIFFUSE, color);
+            }
+        }
+        ActorFlashes(const ActorFlashes &) = delete;
+        ActorFlashes &operator=(const ActorFlashes &) = delete;
+        ~ActorFlashes() {
+            if (count)
+                glPopAttrib();
+        }
+    };
     void actorLight(Vec pos, const Pawn *firstPerson = nullptr) {
         Vec sun = env.sun.len() > .1f ? env.sun : Vec{-.446f, .568f, .692f};
         auto sample = level.volume.at(pos, sun);
@@ -804,6 +856,7 @@ struct View {
         for (int j : {0, 2, 11, 15})
             shadow(world, corpse.pos[j], j < 3 ? 30 : 18);
         actorLight(corpse.pos[1]);
+        ActorFlashes flashes(level.baked, corpse.pos[1]);
         size_t j = 0;
         std::vector<Vertex> temp;
         for (size_t i = 0; i + 4 < m.soldier.size(); ++i) {
@@ -843,6 +896,7 @@ struct View {
             return;
         auto &g = g400();
         actorLight(pos);
+        ActorFlashes flashes(level.baked, pos);
         modelDetail(g.gun, g.detail);
         glPushMatrix();
         glTranslatef(pos.x, pos.y, pos.z);
@@ -856,7 +910,9 @@ struct View {
                int grenadeStage = -1, bool inHand = true, float grenadeElapsed = 0) {
         if (grenadeStage >= 0)
             shotAge = 100;
-        actorLight(p.pos + Vec{0, 0, p.height() * .55f});
+        Vec center = p.pos + Vec{0, 0, p.height() * .55f};
+        actorLight(center);
+        ActorFlashes flashes(level.baked, center);
         glPushMatrix();
         glTranslatef(p.pos.x, p.pos.y, p.pos.z);
         glRotatef(p.yaw * 180 / pi, 0, 0, 1);
@@ -1017,6 +1073,7 @@ struct View {
             glScalef(1, -1, 1);
         modelDetail(p.weapon == M4A1 ? gun : p.weapon == USP45 ? pistol : knife, detail[p.weapon]);
         actorLight(p.eye(), &p);
+        ActorFlashes flashes(level.baked, p.eye(), &p);
         if (hasG400 && grenadeStage >= 0 && grenadeStage < 5) {
             static constexpr const char *names[] = {"select", "idle", "pull", "held", "throw"};
             static constexpr float duration[] = {.5146f, 10.f, .612f, .012f, .625f};

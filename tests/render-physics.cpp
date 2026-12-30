@@ -207,6 +207,18 @@ int main() {
             Vec wall = marks.explode(corner, {59,0,90}, "Stone", 0);
             assert(wall.x < -.99f);
             marks.draw(corner, 10);
+            auto &lighting = view.level.baked;
+            lighting.flash({100, 0, 80}, 0);
+            {
+                View::ActorFlashes behind(lighting, {0, 0, 80});
+                assert(behind.count == 1); // UDKExplosionLight has CastShadows disabled
+                View::ActorFlashes outside(lighting, {910, 0, 80});
+                assert(outside.count == 0);
+                View::ActorFlashes visible(lighting, {80, 0, 80});
+                assert(visible.count == 1 && glIsEnabled(GL_LIGHT2));
+            }
+            assert(!glIsEnabled(GL_LIGHT2));
+            lighting.flashes.clear();
             assert(marks.marks.empty());
             Vec floor, normal;
             assert(view.level.receiver.trace({-1210, 200, 1220}, {0,0,-1}, 100, floor, normal));
@@ -249,6 +261,36 @@ int main() {
             }
             marks.draw(view.level.receiver, 11);
             fx.drawExplosions(11);
+            // Insert the light after the scene pass to isolate actor pixels.
+            Pawn remote = p;
+            remote.yaw = pi;
+            remote.character = 6;
+            remote.pos = {-1250, 200, 1176.9f};
+            for (bool arms : {false, true}) {
+                for (bool lit : {false, true}) {
+                    view.scene(camera, referenceAspect, 0);
+                    if (lit)
+                        lighting.flash({-1350, 235, 1330}, 0);
+                    if (arms)
+                        view.weapon(camera, referenceAspect, 0, 100);
+                    else
+                        view.actor(remote, 0);
+                    assert(!glIsEnabled(GL_LIGHT2));
+                    glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, blastPixels.data());
+                    if (!lit)
+                        beforeBlast = blastPixels;
+                    else {
+                        int brighter = 0;
+                        for (size_t i = 0; i < blastPixels.size(); ++i)
+                            brighter += int(blastPixels[i]) > beforeBlast[i] + 5;
+                        assert(brighter > 500);
+                    }
+                    saveScreen(std::string("g400-") + (arms ? "arms" : "actor") + (lit ? "-on" : "-off"));
+                    lighting.flashes.clear();
+                }
+            }
+            view.scene(camera, referenceAspect, 0);
+            glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, beforeBlast.data());
         }
         assert(Sound::grenadeSurface("Clay") == "dust");
         assert(Sound::grenadeSurface("Water") == "stagntwater");
