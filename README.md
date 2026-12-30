@@ -2,6 +2,10 @@
 
 An independently developed, community-driven reimplementation of the Sudden Attack 2 client and multiplayer server for game preservation and interoperability. Original game assets are required and are not distributed through this repository.
 
+*Sudden Attack 2* launched in South Korea on July 6, 2016. The [shutdown announcement](https://www.mk.co.kr/news/entertain/7446794) came just **23 days later**, on July 29. The [servers went offline](https://www.topstarnews.net/news/articleView.html?idxno=490097) on September 29, less than three months after launch.
+
+Because the game was online-only, even a complete copy of the client could no longer start a match. Without access to the original game’s source code, we built **[Aftershock Engine](docs/ue3-parity.md)** and a replacement server around the surviving files so players can host matches and play together again.
+
 Play on **13 maps** with **18 characters** and up to **16 players per room**. The server balances teams and can fill open slots with bots. Choose from 17 primaries, five sidearms, four melee weapons and the G400 grenade.
 
 You need the replacement client and game data converted from build 00052. Only the [SA2R4 protocol](docs/protocol.md) is supported. Accounts, progression, purchases and objective modes are unavailable.
