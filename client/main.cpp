@@ -7,21 +7,27 @@ struct Game {
     World world{"assets/warehouse.txt"};
     View view;
     Hud &hud;
-    Sound sound;
+    Sound &sound;
+    std::map<int, float> footsteps;
+    std::map<int, int> feet;
+    int streak = 0;
+    float lastKill = -20;
+    bool newRound = true;
+
     net::Stream stream;
     std::map<int, Pawn> pawns;
     std::map<int, Vec> shown;
     std::deque<Input> pending;
     Pawn self;
     int id = 0, tick = 0, a = 0, b = 0, goal = 0, end = 0, seq = 0;
-    float yaw = 0, pitch = 0, clock = 0, shot = -10, hurt = -10, hit = -10, step = -10, killTime = -10,
+    float yaw = 0, pitch = 0, clock = 0, shot = -10, hurt = -10, hit = -10, killTime = -10,
           started = -1, updated = 0;
     std::string kill;
     int captain = 0;
     bool inBattle = false;
-    Game(Hud &ui, const std::string &host, const std::string &port, const std::string &room,
-         const std::string &name)
-        : hud(ui), stream(net::dial(host, port)) {
+    Game(Hud &ui, Sound &audio, const std::string &host, const std::string &port,
+         const std::string &room, const std::string &name)
+        : hud(ui), sound(audio), stream(net::dial(host, port)) {
         stream.output = "SA2R2 " + name + "\nCQ_CreateRoom " + room + " 1\n";
     }
     ~Game() {
@@ -71,6 +77,7 @@ struct Game {
         if (kind == "SN_EndBattle") {
             inBattle = false;
             pending.clear();
+            newRound = true;
             stream.output += "CQ_RoomCurrent\n";
             return true;
         }
@@ -101,9 +108,21 @@ struct Game {
                 return false;
             kill = killer + (head ? "   HEADSHOT   " : "   M4A1   ") + victim;
             killTime = clock;
+            if (self.name == killer) {
+                streak = clock - lastKill < 5 ? streak + 1 : 1;
+                lastKill = clock;
+                if (head)
+                    sound.play("Headshot");
+                else if (streak >= 2)
+                    sound.play(std::to_string(std::min(streak, 5)) + "Kill");
+                else if (!a && !b)
+                    sound.play("FirstBlood");
+            }
+
             std::cout << kill << std::endl;
             return true;
         }
+        int beforeEnd = end, beforeTime = 600 - tick / 60;
         int n;
         if (kind != "S" || !(in >> tick >> a >> b >> goal >> end >> n) || n < 1 || n > maxPlayers)
             return false;
@@ -116,19 +135,38 @@ struct Game {
                 return false;
             if (pawns.count(p.id)) {
                 auto &old = pawns.at(p.id);
-                if (p.shots != old.shots) {
-                    if (p.id == id) {
-                        sound.play(0, .6f);
+                auto [gain, pan] =
+                    p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
+                if (p.shots > old.shots) {
+                    sound.shot(self, p, world);
+                    if (p.id == id)
                         shot = clock;
-                    } else
-                        sound.play(0, 350.f / (900 + (self.pos - p.pos).len()));
+                }
+                if (p.reload > 0 && old.reload <= 0)
+                    sound.play("reload", .6f * gain, pan);
+                if (old.hp > 0 && !p.hp)
+                    sound.play(sound.variant("fall"), .65f * gain, pan, .38f);
+                if (p.hp && old.hp) {
+                    if (old.ground && !p.ground && p.vel.z > 150)
+                        sound.play(sound.variant("jump"), .42f * gain, pan);
+                    if (!old.ground && p.ground && old.vel.z < -140)
+                        sound.foot(feet[p.id]++, gain, pan);
+                    auto delta = p.pos - old.pos;
+                    float dist = std::hypot(delta.x, delta.y);
+                    if (p.ground && !p.duck && dist < 85) {
+                        auto &progress = footsteps[p.id];
+                        progress += dist;
+                        if (progress >= 104) {
+                            progress = std::fmod(progress, 104.f);
+                            sound.foot(feet[p.id]++, gain * (dist < 12 ? .33f : 1.f), pan);
+                        }
+                    }
                 }
                 if (p.id == id) {
-                    if (p.reload > 0 && old.reload <= 0)
-                        sound.play(1, .5f);
                     if (p.hp < old.hp) {
                         hurt = clock;
-                        sound.play(3, .32f);
+                        sound.play(sound.variant("hurt"), .52f);
+                        sound.play(sound.variant("pain"), .4f);
                     }
                     if (p.hits > old.hits)
                         hit = clock;
@@ -138,9 +176,24 @@ struct Game {
         }
         if (!state.count(id))
             return false;
-        bool spawn = started < 0 || (!self.hp && state[id].hp) || (tick < 4 && self.seq > 60);
+        bool spawn = newRound || (!self.hp && state[id].hp);
         self = state[id];
+        if (!beforeEnd && end) {
+            sound.clear();
+            sound.music(a == b ? "draw" : ((b > a) == bool(self.team) ? "win" : "lose"), false);
+        }
+        int remain = 600 - tick / 60;
+        if (remain > 0 && remain <= 3 && remain != beforeTime)
+            sound.play("count" + std::to_string(remain));
         if (spawn) {
+            if (newRound) {
+                sound.scene("WareHouse");
+                if (tick < 120)
+                    sound.play(self.team ? "briefBlue" : "briefRed", .52f, 0, .25f);
+                newRound = false;
+            }
+            sound.play("equip", .6f);
+            lastKill = -20;
             if (started >= 0)
                 std::cout << "Spawned " << self.name << " at " << self.pos << std::endl;
             yaw = self.yaw;
@@ -170,16 +223,13 @@ struct Game {
             pending.pop_front();
         if (!end)
             world.move(self, i);
-        if (self.hp && self.ground && !(keys & (Walk | Duck)) && (keys & 15) && clock - step > .34f) {
-            sound.play(2, .22f);
-            step = clock;
-        }
     }
     void render(float ratio, float delta, bool tab, bool aim, bool paused) {
         if (started < 0) {
             hud.loadingScreen(ratio);
             return;
         }
+        sound.update(self, clock);
         self.yaw = yaw;
         self.pitch = pitch;
         float age = clock - shot;
@@ -263,10 +313,11 @@ int main(int argc, char **argv) try {
     SDL_GL_SwapWindow(win);
     std::cout << "Renderer " << glGetString(GL_RENDERER) << std::endl;
     {
+        Sound audio;
         Hud ui;
         ui.loadingScreen(float(width) / height);
         SDL_GL_SwapWindow(win);
-        Game g(ui, host, port, room, name);
+        Game g(ui, audio, host, port, room, name);
         SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
         bool playing = true, paused = false, full = false, press = false, waitRelease = false;
         auto menu = [&](bool open) {

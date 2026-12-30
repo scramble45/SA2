@@ -1,71 +1,195 @@
 #pragma once
+#include "shared.hpp"
 #include <SDL.h>
-#include <array>
-#include <string>
-#include <vector>
+#include <map>
+#include <random>
 namespace sa {
 struct Sound {
+    using Sample = std::vector<float>;
     struct Voice {
-        int sample = 0;
+        const Sample *sample = nullptr;
         size_t cursor = 0;
-        float volume = 0;
+        float left = 0, right = 0;
+        int delay = 0;
+        bool loop = false;
     };
-    std::array<std::vector<Sint16>, 4> samples;
-    std::array<Voice, 20> voices{};
+    struct Space {
+        float gain, pan;
+    };
+    struct Source {
+        Vec origin;
+        float inner = 0, outer = 0, gain = 0, delay = 0, next = 0;
+        std::vector<std::string> waves;
+    };
+    std::map<int, Source> ambience;
+    std::map<std::string, Sample> clips;
+    std::array<Voice, 64> voices{};
     SDL_AudioDeviceID device = 0;
-    int next = 0;
+    size_t next = 0;
+    std::mt19937 rng{2016};
+    float musicVolume = .42f, effectsVolume = .8f;
     static void mix(void *user, Uint8 *data, int size) {
         auto &audio = *static_cast<Sound *>(user);
+        auto *output = reinterpret_cast<float *>(data);
+        int frames = size / 8;
         SDL_memset(data, 0, size);
-        for (auto &v : audio.voices)
-            if (v.volume > 0) {
-                auto &clip = audio.samples[v.sample];
-                size_t n = std::min(size_t(size / 2), clip.size() - v.cursor);
-                if (n)
-                    SDL_MixAudioFormat(data, (Uint8 *)(clip.data() + v.cursor), AUDIO_S16, int(n * 2),
-                                       int(128 * v.volume));
-                v.cursor += n;
-                if (v.cursor == clip.size())
-                    v.volume = 0;
+        for (auto &v : audio.voices) {
+            if (!v.sample)
+                continue;
+            float gain = (&v == &audio.voices[0]) ? audio.musicVolume : audio.effectsVolume;
+            int skip = std::min(frames, v.delay);
+            v.delay -= skip;
+            for (int j = skip; j < frames; ++j) {
+                output[j * 2] += (*v.sample)[v.cursor++] * v.left * gain;
+                output[j * 2 + 1] += (*v.sample)[v.cursor++] * v.right * gain;
+                if (v.cursor == v.sample->size()) {
+                    if (!v.loop) {
+                        v = {};
+                        break;
+                    }
+                    v.cursor = 0;
+                }
             }
+        }
+        for (int i = 0; i < frames * 2; ++i)
+            output[i] = std::clamp(output[i], -1.f, 1.f);
+    }
+    void load(const std::string &name) {
+        if (clips.count(name))
+            return;
+        SDL_AudioSpec spec{};
+        Uint8 *buf;
+        Uint32 bytes;
+        if (!SDL_LoadWAV(("assets/audio/" + name + ".wav").c_str(), &spec, &buf, &bytes))
+            throw std::runtime_error("Missing sound " + name);
+        if (spec.freq != 44100 || spec.channels != 2 || spec.format != AUDIO_S16 || bytes % 4 ||
+            !bytes) {
+            SDL_FreeWAV(buf);
+            throw std::runtime_error("Invalid sound " + name);
+        }
+        auto &clip = clips[name];
+        clip.resize(bytes / 2);
+        auto *src = reinterpret_cast<Sint16 *>(buf);
+        for (size_t i = 0; i < clip.size(); i++)
+            clip[i] = src[i] / 32768.f;
+        SDL_FreeWAV(buf);
     }
     Sound() {
-        if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0)
-            return;
-        int i = 0;
-        for (std::string name : {"shot", "reload", "step", "hit"}) {
-            SDL_AudioSpec spec{};
-            Uint8 *buf;
-            Uint32 size;
-            if (SDL_LoadWAV(("assets/" + name + ".wav").c_str(), &spec, &buf, &size)) {
-                if (spec.freq == 44100 && spec.channels == 1 && spec.format == AUDIO_S16)
-                    samples[i].assign((Sint16 *)buf, (Sint16 *)buf + size / 2);
-                SDL_FreeWAV(buf);
-            }
-            i++;
-        }
+        std::ifstream bank("assets/audio/clips.txt");
+        std::string key, source, wave;
+        while (bank >> key >> source >> wave)
+            load(key);
+        if (!clips.count("lobby"))
+            throw std::runtime_error("Rebuild audio with tools/sfx.py");
         SDL_AudioSpec s{};
         s.freq = 44100;
-        s.channels = 1;
-        s.format = AUDIO_S16;
-        s.samples = 1024;
+        s.channels = 2;
+        s.format = AUDIO_F32;
+        s.samples = 512;
         s.callback = mix;
         s.userdata = this;
-        device = SDL_OpenAudioDevice(nullptr, 0, &s, nullptr, 0);
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0)
+            device = SDL_OpenAudioDevice(nullptr, 0, &s, nullptr, 0);
         if (device)
             SDL_PauseAudioDevice(device, 0);
-    }
-    void play(int sample, float volume) {
-        if (!device)
-            return;
-        SDL_LockAudioDevice(device);
-        voices[next] = {sample, 0, volume};
-        next = (next + 1) % voices.size();
-        SDL_UnlockAudioDevice(device);
+        else
+            std::cerr << "Audio disabled: " << SDL_GetError() << std::endl;
     }
     ~Sound() {
         if (device)
             SDL_CloseAudioDevice(device);
+    }
+    void volume(float music, float effects) {
+        if (device)
+            SDL_LockAudioDevice(device);
+        musicVolume = std::clamp(music, 0.f, 1.f);
+        effectsVolume = std::clamp(effects, 0.f, 1.f);
+        if (device)
+            SDL_UnlockAudioDevice(device);
+    }
+    void music(const std::string &name = "", bool loop = true) {
+        if (!device)
+            return;
+        auto *clip = name.empty() ? nullptr : &clips.at(name);
+        SDL_LockAudioDevice(device);
+        voices[0] = {clip, 0, .72f, .72f, 0, loop};
+        SDL_UnlockAudioDevice(device);
+    }
+    void play(const std::string &name, float gain = .6f, float pan = 0, float delay = 0) {
+        if (!device || gain <= .0001f)
+            return;
+        pan = std::clamp(pan, -1.f, 1.f);
+        Voice v{&clips.at(name), 0, gain * std::sqrt(1 - std::max(0.f, pan)),
+                gain * std::sqrt(1 + std::min(0.f, pan)), int(44100 * delay)};
+        SDL_LockAudioDevice(device);
+        voices[1 + next++ % (voices.size() - 1)] = v;
+        SDL_UnlockAudioDevice(device);
+    }
+    void clear() {
+        if (device)
+            SDL_LockAudioDevice(device);
+        voices = {};
+        if (device)
+            SDL_UnlockAudioDevice(device);
+        ambience.clear();
+    }
+    static Space spatial(const Pawn &p, Vec point, float inner, float outer) {
+        Vec d = point - p.eye();
+        if (outer <= 0)
+            return {1, 0};
+        float dist = d.len();
+        float gain = std::clamp((outer - dist) / std::max(1.f, outer - inner), 0.f, 1.f);
+        return {gain, d.dot(look(p.yaw + pi * .5f)) / std::max(inner, dist + .01f)};
+    }
+    void scene(const std::string &name) {
+        clear();
+        std::ifstream in("assets/audio/" + name + ".txt");
+        int i;
+        while (in >> i) {
+            auto &s = ambience[i];
+            std::string clip;
+            if (!(in >> s.origin >> s.inner >> s.outer >> s.gain >> s.delay >> clip))
+                throw std::runtime_error("Invalid ambience for " + name);
+            load(clip);
+            s.waves.push_back(clip);
+            s.next = s.delay;
+        }
+    }
+    void update(const Pawn &p, float clock) {
+        for (auto &[id, s] : ambience) {
+            if (clock < s.next)
+                continue;
+            auto [level, pan] = spatial(p, s.origin, s.inner, s.outer);
+            if (level <= .001f) {
+                s.next = clock + .2f;
+                continue;
+            }
+            const auto &clip = s.waves[rng() % s.waves.size()];
+            play(clip, level * s.gain * .27f, pan);
+            s.next = clock + clips.at(clip).size() / 88200.f + s.delay;
+        }
+    }
+    std::string variant(const std::string &key) { return key + std::to_string(1 + rng() % 3); }
+    void foot(int step, float gain = 1, float pan = 0) {
+        auto n = std::to_string((step % 2) + 2 * (rng() % 2));
+        play("step" + n, gain * .42f, pan);
+        play("cloth" + n, gain * .19f, pan);
+        play("gear" + n, gain * .12f, pan);
+    }
+    void shot(const Pawn &listener, const Pawn &p, const World &world) {
+        if (listener.id == p.id)
+            play(rng() % 2 ? "shot1" : "shot2", .57f);
+        else {
+            auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
+            play("near", .58f * gain * gain, pan);
+            play("far", .4f * gain * (1 - gain), pan, .15f);
+        }
+        auto dir = look(p.yaw, p.pitch);
+        float dist = world.trace(p.eye(), dir);
+        if (dist < 7600) {
+            auto [gain, pan] = spatial(listener, p.eye() + dir * dist, 50, 900);
+            play(variant("impact"), .17f * gain, pan, dist / 34000);
+        }
     }
 };
 } // namespace sa
