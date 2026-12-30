@@ -16,6 +16,14 @@ struct Environment {
     Vec tint;
     float focus, radius, blur, tone, contrast, sharpen;
     Vec sun;
+    Vec litFog, oppositeFog;
+    float terminator = 1, extinction = 1.e8f;
+    // Keep the geometry pass's exact lens and orientation through the actor pass.
+    struct Camera {
+        Vec up, light;
+        float z, tanX, tanY, depthScale, depthBias;
+    };
+    mutable Camera camera{};
     explicit Environment(std::string name) {
         std::ifstream data("assets/environment.txt");
         std::string map;
@@ -23,31 +31,65 @@ struct Environment {
                bloom >> threshold >> tint >> focus >> radius >> blur >> tone >> contrast >> sharpen >>
                sun)
             if (name == map)
-                return;
-        throw std::runtime_error("Missing lighting for " + name);
+                break;
+        if (!data || map != name)
+            throw std::runtime_error("Missing lighting for " + name);
+
+        // environment.txt carries one FColor. These fields complete the original
+        // fog components without changing that file. See tests/test_fog_source.py.
+        static constexpr struct {
+            const char *map;
+            unsigned otherRGB;
+            float brightness, otherBrightness, angle;
+        } supplements[] = {
+            {"3Supply", 0x9ab7f5, 1.3f, 1.7f, 45},   {"ASupply", 0xb0b3bb, 1, 1, 45},
+            {"CastleTown", 0xf1f8ff, 3, 5, 30},      {"CrossCounter", 0x000000, 6, 0, 0},
+            {"Duo", 0xf5f0d3, 4, 1.3f, 120},         {"First_5min", 0x2d465b, 1.2f, .3f, 155},
+            {"Lobby", 0x000000, .4f, 0, 0},          {"MGarden", 0xefc99b, 2.5f, 2, 30},
+            {"Mansion", 0x91e6ff, .75f, 1, 45},      {"NigerDelta", 0xd38f5f, 1, 1, 140},
+            {"RadarSite", 0x9ab7f5, 2, 2, 70},       {"Salvatore", 0x6b604e, .3f, 1.2f, 145},
+            {"StormVill", 0x000000, .7f, 0, 0},      {"WareHouse", 0x000000, .1f, 0, 0},
+            {"Waterfall", 0x9ab7f5, 1.5f, 1.7f, 45}, {"WaveDefence", 0xd1b9b1, 8, 6, 90},
+        };
+        auto linear = [](Vec v) {
+            return Vec{std::pow(v.x, 2.2f), std::pow(v.y, 2.2f), std::pow(v.z, 2.2f)};
+        };
+        litFog = oppositeFog = linear(fog);
+        for (const auto &s : supplements) {
+            if (name != s.map)
+                continue;
+            oppositeFog = linear(fog) * s.brightness;
+            if (kind == 2) {
+                unsigned c = s.otherRGB;
+                Vec other = {float(c >> 16), float((c >> 8) & 255), float(c & 255)};
+                litFog = linear(other * (1.f / 255)) * s.otherBrightness;
+                // Only Salvatore stores the sun-facing color in environment.txt.
+                if (name == "Salvatore")
+                    std::swap(litFog, oppositeFog);
+                // Equal contributions at LightTerminatorAngle.
+                terminator = std::log(.5f) / std::log(.5f + .499f * std::cos(s.angle * pi / 180));
+            } else if (name == "StormVill")
+                extinction = 1.e6f;
+            break;
+        }
     }
     void atmosphere(float z) const {
-        if (!kind) {
-            glDisable(GL_FOG);
-            return;
-        }
-        glEnable(GL_FOG);
-        GLfloat color[] = {fog.x, fog.y, fog.z, 1};
-        glFogi(GL_FOG_MODE, GL_LINEAR);
-        glFogfv(GL_FOG_COLOR, color);
-        float d = kind == 1 ? density
-                            : density * .001f *
-                                  std::exp(std::clamp(falloff * (height - z) * .001f, -2.f, 2.f));
-        // Exponential height fog never reaches a solid wall. Match its half
-        // distance with fixed-function exponential fog including the clear near range.
-        if (kind == 2 && d > 0) {
-            float half = start + 1.f / (d * std::max(.001f, opacity));
-            glFogi(GL_FOG_MODE, GL_EXP);
-            glFogf(GL_FOG_DENSITY, .693147f / half);
-            return;
-        }
-        glFogf(GL_FOG_START, start);
-        glFogf(GL_FOG_END, start + std::clamp(1 / std::max(.000001f, d * opacity), 1900.f, 45000.f));
+        glDisable(GL_FOG);
+        GLfloat view[16], projection[16];
+        glGetFloatv(GL_MODELVIEW_MATRIX, view);
+        glGetFloatv(GL_PROJECTION_MATRIX, projection);
+        auto direction = [&](Vec v) {
+            return Vec{view[0], view[1], view[2]} * v.x + Vec{view[4], view[5], view[6]} * v.y +
+                   Vec{view[8], view[9], view[10]} * v.z;
+        };
+        const Vec up{0, 0, 1};
+        camera = {direction(up),
+                  direction(sun.len() > .1f ? sun : up),
+                  z,
+                  1 / projection[0],
+                  1 / projection[5],
+                  -.5f * projection[14],
+                  -.5f * (1 + projection[10])};
     }
 };
 inline void mip(GLuint tex, int bias) {
@@ -198,7 +240,43 @@ struct Post : Program {
 uniform sampler2D scene, depth;
 uniform vec3 pixel, glow, lens, grade;
 uniform float gammaPower, ao, threshold;
-float zAt(vec2 uv){ return 2.0/max(0.000002,1.0-texture2D(depth,uv).r); }
+uniform vec3 projection, camera, up, sun;
+uniform vec3 fogLayer, fogLimits, litFog, oppositeFog;
+uniform bool fogOnly;
+float viewDepth(float d) {
+    return projection.x / max(1e-7, (1.0 - d) + projection.y);
+}
+// GlobalShaderCache-PC-D3D-SM3.bin, FOneLayerFogPixelShader and
+// TExponentialHeightFogPixelShader. Clear depth is the already painted sky.
+vec3 atmosphere(vec3 rgb, vec2 uv, float d, float z) {
+    if (projection.z == 0.0 || d >= 1.0 || fogLayer.y <= 0.0)
+        return rgb;
+    vec3 ray = vec3((uv * 2.0 - 1.0) * camera.xy, -1.0);
+    float dz = z * dot(ray, up);
+    float amount;
+    vec3 scatter = oppositeFog;
+    if (projection.z == 1.0) {
+        // Fraction of the sight line inside the layer below the height plane.
+        float slope = abs(dz) < .001 ? .001 : dz;
+        float crossing = clamp(camera.z / slope, 0.0, 1.0);
+        float inside = slope > 0.0 ? crossing : 1.0 - crossing;
+        float path = max(z - fogLayer.x, 0.0) * inside;
+        amount = path >= fogLimits.z ? 1.0 : 1.0 - exp2(-fogLayer.y * path);
+    } else {
+        float distanceToPoint = z * length(ray);
+        float path = max(distanceToPoint - fogLayer.x, 0.0);
+        float h = max(-100.0, fogLayer.z * dz);
+        // Limit of (1 - 2^-h)/h for a horizontal ray. Avoid cancellation.
+        float average = abs(h) < .001 ? .69314718 - .24022651 * h : (1.0 - exp2(-h)) / h;
+        amount = min(fogLimits.x, 1.0 - exp2(-fogLayer.y * path * average));
+        float facing = .5 + .499 * dot(normalize(ray), sun);
+        scatter = mix(oppositeFog, litFog, pow(facing, fogLimits.y));
+    }
+    if (amount <= 0.0)
+        return rgb;
+    vec3 linear = pow(max(rgb, vec3(0.0)), vec3(2.2));
+    return pow(mix(linear, scatter, amount), vec3(1.0 / 2.2));
+}
 void main(){
     vec2 uv=gl_TexCoord[0].xy;
     vec3 rgb=texture2D(scene,uv).rgb;
@@ -206,7 +284,12 @@ void main(){
         gl_FragColor=vec4(pow(rgb,vec3(gammaPower)),1.0);
         return;
     }
-    float z=zAt(uv);
+    float d=texture2D(depth,uv).r;
+    float z=viewDepth(d);
+    if (fogOnly) {
+        gl_FragColor=vec4(atmosphere(rgb,uv,d,z),1.0);
+        return;
+    }
     float occ=0.0;
     vec3 neighbors=vec3(0.0);
     float radius=clamp(12.0*pixel.z/z,1.0,15.0);
@@ -215,7 +298,7 @@ void main(){
         float theta=float(i)*0.78539816;
         vec2 dir=vec2(cos(theta),sin(theta))*pixel.xy;
         if(ao>0.0 && z<7000.0){
-            float dz=z-zAt(uv+dir*radius);
+            float dz=z-viewDepth(texture2D(depth,uv+dir*radius).r);
             occ+=smoothstep(1.5,9.0,dz)*(1.0-smoothstep(15.0,75.0,dz));
         }
         neighbors+=texture2D(scene,uv+dir*(1.0+3.0*coc)).rgb;
@@ -224,6 +307,7 @@ void main(){
     vec3 detail=rgb-neighbors;
     rgb=mix(rgb,neighbors,coc)+detail*grade.y*(1.0-coc);
     rgb*=1.0-ao*occ*0.049;
+    rgb=atmosphere(rgb,uv,d,z);
     rgb+=glow*max(neighbors-vec3(threshold),vec3(0.0))*0.21;
     rgb=rgb*(1.0+(grade.x-1.0)*(1.0-rgb));
     gl_FragColor=vec4(rgb,1.0);
@@ -239,7 +323,8 @@ void main(){
     void apply(const Environment *env, int brightness = 50) {
         if (!env && brightness == 50)
             return;
-        if (env && prefs.ao && prefs.effect >= 2 && prefs.lighting >= 2)
+        bool fogOnly = prefs.ao && prefs.effect >= 2 && prefs.lighting >= 2;
+        if (env && !env->kind && fogOnly)
             return;
         GLint rect[4];
         glGetIntegerv(GL_VIEWPORT, rect);
@@ -272,9 +357,23 @@ void main(){
         Uniform1i(loc("depth"), 1);
         Uniform1f(loc("gammaPower"), env ? 0 : 2.f / (1 + brightness * .02f));
         if (env) {
+            const auto &cam = env->camera;
+            float k = env->falloff * .001f, height = env->height - cam.z;
+            float density =
+                env->kind == 2 ? env->density * .001f * std::exp2(std::clamp(k * height, -100.f, 100.f))
+                               : -std::log1p(-env->density) / std::log(2.f);
+            Uniform1i(loc("fogOnly"), fogOnly);
+            Uniform3f(loc("projection"), cam.depthScale, cam.depthBias, env->kind);
+            Uniform3f(loc("camera"), cam.tanX, cam.tanY, height);
+            Uniform3f(loc("up"), cam.up.x, cam.up.y, cam.up.z);
+            Uniform3f(loc("sun"), cam.light.x, cam.light.y, cam.light.z);
+            Uniform3f(loc("fogLayer"), env->start, density, k);
+            Uniform3f(loc("fogLimits"), env->opacity, env->terminator, env->extinction);
+            Uniform3f(loc("litFog"), env->litFog.x, env->litFog.y, env->litFog.z);
+            Uniform3f(loc("oppositeFog"), env->oppositeFog.x, env->oppositeFog.y, env->oppositeFog.z);
             float effects = prefs.effect == 0 ? 1 : prefs.effect == 1 ? .55f : 0;
             Vec glow = env->tint * (effects * env->bloom);
-            Uniform3f(loc("pixel"), 1.f / w, 1.f / h, w * .5f);
+            Uniform3f(loc("pixel"), 1.f / w, 1.f / h, w * .5f / cam.tanX);
             Uniform3f(loc("glow"), glow.x, glow.y, glow.z);
             Uniform3f(loc("lens"), env->focus + env->radius, effects * env->blur, 0);
             Uniform3f(loc("grade"), prefs.lighting < 2 ? env->tone : 1, effects * env->sharpen, 0);

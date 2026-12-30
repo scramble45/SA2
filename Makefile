@@ -57,6 +57,7 @@ data:
 check: native fly.toml
 	python3 tools/server_contract.py
 	python3 tests/test_lighting.py
+	python3 tests/test_fog_source.py
 	python3 tests/test_light_volume.py
 	$(CXX) $(FLAGS) -Iclient tests/light_volume.cpp -o build/test-light-volume
 	cd build && ./test-light-volume
@@ -124,6 +125,9 @@ check-hosting: package-server
 build/test-visuals: tests/render-physics.cpp $(CLIENT) $(SHARED) | build
 	$(CXX) $(FLAGS) -Iclient $< -o $@ $$(sdl2-config --cflags --libs) -lGL -lcurl
 .PHONY: check-render
-check-render: build/test-visuals
+build/test-lighting: tests/lighting.cpp $(CLIENT) $(SHARED) | build
+	$(CXX) $(FLAGS) -Iclient $< -o $@ $$(sdl2-config --cflags --libs) -lGL
+check-render: build/test-visuals build/test-lighting
 	mkdir -p build/captures
+	cd build && SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./test-lighting
 	cd build && SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./test-visuals
