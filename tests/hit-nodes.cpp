@@ -224,6 +224,48 @@ static void pointAt(Fighter &shooter, Vec target) {
     shooter.pitch = std::atan2(delta.z, std::hypot(delta.x, delta.y));
 }
 
+static void movingTarget(World world, const Navigation &nav, HitTables &tables) {
+    world.boxes.clear();
+    world.cover.clear();
+    for (int team : {0, 1}) {
+        Match m(world, nav, 100, 0);
+        m.hitTables = &tables;
+        assert(m.join(1, "Shooter", team) && m.join(2, "Runner", 17 - team));
+        auto &s = m.players.at(1), &t = m.players.at(2);
+        s.primary = 2;
+        m.spawn(s);
+        s.zoom = s.desiredZoom = 1;
+        s.pos = {};
+        t.pos = {1600, 0, 0};
+        t.shield = t.pitch = 0;
+        t.yaw = pi;
+        t.vel = {0, groundSpeed, 0};
+        for (int i = 0; i <= Fighter::maxRewind; ++i) {
+            m.ticks = 12 + i;
+            m.sampleHitPose(t);
+            if (!i)
+                pointAt(s, t.pos + t.pose.centers[0]);
+            if (i < Fighter::maxRewind)
+                t.pos = t.pos + t.vel * dt;
+        }
+        Vec dir = look(s.yaw, s.pitch);
+        for (int time : {-1, 11, 24, 25}) {
+            s.action.viewTick = time;
+            assert(!m.traceShot(s, dir).target);
+        }
+        s.action.viewTick = 12;
+        assert(m.traceShot(s, dir).target == &t);
+        world.boxes = {{{800,-40,0}, {810,40,250}}};
+        assert(!m.traceShot(s, dir).target);
+        world.boxes.clear();
+        auto current = t.pos;
+        m.fire(s);
+        assert(s.hits == 1 && s.kills == 1 && (t.pos-current).len() == 0);
+        m.spawn(t);
+        assert(!t.atTick(12, m.ticks));
+    }
+}
+
 static void crossCounter(HitTables &tables) {
     const std::string dir = "build/assets/maps/CrossCounter/";
     World world(dir + "warehouse.txt");
@@ -370,6 +412,7 @@ int main() {
     HitTables tables;
     tables.load("build/assets");
     assert(tables.enabled);
+    movingTarget(world, nav, tables);
     crossCounter(tables);
     bothTeams(world, nav, tables);
     stackedShots(world, nav, tables);

@@ -67,6 +67,8 @@ Servers advertise `G4` in the welcome line. A client requesting `CQ_G400` can se
 
 The server includes `HN1` in its welcome only when both skeletal damage tables are loaded. No client opt-in is required. Damage and impact positions use the existing hit event format.
 
+When the welcome advertises `VT1`, a client can append `VT1 <tick>` to a Fire input. The tick is the last displayed estimate of remote match time, rounded to the nearest simulation step. Remote time follows the same interpolation curve as the displayed positions. The server checks firearm rays against its own recorded positions and skeletal centers for that tick, up to 12 simulation steps (200 ms) old. It ignores times beyond the latest snapshot sent to that peer. Missing history, old inputs and peers without the extension use current poses. Spawn clears pose history. Current health, teams, protection, ammo, fire timers, map collision and damage remain authoritative. Projectiles and melee use their normal simulation.
+
 The replacement server sends `SN_Landing <player> <level>` once on a dry landing from at least 310 units. Level 1 triggers the camera and normal damage feedback. Level 2 adds a local fall voice in place of pain. Level 3 makes that voice audible to nearby players. Older clients ignore this notification.
 
 A server advertising `BW1` accepts `CQ_BulletWhip`. It sends that listener `SN_BulletWhip x y z` for an unobstructed enemy shot passing within 100 units of the listener. The vector is the offset from the listener's ear to the closest point on the ray. The server uses the firing tick's spread direction. It sends no shooter position or identity. Clients without the flyby bank skip the request.

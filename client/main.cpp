@@ -16,7 +16,7 @@ using namespace sa;
 struct RoomSession {
     Connection stream;
     int id = 0;
-    bool sight = false, awards = false, impacts = false, grenades = false;
+    bool sight = false, awards = false, impacts = false, grenades = false, viewTime = false;
     explicit RoomSession(const Master &master) : stream(master) {}
 };
 struct Game {
@@ -29,7 +29,9 @@ struct Game {
     std::map<int, int> feet;
     LocalSteps localSteps;
     FootContacts contacts;
-    bool serverAwards = false;
+    bool serverAwards = false, viewTime = false;
+    RemoteClock remoteClock;
+    int displayedTick = -1;
     KillAwards fallback;
     AwardQueue announcements;
     KillAwards::Index award = KillAwards::None;
@@ -242,6 +244,7 @@ struct Game {
         if (session.id) {
             id = session.id;
             sendSight = session.sight;
+            viewTime = session.viewTime;
             serverAwards = session.awards;
             serverImpacts = session.impacts;
             grenadeEnabled = session.grenades;
@@ -497,7 +500,9 @@ struct Game {
             stream.output += joinRequest;
             std::string capability;
             while (in >> capability)
-                if (capability == "SP1")
+                if (capability == "VT1")
+                    viewTime = true;
+                else if (capability == "SP1")
                     stream.output += "CQ_Spread\n";
                 else if (capability == "ADS1" && ((view.hasSight && view.fullM4) || view.hasCM))
                     sendSight = true;
@@ -1013,6 +1018,9 @@ struct Game {
         }
         if (!state.count(id))
             return false;
+        remoteClock.receive(tick, clock - updated, newRound);
+        if (newRound)
+            displayedTick = -1;
         for (auto it = shown.begin(); it != shown.end();)
             it = state.count(it->first) ? std::next(it) : shown.erase(it);
         for (auto &[pid, p] : state)
@@ -1163,7 +1171,10 @@ struct Game {
     void input(int keys) {
         Input i{++seq, keys, yaw, aimPitch()};
         std::ostringstream out;
-        out << "I " << seq << ' ' << keys << ' ' << yaw << ' ' << i.pitch << "\n";
+        out << "I " << seq << ' ' << keys << ' ' << yaw << ' ' << i.pitch;
+        if (viewTime && displayedTick >= 0 && (keys & Fire))
+            out << " VT1 " << displayedTick;
+        out << '\n';
         stream.output += out.str();
         bool ready = !end && self.hp && self.sniper() && selected == M4A1 && !grenadeSelected &&
                      !self.draw && !self.reload && clock - shot >= self.item().interval;
@@ -1305,6 +1316,7 @@ struct Game {
         lastCamera = camera;
         lastCamera.pitch += kick;
         view.scene(camera, ratio, kick, sceneClock.sample(tick, clock, updated), clock, widening, roll);
+        displayedTick = int(std::round(remoteClock.sample(clock - updated)));
         AimPick pick{camera.eye(), look(camera.yaw, camera.pitch + kick), self.team};
         float elapsed = std::clamp(clock - grenades.received, 0.f, .05f);
         for (auto &[pid, p] : pawns)
@@ -1910,6 +1922,7 @@ int main(int argc, char **argv) try {
                     if (g.nextMap && playing && !quit) {
                         session->id = g.id;
                         session->sight = g.sendSight;
+                        session->viewTime = g.viewTime;
                         session->awards = g.serverAwards;
                         session->impacts = g.serverImpacts;
                         session->grenades = g.grenadeEnabled;

@@ -171,6 +171,7 @@ struct HitEvent {
 struct Input {
     int seq = 0, keys = 0;
     float yaw = 0, pitch = 0;
+    int viewTick = -1; // Optional VT1 time of the rendered remote players
 };
 // SA2Game.u Default__SA2Pawn. Coordinates are UE units at the pawn's feet.
 constexpr float pawnRadius = 24, standingHeight = 128, crouchHeight = 108, stepHeight = 28;

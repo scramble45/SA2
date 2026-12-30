@@ -56,10 +56,12 @@ struct Peer : net::Stream {
     }
     int requests = 0, mapID = 1, character = -1;
     std::deque<Input> queue;
+    int lastSnapshot = -1;
     Clock::time_point last = Clock::now();
     Peer(net::Socket fd, int id) : Stream(fd), id(id) {}
     void resetInput() {
         sequence = stale = 0;
+        lastSnapshot = -1;
         queue.clear();
     }
     void applyInput(Fighter &p) {
@@ -220,7 +222,7 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 R1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1 PT1 CM1 WX1" +
+                    c.output += "W " + std::to_string(c.id) + " SP1 R1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1 PT1 CM1 WX1 VT1" +
                                 (lock ? "" : " LC1") +
                                 (!objectives.empty() ? " B1 B2" : "") + (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
@@ -643,11 +645,18 @@ int main(int argc, char **argv) try {
                 Input a;
                 int allowed = 8191 | (c.sendGrenades ? SelectG400 : 0) |
                               (c.bomb ? Match::objectiveUse : 0);
-                if (!(in >> a.seq >> a.keys >> a.yaw >> a.pitch) || in >> extra ||
+                if (!(in >> a.seq >> a.keys >> a.yaw >> a.pitch) ||
                     a.seq <= c.sequence || a.keys < 0 || (a.keys & ~allowed) ||
                     !std::isfinite(a.yaw) || !std::isfinite(a.pitch) || std::abs(a.pitch) > 1.56f ||
                     std::abs(a.yaw) > 6.29f || c.queue.size() >= 80)
                     return false;
+                if (in >> extra) {
+                    if (extra != "VT1" || !(a.keys & Fire) || !(in >> a.viewTick) ||
+                        a.viewTick < 0 || in >> extra)
+                        return false;
+                    if (a.viewTick > c.lastSnapshot)
+                        a.viewTick = -1;
+                }
                 c.sequence = a.seq;
                 c.queue.push_back(a);
                 return true;
@@ -762,6 +771,7 @@ int main(int argc, char **argv) try {
                         if (room.sites)
                             c.output += room.bombState(id);
                         c.output += snap;
+                        c.lastSnapshot = room.ticks;
                         if (c.sendM16 && m16Mask) {
                             c.output.pop_back();
                             c.output += " M16 " + std::to_string(m16Mask) + "\n";

@@ -78,6 +78,21 @@ struct Fighter : Pawn {
     BombRound::Kit kit = BombRound::Standard;
     unsigned killFlags = 0;
     HitSkeleton::Pose pose;
+    // 200 ms of server poses, scoped to one life. The client can only
+    // select a recent time. World geometry and damage stay authoritative.
+    struct Frame {
+        int tick = -1;
+        Vec position;
+        HitGeometry::Centers nodes;
+    };
+    static constexpr int maxRewind = 12;
+    std::array<Frame, maxRewind + 1> history{};
+    const Frame *atTick(int tick, int now) const {
+        if (tick < 0 || tick >= now || now - tick > maxRewind)
+            return nullptr;
+        const Frame &f = history[tick % history.size()];
+        return f.tick == tick ? &f : nullptr;
+    }
     G400Hand grenade;
     bool holdingG400 = false, hasG400 = true;
     int seen = 0;
@@ -181,6 +196,7 @@ struct Match {
     }
     void spawn(Fighter &p) {
         p.pose = {};
+        p.history = {};
         auto &starts = world.starts[p.team];
         size_t first = rng() % starts.size();
         auto s = starts[first];
@@ -466,10 +482,12 @@ struct Match {
         int node = -1;
     };
     void sampleHitPose(Fighter &p) {
-        if (hitTables)
+        if (hitTables) {
             hitTables->forPawn(p).sample(p.pose, p, ticks * dt, world,
                                          p.holdingG400 ? int(p.grenade.stage) : -1,
                                          p.grenade.ticks * dt);
+            p.history[ticks % p.history.size()] = {ticks, p.pos, p.pose};
+        }
     }
     Impact traceShot(const Fighter &p, Vec dir, bool emitCover = false,
                      std::vector<Impact> *contacts = nullptr) {
@@ -517,7 +535,10 @@ struct Match {
                     sampleHitPose(t);
                 float distance = best.distance;
                 const auto &geometry = hitTables->forPawn(t);
-                if (auto *node = geometry.trace(t.pose, o - t.pos, dir, distance))
+                auto *frame = p.bot || p.weapon == Gurkha ? nullptr : t.atTick(p.action.viewTick, ticks);
+                const auto &nodes = frame ? frame->nodes : static_cast<const HitGeometry::Centers &>(t.pose);
+                Vec origin = o - (frame ? frame->position : t.pos);
+                if (auto *node = geometry.trace(nodes, origin, dir, distance))
                     candidate = {&t, distance, node->factor, node->location, false,
                                  int(node - geometry.nodes.data())};
             } else {

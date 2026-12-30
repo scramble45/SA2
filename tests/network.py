@@ -52,6 +52,7 @@ with ExitStack() as stack:
             option += f'CQ_MG1\nCQ_PT1\nCQ_Secondary {secondary}\n'
         sock.sendall(f'SA2R4 {name}\n{option}CQ_CreateRoom {room} 1 -1\n'.encode())
         welcome = expect(stream, b'W')
+        assert b'VT1' in welcome
         assert b'SP1' in welcome and b'BW1' in welcome and b'BI1' in welcome and b'BD1' in welcome and b'KI1' in welcome and b'KA1' in welcome
         if target == address and (build / 'assets/hit-nodes/Male.nodes').is_file():
             assert b'HN1' in welcome
@@ -131,7 +132,8 @@ with ExitStack() as stack:
     rifle, rifle_stream = join('Sight', 'CMUser', primary='CM901', secondary='B93R')
     ready = expect(rifle_stream, b'S')
     assert ready[21:23] == [b'30', b'150'] and ready[-4:] == [b'CM1', b'1', b'PT1', b'3']
-    rifle.sendall(b'CQ_ADS1 2\nI 1 64 0 0\n')
+    observed = int(ready[1])
+    rifle.sendall(f'CQ_ADS1 2\nI 1 64 0 0 VT1 {observed}\n'.encode())
     until(rifle_stream, lambda line: b'CM1 1 PT1 3 ADS1 1 1' in line and int(line.split()[21]) < 30)
     observer, observer_stream = join('Sight', 'Legacy')
     assert b'CM1' not in expect(observer_stream, b'S')

@@ -522,6 +522,24 @@ struct Reticle {
 
 // Evaluate the same response curve from a fixed origin between two server
 // snapshots. Sampling it more often never changes the path of another player.
+inline float remoteWeight(float elapsed) {
+    return std::exp(-21.f * std::max(0.f, elapsed));
+}
+
+// Carry the displayed match time through exactly the same smoothing as
+// remote positions. The client reports time only, never a target or hit.
+struct RemoteClock {
+    int tick = -1;
+    float from = 0;
+    float sample(float elapsed) const {
+        return tick + (from - tick) * remoteWeight(elapsed);
+    }
+    void receive(int next, float elapsed, bool reset) {
+        from = reset || tick < 0 || next < tick || next - tick > 12 ? float(next) : sample(elapsed);
+        tick = next;
+    }
+};
+
 struct RemotePose {
     Vec pos;
     float yaw = 0, pitch = 0;
@@ -541,7 +559,7 @@ struct RemotePose {
         pitch = next.pitch;
     }
     Pawn sample(const Pawn &target, float elapsed) const {
-        float k = std::exp(-21.f * std::max(0.f, elapsed));
+        float k = remoteWeight(elapsed);
         Pawn frame = target;
         frame.pos = target.pos + (pos - target.pos) * k;
         frame.yaw += std::remainder(yaw - target.yaw, 2 * pi) * k;

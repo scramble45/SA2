@@ -468,6 +468,23 @@ int main() {
     assert(camera.sample(p, 1).eye().z == start.z - 20);
     p.pos = {400, 0, 0};
     assert(camera.sample(p, .1f).pos.x == 400);
+    {
+        RemoteClock clock;
+        RemotePose displayed;
+        Pawn runner;
+        for (int i = 0; i < 30; i += 3) {
+            Pawn last = runner;
+            runner.pos.y = groundSpeed * i * dt;
+            clock.receive(i, .05f, !i);
+            displayed.receive(runner, i ? &last : nullptr, .05f);
+            for (float age : {0.f, .01f, .025f, .04f, .05f}) {
+                float target = displayed.sample(runner, age).pos.y;
+                assert(std::abs(clock.sample(age) * groundSpeed * dt - target) < .001f);
+            }
+        }
+        clock.receive(0, .05f, true);
+        assert(clock.sample(.02f) == 0);
+    }
     RemotePose pose;
     p.yaw = pi - .03f;
     pose.receive(p, nullptr, 0);
