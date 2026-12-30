@@ -113,6 +113,8 @@ For the TRG21, use v0.1.27 game data and a server advertising SR1. Merge the upd
 
 ## Graphics and upgrades
 
+For v0.1.75, keep the v0.1.74 game files and merge the private `SA2-Update-v0.1.75.zip` into the installation root on Linux or Windows. Install the new client separately. The update adds local lighting for characters and weapons, scope glass and the original environment captures. The client falls back to simpler lighting and lens shading without these optional files. A full v0.1.75 installation already includes them.
+
 For v0.1.74, install the updated client and matching private game files on each machine. If you already have the full v0.1.73 data, extract `SA2-Update-v0.1.74.zip` alongside the existing `build` folder, merging folders and replacing changed files. This data update includes the weapons, CM901 attachment materials, combat HUD, and corrected ramp, wall and floor collision. It leaves the executable, configuration and settings alone. Without matching collision files, your client can disagree with the server about where you can walk.
 
 In **Options → Graphics → Max FPS**, choose **Uncapped** and press **Apply** to remove the client frame limit. New installs use 62 FPS. **High** and **Medium** lighting keep more detail on bright surfaces when the graphics driver supports floating-point rendering. The v0.1.6 lighting changes work with the v0.1.5 data files.

@@ -1,6 +1,7 @@
 // Render a black plane at known depths to isolate the actual GLSL scattering result.
 #include "particles.hpp"
 #include "water.hpp"
+#include "optics.hpp"
 #include <cassert>
 using namespace sa;
 
@@ -23,6 +24,61 @@ static void plane(Post &post, Environment &env, float eye, float distance, doubl
     env.atmosphere(eye);
     post.apply(&env);
 }
+static void testOptics() {
+    using O = Optics;
+    assert(O::identify("TRG21/weapon", 5, 324) == O::Scope);
+    assert(O::identify("TRG21/weapon", 6, 270) == O::Scope);
+    assert(O::identify("TRG21/weapon", 6, 264) == O::None);
+    assert(O::identify("primaries/PSG1/weapon", 4, 216) == O::PSG);
+    assert(O::identify("primaries/SSG69/held", 5, 54) == O::SSG);
+    assert(O::identify("primaries/WinchesterM73/weapon", 5, 270) == O::Scope);
+    assert(O::identify("primaries/Dragunov/held", 4, 270) == O::Scope);
+    assert(O::identify("primaries/M870/weapon", 4, 270) == O::None);
+    O glass("assets/");
+    O fallback("assets/missing/");
+    assert(fallback.centers.empty());
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glDisable(GL_DEPTH_TEST);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_NORMAL_ARRAY);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    Vertex triangle[] = {{{-1,-1,-.9f},{0,0,1},0,0}, {{3,-1,-.9f},{0,0,1},2,0},
+                         {{-1,3,-.9f},{0,0,1},0,2}};
+    auto pixels = [&](Optics &o, float yaw) {
+        glLoadIdentity();
+        glRotatef(yaw,0,1,0);
+        o.camera();
+        glLoadIdentity();
+        glClear(GL_COLOR_BUFFER_BIT);
+        o.draw(O::Scope, triangle, 3);
+        std::array<unsigned char, 64*64*3> rgb{};
+        glReadPixels(0,0,64,64,GL_RGB,GL_UNSIGNED_BYTE,rgb.data());
+        assert(glGetError() == GL_NO_ERROR);
+        return rgb;
+    };
+    assert(pixels(fallback, 0) != pixels(fallback, 90));
+    if (!glass.centers.empty()) {
+        glass.eye = glass.centers.front();
+        auto initial = pixels(glass, 0);
+        assert(initial != pixels(glass, 90));
+        assert(initial == pixels(glass, 0));
+        glass.eye = glass.centers.back();
+        assert(initial != pixels(glass, 0));
+    }
+    for (auto optic : {O::Open, O::Reflex}) {
+        glClear(GL_COLOR_BUFFER_BIT);
+        glass.draw(optic, triangle, 3, 1);
+        auto dot = sample();
+        assert(dot.x > .85f && dot.y < .4f && dot.z < .15f);
+    }
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDisableClientState(GL_NORMAL_ARRAY);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+}
+
 static void testFireLights() {
     FireLights lights;
     FireLights::Light light{};
@@ -360,6 +416,7 @@ int main(int, char **) {
         testFireLights();
         testWater();
         testHighlights();
+        testOptics();
     }
     SDL_GL_DeleteContext(context);
     SDL_DestroyWindow(window);

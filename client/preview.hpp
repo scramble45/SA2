@@ -9,6 +9,7 @@ struct Preview : PoseBank {
     static constexpr int newRifles = 13, newBlades = newRifles + std::size(primaries);
     std::array<Model, newBlades + std::size(blades) - 1> props;
     std::unique_ptr<RifleSight> reflex;
+    std::unique_ptr<Optics> optics;
     std::vector<Matrix> current;
     std::vector<Vertex> output;
     int family = -1, weapon = -2;
@@ -77,6 +78,9 @@ struct Preview : PoseBank {
                 ? std::string("melee/") + blades[slot - newBlades + 1].item.name + "/weapon"
                 : slot >= newRifles ? std::string("primaries/") + primaries[slot - newRifles].item.name + "/held"
                                      : models[slot]);
+        if (!optics)
+            optics = std::make_unique<Optics>("assets/maps/Lobby/");
+        Optics::Binding binding(*optics, {});
         auto &m = current.back();
         float pose[] = {m[0], m[4], m[8],  0, m[1], m[5], m[9],  0,
                         m[2], m[6], m[10], 0, m[3], m[7], m[11], 1};

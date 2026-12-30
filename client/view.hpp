@@ -9,6 +9,7 @@
 #include "locomotion.hpp"
 #include "materials.hpp"
 #include "particles.hpp"
+#include "optics.hpp"
 #include "ragdoll.hpp"
 #include "render.hpp"
 #include "shared.hpp"
@@ -22,6 +23,7 @@
 namespace sa {
 struct Batch {
     GLuint tex = 0, detail = 0, reflection = 0;
+    Optics::Lens lens = Optics::None;
     bool masked = false, eye = false, metal = false, hair = false;
     std::shared_ptr<FaceProgram> shader;
     std::vector<Vertex> vertices;
@@ -52,6 +54,7 @@ inline Model load(const std::string &name) {
         if (n > 3000000 || n % 3 || !w || !h || w > 4096 || h > 4096)
             throw std::runtime_error("Invalid model " + name);
         Batch b;
+        b.lens = Optics::identify(name, model.size(), n);
         std::vector<unsigned char> pixel(w * h * 3);
         readBytes(in, pixel.data(), pixel.size());
         if (model.size() < materialCount) {
@@ -127,6 +130,10 @@ inline Model load(const std::string &name) {
 inline void drawBatch(const Batch &b, const Vertex *v = nullptr) {
     if (!v)
         v = b.vertices.data();
+    if (b.lens != Optics::None && Optics::active) {
+        Optics::active->draw(b.lens, v, b.vertices.size());
+        return;
+    }
     glBindTexture(GL_TEXTURE_2D, b.tex);
     glVertexPointer(3, GL_FLOAT, sizeof(Vertex), &v->pos);
     glNormalPointer(GL_FLOAT, sizeof(Vertex), &v->norm);
@@ -292,6 +299,7 @@ struct LevelView {
     Particles particles;
     LightVolume volume;
     ActorLights actorLights;
+    Optics optics;
     using Select = void(APIENTRY *)(GLenum);
     Select active = (Select)SDL_GL_GetProcAddress("glActiveTexture");
     Select client = (Select)SDL_GL_GetProcAddress("glClientActiveTexture");
@@ -305,7 +313,7 @@ struct LevelView {
         glDeleteTextures(1, &atlas);
         glDeleteTextures(textures.size(), textures.data());
     }
-    explicit LevelView(std::string path) : volume(path), actorLights(path) {
+    explicit LevelView(std::string path) : volume(path), actorLights(path), optics(path) {
         if (!active || !client)
             throw std::runtime_error("OpenGL multitexture is required");
         glEnableClientState(GL_VERTEX_ARRAY);
@@ -629,56 +637,11 @@ struct Hands {
 // reload. Each sleeve keeps its own PSK point order and bind-space offsets.
 // Collimated reticle. Only fragments of the rear lens can emit the dot,
 // and opaque geometry nearer to the camera still wins the depth test.
-struct ReflexGlass : Program {
-    GLint brightness, openLoc;
-    ReflexGlass() {
-        link(R"glsl(
-#version 120
-varying vec3 ray;
-varying vec3 local;
-uniform float powered;
-uniform bool openSight;
-void main() {
-    bool rear = openSight || local.x < -4.70;
-    float edge = smoothstep(1.05, 1.66, length(local.yz - vec2(0., 11.124)));
-    float sampling = max(.00001, fwidth(ray.x / max(.01, -ray.z)));
-    float angle = length(ray.xy) / max(.01, -ray.z);
-    float radius = openSight ? max(.00088, 1.08 * sampling) : max(.00062, .76 * sampling);
-    float core = 1. - smoothstep(radius - .5 * sampling, radius + .5 * sampling, angle);
-    float halo = exp(-angle * angle / (radius * radius * 5.));
-    float energy = rear ? powered * min(1., core + .24 * halo) : 0.;
-    vec3 coating = mix(vec3(.29, .51, .58), vec3(.49, .66, .81), edge);
-    float opacity = rear ? .014 : .018 + .11 * edge;
-    vec3 red = vec3(1., .06 + .15 * core, .035);
-    gl_FragColor = vec4(mix(coating, red, smoothstep(0., .08, energy)), max(opacity, energy));
-}
-)glsl", R"glsl(
-#version 120
-varying vec3 ray;
-varying vec3 local;
-void main() {
-    local = gl_Vertex.xyz;
-    ray = (gl_ModelViewMatrix * gl_Vertex).xyz;
-    gl_Position = ftransform();
-}
-)glsl");
-        brightness = GetUniformLocation(program, "powered");
-        openLoc = GetUniformLocation(program, "openSight");
-    }
+struct ReflexGlass {
     void draw(const Batch &glass, float amount, bool open = false) {
-        glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glDisable(GL_LIGHTING);
-        glDisable(GL_ALPHA_TEST);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDepthMask(GL_FALSE);
-        UseProgram(program);
-        Uniform1i(openLoc, open);
-        Uniform1f(brightness, std::clamp((amount - .7f) * 5.f, 0.f, 1.f));
-        glVertexPointer(3, GL_FLOAT, sizeof(Vertex), &glass.vertices[0].pos);
-        glDrawArrays(GL_TRIANGLES, 0, glass.vertices.size());
-        UseProgram(0);
-        glPopAttrib();
+        if (Optics::active)
+            Optics::active->draw(open ? Optics::Open : Optics::Reflex, glass.vertices.data(),
+                                 glass.vertices.size(), amount);
     }
 };
 
@@ -1162,7 +1125,9 @@ struct View {
     FaceProgram volumeProgram;
     struct ActorLighting {
         FaceProgram *previous = FaceProgram::environment;
-        ActorLighting(View &view, Vec pos, const Pawn *firstPerson = nullptr, bool pawn = true, int id = 0) {
+        Optics::Binding optics;
+        ActorLighting(View &view, Vec pos, const Pawn *firstPerson = nullptr, bool pawn = true, int id = 0)
+            : optics(view.level.optics, pos) {
             glPushAttrib(GL_LIGHTING_BIT);
             FaceProgram::environment = nullptr;
             view.actorLight(pos, firstPerson, pawn, firstPerson ? firstPerson->id : id);
@@ -1260,6 +1225,7 @@ struct View {
         glRotatef(roll * 180 / pi, 1, 0, 0);
         glRotatef((p.pitch + kick) * 180 / pi, 0, 1, 0);
         glRotatef(-p.yaw * 180 / pi, 0, 0, 1);
+        level.optics.camera();
         Vec eye = p.eye();
         glTranslatef(-eye.x, -eye.y, -eye.z);
         glLightfv(GL_LIGHT0, GL_POSITION, dir);

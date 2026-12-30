@@ -187,6 +187,8 @@ def inventory(root=ROOT):
             for part in ("arms", "soldier"):
                 add(f"{weapon}/{prefix}{part}.frames")
     add("water.bin")
+    if (root / ASSETS / "optic-glass.bin").exists():
+        add("optic-glass.bin")
     for name in maps + list(SCENES):
         prefix = "" if name == maps[0] else "maps/" + name + "/"
         add(prefix + "warehouse.bin")
@@ -194,6 +196,8 @@ def inventory(root=ROOT):
         add(prefix + "light-volume.bin")
         if (root / ASSETS / (prefix + "actor-lights.bin")).exists():
             add(prefix + "actor-lights.bin")
+        if (root / ASSETS / (prefix + "optic-probes.bin")).exists():
+            add(prefix + "optic-probes.bin")
         with add(prefix + "particles.txt").open(encoding="ascii") as table:
             magic, layers, _ = table.readline().split()
             if magic != "PS01" or not 0 <= int(layers) <= 64:
