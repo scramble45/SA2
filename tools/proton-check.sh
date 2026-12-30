@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 proton=${PROTON_DIR:-"$HOME/.local/share/Steam/compatibilitytools.d/Proton-GE Latest"}
-game="$PWD/work/SuddenAttack2"
+game=${SA2_GAME_DIR:-"$PWD/work/SuddenAttack2"}
 case "${1:-}" in
     launcher) exe=SuddenAttack2.exe ;;
     win32) exe=Binaries/Win32/SA2.exe ;;
@@ -14,6 +14,14 @@ case "${1:-}" in
     *) echo 'Usage: tools/proton-check.sh launcher|win32|win64|local-lobby|local-lobby32|windows-check [game arguments...]' >&2; exit 2 ;;
 esac
 test -x "$proton/proton" && test -d "$game/Binaries" || { echo "Missing Proton or game files" >&2; exit 1; }
+redists=()
+if [[ ${SA2_STEAM_REDIST:-0} == 1 ]]; then
+    base=${STEAM_REDIST_DIR:-"$HOME/.local/share/Steam/steamapps/common/Steamworks Shared/_CommonRedist"}
+    for part in DirectX/Jun2010 vcredist/{2010,2012,2013}; do
+        test -d "$base/$part" || { echo "Missing Steam runtime $part" >&2; exit 1; }
+        redists+=(--ro-bind "$base/$part" "/redist/$part")
+    done
+fi
 case ${SA2_WINDOWS_VERSION:-} in
     ""|win7|win8|win81|win10|win11) ;;
     *) echo "Unsupported Windows compatibility profile" >&2; exit 2 ;;
@@ -63,9 +71,29 @@ exec bwrap --die-with-parent --new-session --unshare-all --hostname localhost --
     --setenv STEAM_COMPAT_CLIENT_INSTALL_PATH /local/steam \
     --setenv SteamAppId 0 --setenv SteamGameId 0 --setenv PROTON_LOG 1 \
     --setenv SA2_WINDOWS_VERSION "${SA2_WINDOWS_VERSION:-}" \
+    --setenv SA2_C_DRIVE "${SA2_C_DRIVE:-0}" "${redists[@]}" \
     --setenv PROTON_LOG_DIR /local "${graphics[@]}" \
     xvfb-run -a -s '-screen 0 1280x800x24' /bin/bash -c '
     ip address show lo
+    if [[ -d /redist ]]; then
+        setup_runtime() {
+            local name=$1
+            shift
+            mkdir -p "/local/setup/$name"
+            echo "Checking Steam runtime $name"
+            if ! PROTON_LOG_DIR="/local/setup/$name" timeout 150 /local/proton/proton run "$@" \
+                     > "/local/setup/$name/installer.log" 2>&1; then
+                echo "Installation of $name failed. See setup/$name."
+                exit 1
+            fi
+        }
+        setup_runtime DirectX /redist/DirectX/Jun2010/DXSETUP.exe /silent
+        for year in 2010 2012 2013; do
+            for arch in x86 x64; do
+                setup_runtime "VC-$year-$arch" "/redist/vcredist/$year/vcredist_$arch.exe" /quiet /norestart
+            done
+        done
+    fi
     if [[ -n $SA2_WINDOWS_VERSION ]]; then
         mkdir /local/profile
         if ! PROTON_LOG_DIR=/local/profile timeout 90 /local/proton/proton run winecfg -v "$SA2_WINDOWS_VERSION" > /local/profile.log 2>&1 ||
@@ -96,8 +124,20 @@ exec bwrap --die-with-parent --new-session --unshare-all --hostname localhost --
         echo "Windows control reached the directory on 127.0.0.1:7450"
         cd /local/game
     fi
-    cd "$(dirname "$1")"
-    exe="$PWD/$(basename "$1")"
+    exe=$1
+    if [[ $SA2_C_DRIVE == 1 ]]; then
+        if ! test -d /local/pfx/pfx/drive_c; then
+            mkdir -p /local/setup/prefix
+            PROTON_LOG_DIR=/local/setup/prefix timeout 90 /local/proton/proton run winecfg -v \
+                > /local/setup/prefix/init.log 2>&1 || exit 1
+        fi
+        install=/local/pfx/pfx/drive_c/SuddenAttack2
+        cp -R --reflink=auto /local/game "$install" || exit 1
+        exe="$install/${1#/local/game/}"
+        echo "Testing a private C: installation"
+    fi
+    cd "$(dirname "$exe")" || exit 1
+    game_root=$PWD
     shift
     /local/proton/proton run "$exe" "$@" > /local/stdout 2>&1 &
     p=$!
@@ -112,9 +152,9 @@ exec bwrap --die-with-parent --new-session --unshare-all --hostname localhost --
     grep -hiE "error|warning|Sudden|SA2" /local/windows.* | sort -u
     tail -c 800 /local/stdout
     if [[ $exe == */SA2-Startup-Check.exe ]]; then
-        cat /local/game/SA2-check-*.txt
-        grep -q "^Additional TCP connections:" /local/game/SA2-check-*.txt || exit 1
-        grep -q "^Additional TCP connections: 0" /local/game/SA2-check-*.txt && exit 3
+        cat "$game_root"/SA2-check-*.txt
+        grep -q "^Additional TCP connections:" "$game_root"/SA2-check-*.txt || exit 1
+        grep -q "^Additional TCP connections: 0" "$game_root"/SA2-check-*.txt && exit 3
     fi
     if test -f /local/server.log; then
         kill -0 "$server" || { echo "Server stopped. Test inconclusive."; exit 1; }

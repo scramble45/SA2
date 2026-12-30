@@ -112,3 +112,30 @@ In five Win64 runs (default, win7, win8 and both directory comparisons), the unh
 | Launch input and error dialog | `ev_8a290536baea155b26b0c35c565b5c025353978971e0f462a4c759b158d0b003` |
 | Build file lookup | `ev_6fc72a8c9cb2a5a9f686e9197161193a8df419d2b0431e584a8102c50ff56786` |
 | Child architecture, service options and working directory | `ev_6eaaf93694876a7a06bb4bcbbaa7e520716acb7f8618c1e89233976e620be0d9` |
+
+## Clean Proton install and legacy runtimes
+
+7-Zip extracted all 1,134 files (9,223,374,631 bytes) from a fresh copy of build 00052 without an integrity error. A byte comparison against the existing installation found only log differences. A separate test copied the clean game into a disposable Proton C: drive and checked the path actually loaded in the Proton log.
+
+The optional runtime test uses installers from an existing Steamworks Shared installation. It runs DirectX June 2010 and the x86 and x64 Visual C++ 2010, 2012 and 2013 installers in the new, offline prefix. Set `STEAM_REDIST_DIR` to the directory containing `DirectX` and `vcredist` if Steam is installed elsewhere. These tests use the game's bundled PhysX libraries. The system and normal Steam prefixes are unchanged.
+
+```sh
+# See the local lobby prerequisites above. Use a fresh output directory.
+7z x -aos -owork/stock-windows/game-media SuddenAttack2.7z
+export SA2_GAME_DIR="$PWD/work/stock-windows/game-media/SuddenAttack2"
+export SA2_C_DRIVE=1
+# Use your render node for DXVK, or omit this line for WineD3D.
+export SA2_RENDER_NODE=/dev/dri/renderD128
+SA2_STEAM_REDIST=1 tools/proton-check.sh local-lobby
+```
+
+Each C: test can use about 11 GB. The command prints the disposable run directory. Use `windows-check --root` or `windows-check --win32 --root` instead of `local-lobby` to collect the child process status. Omit `SA2_STEAM_REDIST` for the control installation.
+
+| GE-Proton11-20 on C: | Child status | First CodeMon Error | TCP connections after control |
+| --- | --- | ---: | ---: |
+| Win32 | `0x1` | 1101 ms | 0 |
+| Win32 with redistributables | `0x1` | 901 ms | 0 |
+| Win64 | `0xc0000005` | 901 ms | 0 |
+| Win64 with redistributables | `0xc0000005` | 1302 ms | 0 |
+
+None of the four game processes logged a module import error or wrote a UE3 game log. In an additional Win64 run with the redistributables, the packaged Windows control client completed a real directory request on the local Warehouse server. A direct launch of the original Win64 executable in the same prefix, without the checker, showed the CodeMon dialog and produced zero additional TCP accepts. These results narrow the startup issue. They do not establish retail server compatibility or explain the underlying CodeMon failure.
