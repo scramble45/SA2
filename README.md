@@ -1,46 +1,16 @@
 # SA2 server
 
-The dedicated server lists open matches and runs team deathmatch for up to 16 players per room. One process hosts up to 16 rooms with a total of 64 concurrent connections including lobby lookups. The native Linux build and Windows x64 build under Proton can share a match. The new programs use the [SA2R4 protocol](docs/protocol.md), with game data converted locally from build 00052 / revision 100701.
+An independently developed, community-driven reimplementation of the Sudden Attack 2 client and multiplayer server for game preservation and interoperability. Original game assets are required and are not distributed through this repository.
 
-## Play
+Play on **13 maps** with **18 characters** and up to **16 players per room**. The server balances teams and can fill open slots with bots. The current weapons are the M4A1, USP45 and Gurkha.
 
-With the programs and assets installed, run one command from the project folder. The launcher requires Python 3.11 or newer. Use `play.cmd` in place of `./play.sh` on Windows.
+You need the replacement client and game data converted from build 00052. Only the [SA2R4 protocol](docs/protocol.md) is supported. Accounts, progression, purchases and objective modes are unavailable.
 
-```sh
-./play.sh --name Alex
-./play.sh --proton --name Alex
-./play.sh --max-graphics --name Alex
-```
+## Join a match
 
-Each command starts a private local server and shuts it down when the client exits. The default fills the room to two total players with a bot. Set `--fill 0` to play without bots or `--fill 6` to fill to six. To select a specific Proton installation, set `PROTON_DIR` to the directory containing its `proton` executable. A separate prefix is created under `work/proton-client`.
-
-The normal first launch uses 1280×720 windowed, Medium quality and a 62 FPS cap. `--max-graphics` selects High, 120 FPS and the desktop resolution for that launch. Options are saved on Apply. Display changes have a 15-second confirmation timer. See [graphics, audio and controls](docs/settings-evidence.md) for the exact choices and remaining differences.
-
-| Screen | Controls |
-| --- | --- |
-| Lobby | C selects a character, M opens maps, O opens Options, and Enter starts. Click a name or room to edit it. |
-| Match | WASD moves, Space jumps, Ctrl crouches, Shift walks and the mouse aims. Left click fires. Right click stabs with the Gurkha. The stock M4A1 and USP45 have no zoom. |
-| Weapons | 1 selects M4A1, 2 selects USP45, 3 selects Gurkha, Q switches to the previous weapon and R reloads. |
-| Multiplayer | Enter opens or sends chat, Tab shows scores. Esc opens the match menu. Enter opens the leave prompt and Enter confirms it. E requests quick respawn when available. N opens eligible weapon slots. |
-| Display | F11 toggles borderless and windowed. Bindings can be edited in Options. |
-| Preview scenes | WASD flies, Space and Ctrl change height, R resets the camera and Esc returns to the map list. |
-
-## Game files
-
-`SA_Gamefiles.7z` contains **only runtime data**. Extract it into an empty game directory. It creates `build/assets/` there. Keep the directory structure when adding the matching client release later. The launcher scripts belong in the game directory and the executable files go directly inside `build/`, beside `assets/`. The archive has no launcher, server or client executable, DLL, source, original account files, saved settings or test output. It cannot start a game on its own.
-
-The current data build has 835 files totaling 13,066,076,825 bytes after extraction. It supplies 18 character families, the three playable weapons, original animations, reduced body rigs, map art, lighting, render settings, navigation, audio and UI data. Future features may need additional files.
-
-| Availability | Original level directories represented |
-| --- | --- |
-| Team deathmatch | WareHouse, CrossCounter, Duo, 3Supply, ASupply, CastleTown, MGarden, Mansion, NigerDelta, RadarSite, Salvatore, StormVill, Waterfall |
-| Free camera only | Lobby, First_5min, WaveDefence |
-
-Those are all 16 persistent levels under `SA-RE/Umap` in the [supplied build](docs/archives.md). The 139 .umap files include many sublevels for art, sounds, lighting, logic and special modes. EnvyEntry and LobbyDedi are program levels without opposing team starts. The [Provence preview images](docs/menu.md) have no corresponding persistent level in these archives.
-
-## Choose a master server
-
-Edit `build/master.cfg` beside the client. The build creates a private copy of [master.example.cfg](master.example.cfg) once. Changes take effect on the next launch. Both clients and the launcher read it. Keep the file out of releases and Git. A room is optional. Public servers advertise matches by default. Use a separate optional `room=NAME` only to prefill a specific room.
+1. Download the [Windows ZIP](https://github.com/scramble45/SA2/releases/latest/download/SA2-Windows-x86_64.zip) or [Linux tarball](https://github.com/scramble45/SA2/releases/latest/download/SA2-Linux-x86_64.tar.gz) from [Releases](https://github.com/scramble45/SA2/releases). GitHub’s “Source code” archives contain the repository. Neither client needs Python. Linux requires SDL2, OpenGL, libcurl and system CA certificates.
+2. Extract the separately supplied `SA_Gamefiles.7z`, then extract the client into the same folder. The executable belongs in `build/` beside `assets/`. See the [install guide](docs/client-install.md) for updates.
+3. Copy [master.example.cfg](master.example.cfg) to **`build/master.cfg`**. Replace the sample address, TLS hostname and player name below with your own.
 
 ```ini
 ip=137.xxx.xxx.xxx
@@ -49,75 +19,53 @@ tls_name=YOUR_APP.fly.dev
 name=Alex
 ```
 
-Both addresses are placeholders. Use the IP and TLS hostname provided by your host. To connect by name, use that hostname for both fields. Keep port 7443. Save, run `./play.sh` on Linux or `play.cmd` on Windows and choose **Normal Battle**. For a different Fly server, replace `ip` with its address and use its DNS name in `tls_name` for certificate verification. TLS uses the Python relay in `play.py`, including when the native executable opens a TLS config. Launch Proton through `./play.sh --proton`. For a trusted LAN, set `ip` to the host, `port=7450` and leave `tls_name=` blank. Blank IP starts a private server via the launcher or connects directly to loopback from a standalone client. A blank port uses the transport default.
+For Fly, you can use the server hostname in both `ip` and `tls_name`. For a trusted LAN, use the host's IPv4 address, port `7450` and an empty `tls_name=`. Keep your personal configuration out of Git.
 
-Use `--local`, `--lan`, `--connect` or `--fly` to override the configured destination for one launch. Each also clears the private file's name and room for that launch. Otherwise explicit name, room and port flags override individual settings. The environment variable `SA2_ROOM` takes precedence over the file in the launcher.
+Double-click **`build/sa2-client.exe`** or **`play.cmd`** on Windows, or run **`./play.sh`** on Linux. Open **Normal Battle** and click a room to join. To start one, choose **Create Room**, pick a map, name the room and press **Start**.
 
-## Play with friends
+## Controls
 
-On a trusted LAN, one player hosts and the others join the host's local IPv4 address. Open Normal Battle to browse rooms or start a new one. Names accept up to 16 letters, digits, hyphens or underscores. Public room names accept up to 40 of those characters. The room list selects the active map when you join. The first human chooses the map. The server balances teams, replacing bots when people join.
+| Where | Default controls |
+| --- | --- |
+| Lobby | B or Enter opens Normal Battle. C opens characters, I opens weapons, M opens maps and O opens options. |
+| Movement | WASD to move, Space to jump, Ctrl to crouch and Shift to walk. |
+| Weapons | 1–3 select weapons, Q switches back and R reloads. Left click attacks. Right click stabs with the Gurkha. |
+| Match | Enter opens chat, Tab shows scores and Esc opens the match menu. E requests quick respawn and N opens weapon replacement when available. |
+| Display | F11 toggles windowed and borderless. The first launch defaults to 1280×720, Medium and 62 FPS. |
 
-```sh
-./play.sh --lan --name Alex --room warehouse01
-./play.sh --connect 192.168.1.20 --name Sam --room warehouse01
-```
+## Launcher flags
 
-Substitute the host address in the second command. The LAN transport is plain TCP on port 7450. Use a trusted network. To run just the Linux server from the project root, use the following command.
+For example, `./play.sh --name Alex --max-graphics` uses the configured server.
+
+| Flags | Effect |
+| --- | --- |
+| `--name Alex`, `--room Friday` | Set a player name and prefill a room. Use letters, digits, underscores or hyphens. |
+| `--fly YOUR_APP`, `--connect 192.168.1.20` | Choose a Fly app over TLS or a trusted LAN server over plain TCP. Use `--port` to override the port. |
+| `--map warehouse`, `--character f_red01`, `--quick` | Choose a [map and character](server/catalog.hpp) or skip the lobby to start playing. |
+| `--max-graphics` | Use High quality, native resolution and a 120 FPS cap for this launch. |
+| `--width`, `--height`, `--sensitivity` | Set window dimensions or mouse sensitivity. |
+| `--proton` | Run the Windows ZIP on Linux with `./play.sh --proton`. Set `PROTON_DIR` to choose a Proton installation. |
+| `--check-server` | Check the configured room directory and write the result to `build/sa2-client.log`. |
+| `--local`, `--lan` | Use the optional development launcher `python3 play.py` and the separate server executable to start a private match or host on the LAN. |
+| `--fill 2`, `--goal 100` | With the development launcher, set the local server's minimum player count including bots and the kills needed to win. Use `--fill 0` to disable bots. |
+| `--demo`, `--seconds 10`, `--capture frame.ppm` | Automate movement and firing, limit play time and save the last frame. Captures require a time limit. |
+
+Choosing a destination with `--fly`, `--connect`, `--local` or `--lan` ignores `master.cfg` for that launch, including the saved name and room.
+
+## Run a dedicated server
+
+With the Linux server binary and game data installed, run this from the game folder.
 
 ```sh
 ./build/sa2-server --assets build/assets --bind 0.0.0.0 --port 7450 --fill 2 --goal 100
 ```
 
-Without a bind argument the server listens on loopback. For a single private room, set the server's `SA2_ROOM` environment variable to a private code before starting it. Without that variable clients can make new rooms. Names are unauthenticated. Scores and rooms exist only in memory.
+One server supports up to 16 rooms and 64 connections, including lobby lookups. Names are unauthenticated. Restarting clears rooms and scores. Set `SA2_ROOM` to restrict the server to one private room.
 
-## Fly.io
-For GitHub deployments, follow the [one-time setup](docs/hosting.md#deploy-from-github-actions). The [workflow](.github/workflows/deploy-fly.yml) deploys server and hosting changes pushed to `main` and supports manual runs. It checks the running image, Fly health and a live two-player match. The commands below are for deploying directly.
+The [hosting guide](docs/hosting.md) covers Docker, Fly, GitHub Actions and live health checks. The [client workflow](.github/workflows/release-clients.yml) builds on client changes and publishes version tags after Linux and Proton rendering tests pass.
 
-Extract `dist/SA2-server-fly.tar.gz` into its own directory. It contains the static Linux x86-64 server, Dockerfile, Fly configuration, Docker ignore rules and the collision and navigation tables for all 13 arenas. No game client or art package is required on the host.
+## Build from source
 
-The [hosting guide](docs/hosting.md) covers dedicated IPv4 allocation, shared IPv4, pricing and verification. The default keeps one machine running in the primary region. The template uses one machine so players in a room reach the same in-memory match. It terminates TLS at the Fly proxy on port 7443 and delivers TCP to port 7450. See [Fly services](https://fly.io/docs/networking/services/) and [Fly configuration](https://fly.io/docs/reference/configuration/). Deployment creates infrastructure in your Fly account and can incur charges. Choose a unique app name and run the deployment commands from the extracted directory after logging in.
+On Linux, install GCC, Make, SDL2, OpenGL and libcurl development libraries. Extract the game data into the repository or [prepare the original archives](docs/archives.md) and run `make data`. Use `make native` for Linux or `make windows` with a MinGW-w64 toolchain, SDL2, curl and unzip. The Windows build fetches checksum-verified libcurl and CA files. Run `make package-server` to build the server-only Fly bundle.
 
-```sh
-fly apps create YOUR_APP
-fly deploy -a YOUR_APP --ha=false
-```
-
-Then run the client from the game directory. The launcher verifies the server certificate for the app hostname and provides a temporary loopback relay to the game.
-
-```sh
-./play.sh --fly YOUR_APP --name Alex
-```
-
-The first deployment used Fly’s remote builder and a single Chicago machine. Run `python3 tests/live_master.py --hostname YOUR_APP.fly.dev` for a short live test of TLS, room discovery, joining, firing and cleanup. It briefly creates a public test room.
-
-## Build and verify
-
-Use a Linux x86-64 build environment with GCC, Make, SDL2 development files, compatibility OpenGL with GLSL and framebuffer support, Python 3.11+, NumPy, Pillow, FFmpeg and 7-Zip. Windows cross-compilation also needs x86_64-w64-mingw32 GCC, SDL2 and winpthreads. For the visual and network tests install Xvfb, xauth, xdotool, ImageMagick, OpenSSL and Proton.
-
-If you have the data archive, extract it into the repository and skip the asset conversion steps. Otherwise place both [original archives](docs/archives.md) in the project root and run the first two commands. The model importer can read the nested asset ZIP directly from the outer ZIP. The converted files and original archives stay out of Git.
-
-```sh
-7z x -aos -owork SuddenAttack2.7z
-make data
-make -j5 all build/server-static
-make package-server
-```
-
-Use `make native` for just the native binaries. Run `make gamefiles` to generate a new archive from the existing asset tree. It refuses to overwrite an existing archive. For a different destination use `python3 tools/gamefiles.py --output another.7z`.
-
-```sh
-make check
-make check-render
-bash tests/menu.sh
-bash tests/render-maps.sh
-bash tests/crossplay.sh
-python3 tests/gamefiles.py
-```
-
-The full analysis tests require the original packages and conversion reports. To verify an extracted data-only release with the separately compiled binaries, set `SA2_TEST_DATA` to the absolute path of its `build` folder when running the menu or map tests.
-
-## Compatibility limits
-
-The original executables remain untouched. In the [stock startup tests](docs/startup.md) the original Win64 program stopped at CodeMon before connecting to the local server. The original lobby protocol, publisher services and UE3 networking remain unresolved. Windows binaries were tested under GE-Proton11-20. A native Windows session remains unverified.
-
-The replacement uses the supplied [map placements](docs/level.md), [lighting](docs/lighting.md), [models](docs/models.md), [weapons](docs/sidearms.md) and [sound banks](docs/audio.md). Collision, rendering, [death physics](docs/ragdoll-rig.md), menus and gameplay rules are approximations. Original objective and story modes, the entire inventory, social services and several [settings](docs/controls-evidence.md) still need work. Playing a map here does not establish retail parity.
+For implementation details, see [map conversion](docs/level.md), [character models](docs/models.md), [animation](docs/preview-poses.md), [sound](docs/audio.md) and [graphics settings](docs/settings-evidence.md).
