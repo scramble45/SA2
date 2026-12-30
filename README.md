@@ -71,6 +71,7 @@ Substitute the host address in the second command. The LAN transport is plain TC
 Without a bind argument the server listens on loopback. For a single private room, set the server's `SA2_ROOM` environment variable to a private code before starting it. Without that variable clients can make new rooms. Names are unauthenticated. Scores and rooms exist only in memory.
 
 ## Fly.io
+For GitHub deployments, follow the [one-time setup](docs/hosting.md#deploy-from-github-actions). The [workflow](.github/workflows/deploy-fly.yml) runs manually by default. The commands below are for deploying directly.
 
 Extract `dist/SA2-server-fly.tar.gz` into its own directory. It contains the static Linux x86-64 server, Dockerfile, Fly configuration, Docker ignore rules and the collision and navigation tables for all 13 arenas. No game client or art package is required on the host.
 

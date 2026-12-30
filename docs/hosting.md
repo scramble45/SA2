@@ -38,3 +38,23 @@ Use `play.cmd` in Windows. Open Normal Battle. Create a match on the first clien
 This host is both the master directory and the match simulation. There is no separate dedicated server to run per map. The public list shows active room names, maps, human and bot counts, scores and match state. Names are unauthenticated and progression is not persisted. Anyone who can connect can play.
 
 A host that explicitly sets `SA2_ROOM` runs a private single room instead. In that mode, the directory is closed and players need the configured name to enter. Leave that variable unset for the public master. If it was set on a previous deployment, remove it with `fly secrets unset SA2_ROOM -a YOUR_APP` when ready to reopen the server. This restarts the app.
+
+## Deploy from GitHub Actions
+
+The [workflow](../.github/workflows/deploy-fly.yml) compiles the checked-out server code on Ubuntu x86-64. It gets only the collision and navigation tables from your app's private Fly registry. The original game, data archive, personal settings and compiled executables stay out of Git. GitHub needs no game download URL.
+
+1. Create the Fly app once, choose a primary region in the repository's `fly.toml` and sign in locally. The following seed command can run from the extracted server-only bundle, even without Docker on your machine. It uses a remote Fly builder and pushes an image to the Fly registry. It does not start the server. Re-run it if the map data change or the tag is no longer available.
+2. Create an app-scoped token. The example expires after 30 days. Store the entire printed value including the prefix in the GitHub secret below. Keep it out of the project and chat.
+
+```sh
+fly deploy --app YOUR_APP --remote-only --build-only --push --image-label sa2-tables-v1
+fly tokens create deploy --app YOUR_APP --expiry 720h
+```
+
+3. In the GitHub repository under **Settings → Environments**, create **production**. Restrict deployments to **main**. Set the environment variable `FLY_APP` to the app name alone and the environment secret `FLY_API_TOKEN` to the app-scoped token. The app name contains no domain or port.
+4. Choose **Actions → Deploy SA2 server → Run workflow** on **main**. This may be the first live deployment. It runs the master and multiplayer tests on the packaged executable before deployment. A new release restarts the in-memory host and ends open matches.
+5. For automatic deploys on pushes affecting hosting or server code, set the **repository** Actions variable `FLY_AUTO_DEPLOY` to `true`. Omit it for manual releases. Renew the token before it expires. App creation and paid IP allocation stay outside the workflow.
+
+The seed uses the same Dockerfile and directory structure as a normal deployment. The workflow never executes the seed image. It copies out its tables and builds a fresh image using the tested server. Fly has no guaranteed retention period for unused registry tags. Keep your local server package as a backup.
+
+See [Fly's GitHub Actions setup](https://fly.io/docs/launch/continuous-deployment-with-github-actions/), [app deploy tokens](https://fly.io/docs/flyctl/tokens-create-deploy/) and [Fly registry](https://fly.io/docs/blueprints/using-the-fly-docker-registry/).

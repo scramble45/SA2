@@ -1,0 +1,61 @@
+name: Deploy SA2 server
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'fly.toml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/deploy-fly.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sa2-fly-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.FLY_AUTO_DEPLOY == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    env:
+      FLY_APP: ${{ vars.FLY_APP }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Compile the static Linux server
+        run: |
+          [[ "$FLY_APP" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo 'Set FLY_APP in production'; exit 1; }
+          make build/server-static
+      - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
+      - name: Load simulation tables from the private Fly registry
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          test -n "$FLY_API_TOKEN" || { echo 'Set FLY_API_TOKEN in production'; exit 1; }
+          flyctl auth docker
+          trap 'docker logout registry.fly.io' EXIT
+          image="registry.fly.io/$FLY_APP:sa2-tables-v1"
+          docker pull --platform linux/amd64 "$image"
+          docker create --name sa2-data "$image"
+          docker cp sa2-data:/game/assets build/assets
+          docker rm sa2-data
+      - name: Exercise the packaged master directory and match server
+        run: make check-hosting
+      - name: Deploy the tested build context
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sa2"
+          tar -xzf dist/SA2-server-fly.tar.gz -C "$RUNNER_TEMP/sa2"
+          cd "$RUNNER_TEMP/sa2"
+          flyctl config validate --strict --app "$FLY_APP"
+          flyctl deploy --remote-only --ha=false --app "$FLY_APP"
+          flyctl status --app "$FLY_APP"
+          flyctl checks list --app "$FLY_APP"
