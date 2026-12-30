@@ -28,9 +28,24 @@ snap() {
 }
 wait_window Lobby
 snap lobby
+xdotool mousemove --window "$id" 676 32 click 1
+snap directory
+xdotool key Escape
+sleep .4
+xdotool key i
+snap weapons
+xdotool mousemove --window "$id" 854 193 click 1
+sleep .4
+xdotool mousemove --window "$id" 225 410 click 4 mousedown 1 mousemove_relative 95 0 mouseup 1
+snap preview
+xdotool key Escape
+sleep .4
 xdotool key c
 snap characters
-xdotool mousemove --window "$id" 677 335 click 1
+xdotool mousemove --window "$id" 685 120 click 1
+sleep .4
+xdotool mousemove --window "$id" 666 408 click 1
+snap leona
 sleep .7
 xdotool key Return
 sleep .3
@@ -77,6 +92,10 @@ for i in $(seq 1 100); do
 done
 grep 'Joined Cross Counter.*Leona' captures/menu.log
 snap selected
+xdotool key n
+snap replace
+xdotool key Escape
+sleep .4
 xdotool key 2
 sleep 1.2
 snap pistol

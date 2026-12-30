@@ -1,0 +1,43 @@
+# Lobby character motion
+
+The full-body clips contain the original secondary motion. The client also estimates how two loose hairstyles respond to manually rotating the character preview. This extra response applies only to the menu.
+
+## Build and inspect
+
+Use the [extracted game](archives.md) and original character mesh archive. These commands run from the repository root.
+
+```sh
+python3 tools/dynamics.py
+python3 tools/scripts.py --class SA2LobbyPlayerController --lines 285:345
+python3 tools/scripts.py --class SA2LobbyPawn --lines 438:462
+python3 tools/scripts.py --class SA2Pawn --lines 727:744
+python3 tools/scripts.py work/SuddenAttack2/SA2Game/Script/Engine.u --class RB_BodySetup --lines 41:46
+```
+
+Use `--archive` for an alternate mesh archive, `--content` for the extracted `SA-RE` folder and `--out` for the output asset directory. The converter uses `work/second/SuddenAttack2Assets.zip` if present, otherwise the nested archive in `Sudden Attack 2.zip`. Repeat `--family` to select particular characters.
+
+## Evidence for the motion
+
+* `SA2LobbyPlayerController.RefreshMainLobbyActor` assigns the family's mesh, physics asset, animation sets and animation tree, then attaches hair and bag. The inventory preview uses a separate `SA2LobbyPawn`. It equips the primary weapon and plays its idle animation. The selection animation runs once at rate 1 and then hands off to the loop.
+* Export 127 in `SA2Weapon_M4A1.upk` names `Lobby_AR_M4A1_Select` and `Lobby_AR_M4A1_Idle`. In `Anim_Facial_TP_Female.upk` exports 92 and 91 contain 45 and 1,089 samples over 1.533 and 36.267 seconds. The male equivalents at 84 and 83 contain 46 and 1,112 samples over 1.5 and 37.033 seconds. The tracks include helper bones that move relative to their parents. For example, the female idle contains independent rotation keys for `Bone001-Breast-L001` and `Bone001-Breast-R001`. Both influence the body in all 12 female PSKs. No additional spring, cloth or rigid-body control for those helpers was found. The preview uses the authored motion directly.
+* `SA2FamilyInfo_Female_Lobby.upk` export 1 references `PC_TP_Female_PhysicsAsset.PC_TP_Female_Physics` and `AnimTree_Third_Person.AT_Lobby_Female`. The latter, export 153, includes full-body and facial slots. Physics asset export 1 has 32 bodies and 31 constraints. Only nine hair joint names overlap the weighted PSKs. Three older `Bone-Ponytail*` joints use an incompatible naming scheme and hierarchy. The male physics asset has 20 bodies, 19 constraints and no matching hair constraints.
+
+| Family | PSK bones | Body exports | Constraint exports | Nominal swing and twist angles |
+| --- | --- | --- | --- | --- |
+| Leona, `f_red01` | `BoneHair_Ponytail001` to `003` | 39, 41, 64 | 102, 103, 126 | 35°, 25°, 20° |
+| Viper, `f_red02` | `BoneHair_B_R01` to `R03` | 36, 37, 38 | 99, 100, 101 | 35°, 30°, 20° |
+| Viper, `f_red02` | `BoneHair_B_L01` to `L03` | 65, 66, 35 | 127, 128, 98 | 35°, 30°, 20° |
+
+Leona's weighted fourth segment follows the third. Export 126 stores the nominal angle but omits the enable flags. The converter keeps that angle as a conservative bound. Miya and Yasmin have animated `BoneHair_A*` and `BoneHair_F*` strands with no corresponding physics bodies. Characters without matching constraints retain all motion from their animation tracks.
+
+## Runtime and limits
+
+Each of the 18 `build/assets/preview/<prefix>soldier.dyn` text files begins with `DYN1 boneCount jointCount`. A zero joint count is valid. Each row stores the first and last PSK bone indices in an unbranched subtree, three coordinates of the pivot in bind space, a unit vector along the strand, the source capsule length including both rounded ends and the nominal limit in radians. Indices start at zero. The final strand tip continues along the previous link where the PSK has no child bone.
+
+`sa::Dynamics::load(prefix)` clears the state on character changes. Pass freshly interpolated row-major 3×4 skin matrices, monotonic time in seconds and the actor yaw in radians to `update` before skinning. A stationary preview starts with unchanged matrices. Rotation moves each link against its tangential motion. A damped pendulum restores the authored orientation, rotating each affected subtree about the current animated pivot. Long gaps and abrupt jumps clear the response.
+
+The drag response is an approximation. The original preview sets actor physics to `PHYS_None`. Its physics asset is assigned, but no hair body explicitly enables `bAlwaysFullAnimWeight`. The check in `SA2Pawn` and the field descriptions in `Engine.u` exports 27983 and 28461 leave continuous physics blending unconfirmed. For the added motion the runtime assumes gravity of 980 mesh units per second squared, damping ratio 0.65, input scale 0.12, a cap of one third of each nominal angle and time steps of at most 1/120 s. It does not solve hair collisions or reproduce a native PhysX simulation.
+
+### Verification
+
+For each generated pose, start from zero yaw, turn at 4 rad/s for 0.4 s and hold still. At 60 Hz the rifle idle test moved the most affected hair vertex by 6.51 mesh units on Leona and 4.07 on Viper relative to the same clip without drag. Across all nine preview clips for both characters the residual difference fell below 0.003 mesh units after one second at rest. Only matrices 31–34 on Leona and 11–13 and 15–17 on Viper changed. A separate test with identity transforms and a mirrored Y axis confirmed that the other 16 families' matrices stayed unchanged during the turn.

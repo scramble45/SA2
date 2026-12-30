@@ -2,7 +2,7 @@ CXX ?= g++
 WIN ?= x86_64-w64-mingw32
 FLAGS = -std=c++17 -O2 -Wall -Wextra -Iserver
 SHARED = server/catalog.hpp server/shared.hpp server/net.hpp
-CLIENT = client/main.cpp client/master.hpp client/menu.hpp client/match_menu.hpp client/view.hpp client/blood.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
+CLIENT = client/main.cpp client/master.hpp client/menu.hpp client/match_menu.hpp client/preview.hpp client/dynamics.hpp client/view.hpp client/blood.hpp client/sprite.hpp client/ragdoll.hpp client/render.hpp client/options.hpp client/hud.hpp client/sound.hpp
 SERVER = server/main.cpp server/match.hpp server/lobby.hpp
 .PHONY: all native windows data check
 all: native windows
@@ -33,10 +33,13 @@ data:
 	python3 tools/ui.py
 	python3 tools/menu.py
 	python3 tools/menu_details.py
+	python3 tools/inventory.py
 	python3 tools/blood.py
 	python3 tools/characters.py
 	python3 tools/sidearms.py
 	python3 tools/secondary.py
+	python3 tools/preview_poses.py
+	python3 tools/dynamics.py
 	python3 tools/ragdoll.py
 	python3 tools/loadout_audio.py
 	python3 tools/radar.py
@@ -65,6 +68,7 @@ check: native fly.toml
 	python3 tests/test_legacy_audio.py
 	python3 tests/test_sidearms.py
 	python3 tests/test_secondary.py
+	python3 tests/test_preview_poses.py
 	python3 tests/test_rig.py
 	$(CXX) $(FLAGS) -Iclient tests/settings.cpp -o build/test-settings $$(sdl2-config --cflags --libs)
 	build/test-settings

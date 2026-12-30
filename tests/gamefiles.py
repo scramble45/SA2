@@ -15,7 +15,7 @@ bundle = root / 'SA_Gamefiles.7z'
 output = subprocess.check_output(['7z', 'l', '-slt', '-ba', str(bundle)], text=True)
 names = [s[7:].replace('\\', '/') for s in output.splitlines() if s.startswith('Path = ')]
 assert sorted(names) == inventory(root)
-assert all(Path(s).suffix in ('.bin', '.frames', '.rgba', '.rgb', '.rig', '.surfaces', '.txt', '.wav')
+assert all(Path(s).suffix in ('.bin', '.frames', '.rgba', '.rgb', '.rig', '.pose', '.dyn', '.surfaces', '.txt', '.wav')
            and Path(s).is_relative_to(ASSETS) for s in names)
 paths = set(names)
 stages = sorted((content / 'Umap').glob('*/*_P.umap'))

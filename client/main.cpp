@@ -626,10 +626,11 @@ int main(int argc, char **argv) try {
         Hud labels;
         Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, host, port);
         std::string error;
-        bool direct = quick || demo || seconds > 0;
+        const bool automated = demo || seconds > 0;
         bool quit = false;
-        while (!quit && (direct || lobby.run(error)))
+        while (!quit && (quick || automated || lobby.run(error)))
             try {
+                quick = false;
                 error.clear();
                 auto &level = arena(mapId);
                 SDL_SetWindowTitle(win, ("Sudden Attack 2   /   " + level.title).c_str());
@@ -830,10 +831,10 @@ int main(int argc, char **argv) try {
                     SDL_GL_SwapWindow(win);
                     pace(before);
                 }
-                if (direct)
+                if (automated)
                     break;
             } catch (const std::exception &e) {
-                if (direct)
+                if (automated)
                     throw;
                 error = e.what();
                 std::cerr << error << std::endl;

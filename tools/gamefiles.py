@@ -50,9 +50,25 @@ def inventory(root=ROOT):
                  "card-selected customize earth lobby logo ok ok-over options options-line-on "
                  "options-line play-over popup room room-list room-start vignette").split():
         sprite("menu/" + name)
+    for name in ("icon-exit icon-options icon-credits icon-event").split():
+        sprite("menu/" + name)
+    for name in ("toolbar toolbar-storage toolbar-shop panel tab tab-first tab-first-on tab-on tab-hover "
+                 "use use-hover delete info info-blue info-red info-side info-tab info-tab-on equipped "
+                 "filter-on filter-line weapon weapon-hover weapon-m4a1 weapon-usp45 weapon-gurkha "
+                 "slots-open slots-open-hover slots-close slots slot slot-empty slot-on slot-hover").split():
+        sprite("inventory/" + name)
+    for name in ("esc-bg esc-dialog esc-fill esc-hover esc-leave-hover esc-thumb esc-track close close-hover "
+                 "replace-key replace-line replace-list replace-selected respawn-bar respawn-bar-locked "
+                 "respawn-bg respawn-bg-locked respawn-key respawn-warning death killed killed-flash grade-00 "
+                 "options-alert options-warning options-timer options-timer-ring room-swap room-swap-hover").split():
+        sprite("menu-details/" + name)
+    add("preview/ak47.bin")
     for player in players:
         prefix = {"m_blue01": "", "m_red01": "red-"}.get(player, f"characters/{player}/")
         sprite("menu/character-" + player)
+        sprite("inventory/portrait-" + player)
+        for suffix in ("pose", "dyn"):
+            add(f"preview/{prefix}soldier.{suffix}")
         if prefix.endswith("/"):
             sprite("health-" + player)
         for suffix in ("soldier.bin", "soldier.frames", "soldier-crouch.frames", "soldier-death.frames",

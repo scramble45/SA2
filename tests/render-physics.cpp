@@ -1,5 +1,5 @@
 // Exercise the same model skinning, lighting, mip selection and off-screen path as live games.
-#include "view.hpp"
+#include "hud.hpp"
 #include <cassert>
 using namespace sa;
 void saveScreen(const std::string &name) {
@@ -90,6 +90,10 @@ int main() {
                 continue;
             saveScreen("fall-" + std::to_string(frame));
         }
+        Hud hud;
+        hud.begin(16.f / 9);
+        hud.status(p, 0, 2, "", true, 4.6f);
+        saveScreen("respawn");
         view.blood.update(5.1f);
         assert(view.blood.world.empty() && view.blood.particles.empty() && !view.blood.skin.empty());
         prefs.blood = 0;

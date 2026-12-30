@@ -1,6 +1,7 @@
 #pragma once
 #include "hud.hpp"
 #include "net.hpp"
+#include "preview.hpp"
 #include "sound.hpp"
 #include <optional>
 namespace sa {
@@ -87,7 +88,9 @@ struct Lobby {
                     gold, .5f);
         if (button(380, 893, 220, 59, "REFRESH"))
             browse();
-        if (rooms.size() > 8 && button(783, 893, 276, 59, directoryPage ? "PREVIOUS" : "NEXT"))
+        if (button(1010, 893, 218, 59, "FIND ROOM"))
+            search();
+        if (rooms.size() > 8 && button(679, 893, 276, 59, directoryPage ? "PREVIOUS" : "NEXT"))
             directoryPage = 1 - directoryPage;
         if (button(1245, 893, 319, 59, "CREATE ROOM", true))
             switchTo(Room);
@@ -209,14 +212,13 @@ struct Lobby {
         if (!roster.empty() && button(1312, 893, 252, 59, "JOIN", true))
             start();
     }
-    enum Page { Room, Characters, Maps, Settings, Players, Directory, Exit } page = Room;
+    enum Page { Home, Room, Characters, Maps, Settings, Players, Directory, Exit } page = Room;
     bool click = false, held = false, joining = false, quit = false;
-    float x = 0, y = 0, rotation = 125, scale = 1;
-    int left = 0, bottom = 0, viewW = 0, viewH = 0, team = 0, field = 0, lastModel = -1, inspect = -1;
+    float x = 0, y = 0, rotation = 164, scale = 1;
+    int left = 0, bottom = 0, viewW = 0, viewH = 0, team = 0, field = 0, inspect = -1;
 
     std::string hover, lastHover;
     std::map<std::string, Sprite> art;
-    Model preview;
     static constexpr int gold = 0xffcf43, paper = 0xf3f5f7, muted = 0xa3b7ca, black = 0x151a23;
     Lobby(SDL_Window *win, Hud &u, Sound &snd, int &level, int &who, float &sens, std::string &nick,
           std::string &code, std::string server, std::string service)
@@ -225,11 +227,9 @@ struct Lobby {
         if (character < 0)
             character = 0;
         team = families[character].team;
+        equipped[team] = character;
     }
-    ~Lobby() {
-        closeLookup();
-        freeModel(preview);
-    }
+    ~Lobby() { closeLookup(); }
     Sprite &image(const std::string &name) {
         return art.try_emplace(name, "menu/" + name).first->second;
     }
@@ -267,6 +267,8 @@ struct Lobby {
     void switchTo(Page p) {
         if (p != Players && p != Directory)
             closeLookup();
+        if (p == Settings)
+            optionParent = page;
         page = p;
         if (p != Players)
             listedID = 0;
@@ -318,35 +320,165 @@ struct Lobby {
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         stage();
     }
-    void hero(int center) {
-        if (lastModel != character) {
-            freeModel(preview);
-            preview = load(families[character].prefix() + "soldier");
-            lastModel = character;
+    // The movie's layout remains centered on a wide screen, while the
+    // original level runs to both display edges.
+    struct Scenery {
+        LevelView level{"assets/maps/Lobby/"};
+        Environment env{"Lobby"};
+        Pawn cam;
+        Scenery() {
+            std::ifstream in("assets/maps/Lobby/camera.txt");
+            if (!(in >> cam.pos >> cam.yaw >> cam.pitch))
+                throw std::runtime_error("Lobby camera missing");
+            cam.pos.z -= 108;
         }
-        glViewport(left + (center - 392) * scale, bottom + 119 * scale, 784 * scale, 814 * scale);
+    };
+    std::optional<Scenery> scenery;
+    Preview heroModel;
+    int viewed = 0, inventoryTab = 1, filter = 0, firstRow = 0, previewWeapon = -1;
+    int equipped[2] = {0, 1};
+    bool slots = false, description = false;
+    float zoom = 1, pan = 0;
+    Page returnPage = Home, optionParent = Room;
+    Sprite &inv(const std::string &name) {
+        return art.try_emplace("inventory/" + name, "inventory/" + name).first->second;
+    }
+    void road(bool inventory) {
+        if (!scenery)
+            scenery.emplace();
+        auto &location = *scenery;
+        auto &camera = location.cam;
+        glEnable(GL_TEXTURE_2D);
+        glEnable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+        glDisable(GL_LIGHTING);
+        glClearColor(.12f, .19f, .25f, 1);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        View::lens(inventory ? 50 : 72, stageAspect(), 105);
+        glRotatef(camera.pitch * 180 / pi, 0, 1, 0);
+        glRotatef(-camera.yaw * 180 / pi, 0, 0, 1);
+        auto eye = camera.eye();
+        glTranslatef(-eye.x, -eye.y, -eye.z);
+        location.level.draw(location.env, eye.z);
+        previewPost.apply(&location.env);
+        stage();
+        ui.rect(-margin, 0, 1920 + 2 * margin, 1080, 0x061324, inventory ? .57f : .31f);
+        image("vignette").fit(-margin, 0, 1920 + 2 * margin, 1080);
+    }
+    void hero(int center) {
+        bool intro = page == Home, storage = page == Characters;
+        float w = intro ? 1390 : 900;
+        glViewport(left + (center - w * .5f) * scale, bottom, w * scale, viewH);
+        glClear(GL_DEPTH_BUFFER_BIT);
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_LIGHTING);
         glEnable(GL_LIGHT0);
+        glEnable(GL_NORMALIZE);
         glEnable(GL_TEXTURE_2D);
+        glDisable(GL_BLEND);
         glEnableClientState(GL_VERTEX_ARRAY);
         glEnableClientState(GL_NORMAL_ARRAY);
         glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-        glDisable(GL_BLEND);
-        View::lens(35, 784.f / 814, 1);
-        GLfloat light[] = {-.6f, -.38f, .87f, 0}, white[] = {1, 1, 1, 1};
+        View::lens(34, w / 1080, 1);
+        GLfloat light[] = {-.74f, -.34f, .86f, 0}, white[] = {1, 1, 1, 1};
         glLightfv(GL_LIGHT0, GL_POSITION, light);
         glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, white);
-        View::light(.84f, .87f);
-        glTranslatef(330, 0, -72);
-        glRotatef(rotation, 0, 0, 1);
-        for (auto &part : preview)
-            drawBatch(part);
+        View::light(.78f, .8f, .98f, 1, 1.04f);
+        float z = storage ? zoom : 1;
+        float framing = storage ? 104 + 57 * (1 - 1 / z) + pan : intro ? 72 : 87;
+        float distance = (intro ? 358 : storage ? 340 : 417) / z;
+        float yaw = intro ? 122 : rotation;
+        glTranslatef(distance, 0, -framing);
+        glRotatef(yaw, 0, 0, 1);
+        heroModel.draw(storage ? viewed : character,
+                       intro     ? 3
+                       : storage ? previewWeapon
+                                 : 0,
+                       SDL_GetTicks() * .001f, yaw);
         stage();
-        auto &f = families[character];
-        labelAt(center, 850, 55, f.name, paper, .5);
-        labelAt(center, 912, 28, f.team ? "BLUE TEAM    /    M4A1" : "RED TEAM    /    M4A1",
-                f.team ? ui.blue : ui.red, .5);
+        if (page == Room) {
+            labelAt(center, 870, 42, families[character].name, paper, .5);
+            labelAt(center, 921, 23, families[character].team ? "BLUE TEAM" : "RED TEAM",
+                    families[character].team ? ui.blue : ui.red, .5);
+        }
+    }
+    void openInventory(bool weapons, bool shop = false) {
+        if (page != Characters)
+            returnPage = page;
+        switchTo(Characters);
+        catalog = shop;
+        viewed = character;
+        inventoryTab = weapons ? 0 : 1;
+        firstRow = filter = 0;
+        zoom = 1;
+        pan = 0;
+        rotation = 173;
+        slots = description = false;
+        previewWeapon = weapons ? M4A1 : -1;
+    }
+    bool catalog = false;
+    void equip() {
+        if (inventoryTab == 1 && !catalog) {
+            character = viewed;
+            team = families[character].team;
+            equipped[team] = character;
+            sound.play("equip", .45f);
+        }
+    }
+    void toolbar() {
+        bool storage = page == Characters;
+        inv(!storage ? "toolbar" : catalog ? "toolbar-shop" : "toolbar-storage").draw(0, 0);
+        const char *titles[] = {"Shop", "Inventory", "Clan battle", "Normal battle", "Clan", "Record"};
+        int centers[] = {657, 764, 905, 1016, 1154, 1260};
+        for (int i = 0; i < 6; i++) {
+            int pos = centers[i];
+            bool active = i == 0 || i == 1 || i == 3;
+            bool hot = inside(pos - 50, 0, 100, 90);
+            labelAt(pos, 5, 16, titles[i],
+                    !active                                           ? 0x70777b
+                    : hot || (storage && (catalog ? i == 0 : i == 1)) ? gold
+                                                                      : paper,
+                    .5);
+            if (active && press(titles[i], pos - 50, 0, 100, 90)) {
+                if (i == 3)
+                    browse();
+                else
+                    openInventory(true, i == 0);
+            }
+        }
+        int bx = storage ? 1880 : 1833;
+        image("icon-options").draw(bx, 5);
+        labelAt(bx + 13, 32, 14, "Options", paper, .5);
+        if (press("options", bx - 10, 2, 48, 53))
+            switchTo(Settings);
+        if (!storage) {
+            image("icon-exit").draw(1880, 5);
+            labelAt(1893, 32, 14, "Exit", paper, .5);
+            if (press("exit", 1872, 2, 46, 53))
+                switchTo(Exit);
+        }
+    }
+    void home() {
+        hero(740);
+        toolbar();
+        image("icon-event").draw(70, 27, .65f);
+        labelAt(90, 1, 16, "Events", muted, .5);
+        labelAt(1147, 304, 23, "RED", team ? muted : ui.red);
+        labelAt(1147, 336, 23, "BLUE", team ? ui.blue : muted);
+        ui.detail(inside(1106, 313, 37, 37) ? "room-swap-hover" : "room-swap").draw(1106, 313);
+        if (press("swap", 1100, 294, 135, 75)) {
+            team ^= 1;
+            character = equipped[team];
+        }
+        ui.rect(779, 930, 362, 96, 0x071019, .64f);
+        ui.detail("grade-00").draw(868, 937);
+        labelAt(920, 944, 26, player);
+        labelAt(960, 985, 19, families[character].name, team ? ui.blue : ui.red, .5f);
+        ui.rect(784, 1014, 352, 2, 0xbcc6c4);
+        if (press("player", 779, 930, 362, 96))
+            openInventory(false);
+        if (!error.empty())
+            labelAt(960, 860, 31, error, ui.red, .5);
     }
     void start() {
         if (!label(player, 16) || !label(room, 40)) {
@@ -364,11 +496,11 @@ struct Lobby {
         image("logo").fit(40, 32, 380, 128);
         hero(460);
         if (button(286, 967, 348, 62, "CHANGE CHARACTER"))
-            switchTo(Characters);
+            openInventory(false);
         auto &m = arena(mapID);
         image("room").draw(889, 83);
         labelAt(938, 111, 36, "TEAM DEATHMATCH", gold);
-        labelAt(1792, 115, 29, host, muted, 1);
+        labelAt(1792, 115, 29, "CREATE ROOM", muted, 1);
         image("banner-" + m.slug()).draw(920, 165);
         ui.rect(920, 356, 682, 78, 0x050c14, .72);
         labelAt(947, 365, 49, m.title);
@@ -393,8 +525,8 @@ struct Lobby {
             switchTo(Settings);
         if (button(1170, 967, 280, 57, "ROOM LIST"))
             browse();
-        if (button(739, 49, 119, 51, "EXIT"))
-            switchTo(Exit);
+        if (button(739, 49, 119, 51, "BACK"))
+            switchTo(Home);
         bool over = inside(1542, 943, 276, 100);
         image(over ? "play-over" : "room-start").fit(1542, 943, 276, 100);
         labelAt(1680, 961, 53, "START", black, .5);
@@ -408,44 +540,176 @@ struct Lobby {
         image(hot ? "back-over" : "back").draw(48, 53);
         labelAt(133, 49, 51, title);
         if (press("back", 48, 53, 60, 56))
-            switchTo(Room);
+            switchTo(page == Directory ? Home : Room);
     }
     void characters() {
-        hero(410);
-        back("CHARACTER");
-        for (int side : {0, 1}) {
-            float bx = 859 + 450 * side;
-            bool hot = inside(bx, 157, 440, 63);
-            ui.rect(bx, 157, 440, 63, side ? 0x24527d : 0x713333, team == side ? 1 : .52);
-            if (hot || team == side)
-                ui.rect(bx, 217, 440, 3, gold);
-            labelAt(bx + 220, 167, 34, side ? "BLUE TEAM" : "RED TEAM", paper, .5);
-            if (press(side ? "blue" : "red", bx, 157, 440, 63))
-                team = side;
-        }
-        for (int n = 0; n < 9; n++) {
-            int id = n * 2 + team;
-            auto &f = families[id];
-            int bx = 859 + (n % 3) * 301, by = 248 + (n / 3) * 194;
-            bool hot = inside(bx, by, 288, 164);
-            bool available = f.installed();
-            image(std::string(team ? "card-blue" : "card-red") + (hot ? "-over" : "")).draw(bx, by);
-            auto &pic = image("character-" + f.key);
-            float w = 132.f * pic.w / pic.h;
-            pic.fit(bx + 144 - w / 2, by + 32, w, 132, available ? 1 : .45);
-            labelAt(bx + 144, by + 1, 25, f.name, paper, .5);
-            if (character == id)
-                image("card-selected").draw(bx, by);
-            if (!available)
-                labelAt(bx + 144, by + 105, 24, "PREVIEW", muted, .5);
-            if (available && press(f.key, bx, by, 288, 164)) {
-                character = id;
-                sound.play("equip", .4);
+        hero(448);
+        toolbar();
+        if (page != Characters)
+            return;
+        inv("panel").draw(806, 141);
+        const char *tabs[] = {"Weapons", "Characters", "Items", "Storage"};
+        for (int i = 0; i < 4; i++) {
+            int px = 826 + 205 * i;
+            bool hot = inside(px, 104, 202, 54);
+            std::string name = i ? "tab" : "tab-first";
+            if (i == inventoryTab)
+                name += "-on";
+            else if (hot)
+                name = "tab-hover";
+            inv(name).draw(px, 104);
+            labelAt(px + 101, 121, 18, tabs[i], inventoryTab == i ? gold : muted, .5);
+            if (press(tabs[i], px, 104, 202, 54)) {
+                filter = firstRow = 0;
+                inventoryTab = i;
+                previewWeapon = i == 0 ? M4A1 : -1;
+                zoom = 1;
+                pan = 0;
             }
         }
-        labelAt(1304, 858, 27, "Drag the model to rotate", muted, .5);
-        if (button(1160, 942, 288, 70, "EQUIP", true))
-            switchTo(Room);
+        bool backHot = inside(1672, 104, 60, 56);
+        image(backHot ? "back-over" : "back").fit(1672, 104, 49, 46);
+        if (press("back", 1672, 104, 60, 56)) {
+            switchTo(returnPage);
+            return;
+        }
+        const char *filters[][6] = {{"All", "Primary", "Secondary", "Melee", "Other", "Supply box"},
+                                    {"All", "Red", "Blue", "Supply box"},
+                                    {"All", "Reset", "Other", "Supply box"},
+                                    {"All", "Cash items", "Gifts", "Rewards"}};
+        for (int i = 0; i < (inventoryTab ? 4 : 6); ++i) {
+            int x = 833 + 139 * i;
+            if (i == filter) {
+                inv("filter-on").draw(x, 159);
+                inv("filter-line").draw(x, 203);
+            }
+            labelAt(x + 73, 173, 18, filters[inventoryTab][i], i == filter ? gold : muted, .5);
+            if (press(filters[inventoryTab][i], x, 159, 139, 47)) {
+                filter = i;
+                firstRow = 0;
+            }
+        }
+        bool people = inventoryTab == 1;
+        std::vector<int> list;
+        if (people) {
+            for (int id : {16, 17, 10, 11, 8, 9, 2, 1, 0, 3, 4, 5, 6, 7, 12, 13, 14, 15})
+                if (!filter || families[id].team == filter - 1)
+                    list.push_back(id);
+        } else if (!inventoryTab) {
+            for (int id = 0; id < 3; id++)
+                if (!filter || filter == id + 1)
+                    list.push_back(id);
+        }
+        const char *thumbs[] = {"weapon-m4a1", "weapon-usp45", "weapon-gurkha"};
+        int scroll = std::max(0, (int(list.size()) + 2) / 3 - 3);
+        if (scroll) {
+            ui.rect(1701, 217, 7, 481, 0x10151a);
+            if ((click || held) && inside(1698, 217, 16, 481)) {
+                firstRow = std::clamp(int((y - 217) * (scroll + 1) / 481), 0, scroll);
+                click = false;
+            }
+            ui.rect(1701, 217 + 380 * firstRow / scroll, 7, 100, 0xa3b7ca);
+        }
+        firstRow = std::clamp(firstRow, 0, scroll);
+        for (int j = 0; j < 9 && j + 3 * firstRow < int(list.size()); j++) {
+            int id = list[j + 3 * firstRow], x = 836 + 290 * (j % 3), y = 217 + 163 * (j / 3);
+            bool hot = inside(x, y, 284, 158), chosen = people ? id == viewed : id == previewWeapon;
+            if (people) {
+                auto &f = families[id];
+                image(std::string(f.team ? "card-blue" : "card-red") + (hot ? "-over" : ""))
+                    .draw(x - 4, y - 4);
+                inv("portrait-" + f.key).draw(x, y + 2);
+                labelAt(x + 7, y + 7, 18, f.name + (id >= 10 ? (f.team ? " (Blue)" : " (Red)") : ""));
+            } else {
+                inv(hot ? "weapon-hover" : "weapon").draw(x - 4, y - 4);
+                inv(thumbs[id]).draw(x + 10, y + 17);
+                labelAt(x + 7, y + 6, 20, loadout[id].name);
+            }
+            if (chosen)
+                image("card-selected").draw(x - 4, y - 4);
+            if (!people || equipped[families[id].team] == id) {
+                inv("equipped").draw(x + 183, y + 120);
+                labelAt(x + 220, y + 127, 15, "Equipped", gold);
+            }
+            if (press("card" + std::to_string(id), x, y, 284, 158)) {
+                if (people)
+                    viewed = id;
+                else
+                    previewWeapon = id;
+            }
+        }
+        if (list.empty())
+            labelAt(1260, 424, 28, "No items", muted, .5f);
+        bool canEquip = people && !catalog && !list.empty();
+        inv(canEquip && inside(1384, 706, 165, 64) ? "use-hover" : "use")
+            .draw(1384, 706, canEquip ? 1 : .5);
+        labelAt(1475, 725, 20, catalog ? "Owned" : "Equip", canEquip ? paper : muted, .5);
+        if (canEquip && press("equip", 1384, 706, 165, 64))
+            equip();
+        inv("delete").draw(1550, 706, .45);
+        labelAt(1644, 725, 20, "Delete", muted, .5);
+        if (!list.empty()) {
+            inv("info").draw(833, 771);
+            inv("info-side").draw(1447, 800);
+            for (int i = 0; i < 2; i++) {
+                inv(description == bool(i) ? "info-tab-on" : "info-tab").draw(1447 + i * 133, 771);
+                labelAt(1512 + i * 133, 776, 17, i ? "Description" : "Stats",
+                        description == bool(i) ? gold : paper, .5);
+                if (press(i ? "desc" : "stats", 1447 + i * 133, 771, 130, 29))
+                    description = i;
+            }
+            if (people) {
+                auto &f = families[viewed];
+                inv(f.team ? "info-blue" : "info-red").draw(833, 771);
+                image("character-" + f.key).fit(969, 771, 336, 265);
+                labelAt(846, 779, 21, f.name);
+                labelAt(1464, 830, 21, description ? f.name : f.team ? "Blue team" : "Red team", paper);
+                labelAt(1464, 865, 19, equipped[f.team] == viewed ? "Equipped" : "Available", gold);
+            } else if (previewWeapon >= 0) {
+                auto &item = loadout[previewWeapon];
+                inv(thumbs[previewWeapon]).fit(877, 780, 519, 259);
+                labelAt(846, 779, 29, item.name, gold);
+                if (description)
+                    labelAt(1460, 830, 24, filters[0][previewWeapon + 1]);
+                else {
+                    labelAt(1460, 822, 21, "Damage       " + std::to_string(int(item.damage)));
+                    labelAt(1460, 865, 21, "Range          " + std::to_string(int(item.reach)));
+                    if (item.capacity)
+                        labelAt(1460, 908, 21,
+                                "Ammo          " + std::to_string(item.capacity) + " / " +
+                                    std::to_string(item.reserve));
+                }
+            }
+        }
+        if (!catalog) {
+            int sx = slots ? 389 : 794;
+            inv(slots                      ? "slots-close"
+                : inside(sx, 200, 32, 586) ? "slots-open-hover"
+                                           : "slots-open")
+                .draw(sx, 200);
+            if (press("slots", sx, 200, 32, 586))
+                slots = !slots;
+            if (slots) {
+                inv("slots").draw(389, 199);
+                for (int i = 0; i < 10; i++) {
+                    int x = 412 + 205 * (i / 5), y = 200 + 117 * (i % 5);
+                    inv(i == previewWeapon       ? "slot-on"
+                        : inside(x, y, 204, 114) ? "slot-hover"
+                                                 : "slot")
+                        .draw(x, y);
+                    if (i < 3) {
+                        inv(thumbs[i]).fit(x + 13, y + 13, 177, 89);
+                        labelAt(x + 9, y + 8, 17, loadout[i].name);
+                        if (press("slot" + std::to_string(i), x, y, 204, 114)) {
+                            previewWeapon = i;
+                            inventoryTab = filter = firstRow = 0;
+                        }
+                    } else
+                        inv("slot-empty").draw(x + 91, y + 35, .5f);
+                }
+            }
+        }
+        labelAt(448, 938, 27, player, paper, .5);
     }
     void maps() {
         back("SELECT MAP");
@@ -547,7 +811,7 @@ struct Lobby {
             displayMode(window, prefs);
         confirming = false;
         sound.adjust(prefs);
-        switchTo(Room);
+        switchTo(optionParent);
     }
     void apply() {
         if (!confirming && draft.differentDisplay(prefs)) {
@@ -571,7 +835,7 @@ struct Lobby {
         sound.adjust(prefs);
         sensitivity = prefs.input().speed();
         confirming = false;
-        switchTo(Room);
+        switchTo(optionParent);
     }
     void toggle() {
         Options next = prefs;
@@ -807,18 +1071,26 @@ struct Lobby {
             if (field)
                 setField(0);
             else
-                switchTo(page == Room ? Exit : Room);
+                switchTo(page == Home         ? Exit
+                         : page == Characters ? returnPage
+                         : page == Maps       ? Room
+                                              : Home);
         } else if (code == SDLK_RETURN || code == SDLK_KP_ENTER) {
             if (field)
                 setField(0);
             else if (page == Exit)
                 quit = true;
+            else if (page == Characters) {
+                equip();
+                switchTo(returnPage);
+            } else if (page == Home)
+                browse();
             else if (page == Room || (page == Players && !roster.empty()))
                 start();
             else
                 switchTo(Room);
-        } else if (page == Room) {
-            if (code == SDLK_TAB)
+        } else if (page == Room || page == Home) {
+            if (code == SDLK_TAB && page == Room)
                 setField(field == 1 ? 2 : 1);
             if (field && code == SDLK_BACKSPACE) {
                 auto &s = field == 1 ? player : room;
@@ -830,7 +1102,9 @@ struct Lobby {
             if (!field && code == SDLK_b)
                 browse();
             if (!field && code == SDLK_c)
-                switchTo(Characters);
+                openInventory(false);
+            if (!field && code == SDLK_i)
+                openInventory(true);
             if (!field && code == SDLK_m)
                 switchTo(Maps);
             if (!field && code == SDLK_o)
@@ -850,7 +1124,7 @@ struct Lobby {
         click = false;
     }
     bool run(std::string reason) {
-        switchTo(Room);
+        switchTo(Home);
         error = reason;
         SDL_SetRelativeMouseMode(SDL_FALSE);
         joining = false;
@@ -875,8 +1149,20 @@ struct Lobby {
                     key(e.key.keysym.sym);
                 if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT)
                     pointer(e.button);
-                if (e.type == SDL_MOUSEMOTION && held && x < 790)
+                if (e.type == SDL_MOUSEMOTION && held && x < 790 &&
+                    (page == Room || page == Characters)) {
                     rotation += e.motion.xrel * .35f;
+                    if (page == Characters)
+                        pan = std::clamp(pan + e.motion.yrel * .16f / zoom, -125.f, 45.f);
+                }
+                if (e.type == SDL_MOUSEWHEEL && page == Characters) {
+                    if (x < 790) {
+                        zoom = std::clamp(zoom * std::pow(1.2f, float(e.wheel.y)), .72f, 2.8f);
+                        if (zoom <= 1)
+                            pan = 0;
+                    } else
+                        firstRow = std::clamp(firstRow - e.wheel.y, 0, 3);
+                }
                 if (e.type == SDL_TEXTINPUT && field) {
                     auto &s = field == 1 ? player : room;
                     std::string candidate = s + e.text.text;
@@ -884,9 +1170,15 @@ struct Lobby {
                         s = candidate;
                 }
             }
-            background(image(page == Characters ? "customize" : page == Maps ? "earth" : "lobby"));
-            image("vignette").fit(-margin, 0, 1920 + 2 * margin, 1080);
-            if (page == Room)
+            if (page == Characters || page == Home)
+                road(page == Characters);
+            else {
+                background(image(page == Maps ? "earth" : "lobby"));
+                image("vignette").fit(-margin, 0, 1920 + 2 * margin, 1080);
+            }
+            if (page == Home)
+                home();
+            else if (page == Room)
                 mainRoom();
             else if (page == Characters)
                 characters();
@@ -904,7 +1196,7 @@ struct Lobby {
                 if (button(732, 601, 208, 56, "EXIT", true))
                     quit = true;
                 if (button(981, 601, 208, 56, "CANCEL"))
-                    switchTo(Room);
+                    switchTo(Home);
             }
             if (!hover.empty() && hover != lastHover)
                 sound.play("over", .22f);
@@ -916,6 +1208,7 @@ struct Lobby {
             pace(frame);
         }
         setField(0);
+        scenery.reset();
         return !quit;
     }
 };
