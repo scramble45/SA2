@@ -58,6 +58,8 @@ Open **Inventory → Weapons**, select **AK47**, **M4A1**, **M16**, **MP5** or *
 
 With the updated game data, choose **Secondary** and equip **Magnum** or **USP45** independently of the primary. Press **2** in a match to draw it. You can also launch with `--primary TRG21 --secondary Magnum`. The default sidearm is USP45. Magnum requires a server that advertises MG1.
 
+For v0.1.52, copy `movement/contacts.txt` from the latest game data into `build/assets/movement/` for synchronized third-person footsteps.
+
 For ladder sounds in v0.1.51, update `build/assets/audio/surfaces.txt` and all 28 `ladder*.wav` files together. Older banks still work without the new sounds.
 
 With v0.1.46, copy `teammate-up.rgba`, `teammate-down.rgba` and `teammate-dead.rgba` into `build/assets` from the updated game data. Older packs still show living teammates as dots.

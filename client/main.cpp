@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include "footsteps.hpp"
 #include "grenades.hpp"
 #include "master.hpp"
 #include "match_menu.hpp"
@@ -16,6 +17,8 @@ struct Game {
     Sound &sound;
     std::map<int, float> footsteps, rungs, firedAt;
     std::map<int, int> feet;
+    LocalSteps localSteps;
+    FootContacts contacts;
     bool serverAwards = false;
     KillAwards fallback;
     unsigned pendingAwards = 0;
@@ -676,7 +679,8 @@ struct Game {
                 }
                 if (p.hp && old.hp) {
                     bool climbing = world.onLadder(p), wasClimbing = world.onLadder(old);
-                    if (climbing) {
+                    bool legacySteps = p.id != id && !contacts.installed;
+                    if (legacySteps && climbing) {
                         auto &progress = rungs[p.id];
                         if (!wasClimbing)
                             progress = 0;
@@ -698,7 +702,7 @@ struct Game {
                         sound.foot(p.pos, feet[p.id]++, gain, pan);
                     auto delta = p.pos - old.pos;
                     float dist = std::hypot(delta.x, delta.y);
-                    if (!wasClimbing && p.ground && !p.duck && dist < 85) {
+                    if (legacySteps && !wasClimbing && p.ground && !p.duck && dist < 85) {
                         auto &progress = footsteps[p.id];
                         progress += dist;
                         if (progress >= 104) {
@@ -781,6 +785,7 @@ struct Game {
             yaw = self.yaw;
             pitch = self.pitch;
             landing = {};
+            localSteps = {};
             pending.clear();
         }
         auto cue = announcer.update(self.team, self.hp && clock >= briefingUntil, a, b, goal, end);
@@ -853,6 +858,13 @@ struct Game {
             bool takeoff = (keys & Jump) && world.canJump(self);
             Movement motion = predicted.step(world, self, i);
             reticle.update(self, keys, motion, takeoff);
+            int foot = localSteps.tick(self, keys, motion, takeoff);
+            if (foot >= 0) {
+                if (motion == Movement::Climbing)
+                    sound.rung(hud.level.code, 1, 0);
+                else
+                    sound.foot(self.pos, foot);
+            }
         }
     }
     void render(float ratio, float delta, bool tab, bool paused, float fraction) {
@@ -896,8 +908,18 @@ struct Game {
                 f.signalAge += std::clamp(clock - updated, 0.f, .05f);
                 view.shadow(world, f.pos, 40);
                 auto hand = grenades.hand(pid);
+                Locomotion::StrideSpan span;
                 view.actor(f, clock, firedAt.count(pid) ? clock - firedAt.at(pid) : 100, &world,
-                           hand.stage, hand.available, hand.ticks * dt + elapsed, self.hp ? &pick : nullptr);
+                           hand.stage, hand.available, hand.ticks * dt + elapsed, self.hp ? &pick : nullptr, &span);
+                Vec distance = f.pos - self.pos;
+                if (contacts.installed && distance.dot(distance) < 9000000.f)
+                    contacts.crossed(f.character >= 6, span, [&](int foot) {
+                        auto [gain, pan] = Sound::spatial(self, f.eye(), 100, 1216);
+                        if (world.onLadder(f))
+                            sound.rung(hud.level.code, gain, pan);
+                        else
+                            sound.foot(f.pos, foot, gain, pan);
+                    });
             }
         for (const auto &g : grenades.flights)
             view.projectile(g.sample(elapsed), g.age * dt + elapsed, g.vel.len());

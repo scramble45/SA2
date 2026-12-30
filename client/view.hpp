@@ -1061,7 +1061,7 @@ struct View {
     }
     void actor(const Pawn &p, float time, float shotAge = 100, const World *world = nullptr,
                int grenadeStage = -1, bool inHand = true, float grenadeElapsed = 0,
-               AimPick *aim = nullptr) {
+               AimPick *aim = nullptr, Locomotion::StrideSpan *span = nullptr) {
         if (grenadeStage >= 0)
             shotAge = 100;
         Vec center = p.pos + Vec{0, 0, p.height() * .55f};
@@ -1082,7 +1082,7 @@ struct View {
         bool strike = p.hp && p.weapon == Gurkha && p.draw <= 0 &&
                       shotAge < (p.heavy ? 1.08f : loadout[Gurkha].interval);
         bool animated =
-            p.hp && !strike && model.movement.sample(p, time, model.base, model.bodyOnlyCount, world, grenadeStage, grenadeElapsed);
+            p.hp && !strike && model.movement.sample(p, time, model.base, model.bodyOnlyCount, world, grenadeStage, grenadeElapsed, span);
         if (aim)
             model.pick(*aim, p, animated);
         // Legacy poses include the assembled rifle. Skeletal poses carry a

@@ -31,6 +31,10 @@ struct Locomotion : PoseBank {
     };
     static_assert(sizeof(Joint) == 20 && sizeof(Offset) == 28);
   public:
+    struct StrideSpan {
+        int weapon = 0, mode = 0, heading = 0;
+        float begin = 0, end = 0;
+    };
     struct State {
         float lastTime = 0, phase = 0, angle = 0, airborne = 0, landed = -1;
         int mode = -1, weapon = -1, jump = 0;
@@ -331,7 +335,7 @@ struct Locomotion : PoseBank {
                 current[i][j] += (other[i][j] - current[i][j]) * alpha;
     }
 
-    void ground(State &state, int weapon, int mode, float speed, float dt) {
+    void ground(State &state, int weapon, int mode, float speed, float dt, StrideSpan *span) {
         if (mode >= Standing) {
             PoseBank::sample(clips.at(ready(weapon, mode == Sitting)), 0, current);
             return;
@@ -347,7 +351,10 @@ struct Locomotion : PoseBank {
         // The loops have different key counts and SequenceLength values.
         // Use a single stride phase across adjacent synchronized clips.
         float step = left.seconds * rates[a] * (1 - mix) + right.seconds * rates[b] * mix;
-        state.phase = std::fmod(state.phase + speed * dt / step, 1.f);
+        float end = state.phase + speed * dt / step;
+        if (span)
+            *span = {weapon, mode, mix > .5f ? b : a, state.phase, end};
+        state.phase = std::fmod(end, 1.f);
         PoseBank::sample(left, state.phase, current, true);
         if (mix > .0001f) {
             PoseBank::sample(right, state.phase, extra, true);
@@ -419,7 +426,9 @@ struct Locomotion : PoseBank {
     }
 
     bool sample(const Pawn &p, float time, const std::string &base, size_t count,
-                const World *world = nullptr, int stage = -1, float elapsed = 0) {
+                const World *world = nullptr, int stage = -1, float elapsed = 0, StrideSpan *span = nullptr) {
+        if (span)
+            *span = {};
         if (!p.hp || p.weapon < M4A1 || p.weapon > Gurkha)
             return false;
         if (!checked)
@@ -428,7 +437,7 @@ struct Locomotion : PoseBank {
             return false;
         if (players.size() >= 2 * maxPlayers && !players.count(p.id))
             players.clear();
-        return evaluate(players[p.id], p, time, world, stage, elapsed);
+        return evaluate(players[p.id], p, time, world, stage, elapsed, span);
     }
 
     // A dedicated server shares the clips across rooms. Animation history
@@ -438,7 +447,8 @@ struct Locomotion : PoseBank {
         if (joints.empty())
             throw std::runtime_error("Missing hit skeleton " + path);
     }
-    bool evaluate(State &s, const Pawn &p, float time, const World *world, int stage, float elapsed) {
+    bool evaluate(State &s, const Pawn &p, float time, const World *world, int stage, float elapsed,
+                  StrideSpan *span = nullptr) {
         bool grenade = stage >= 0 && stage < 5 && !grenadeActions.front().keys.empty();
         int weapon = grenade ? 3 : int(p.weapon);
         if (groups >= 6)
@@ -488,7 +498,7 @@ struct Locomotion : PoseBank {
         s.lastTime = time;
         s.angle = angle;
         if (p.ground || ladder)
-            ground(s, weapon, mode, speed, delta);
+            ground(s, weapon, mode, speed, delta, span);
         if (mode == Airborne || (s.landed >= 0 && time - s.landed < .3f))
             jump(s, p, time, world);
         if (!s.from.empty()) {

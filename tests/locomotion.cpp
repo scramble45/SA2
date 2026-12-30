@@ -1,4 +1,4 @@
-#include "locomotion.hpp"
+#include "footsteps.hpp"
 #include <cassert>
 using namespace sa;
 
@@ -54,7 +54,46 @@ static constexpr Vec actionSocket[2][14] = {{{41.24134f, 17.11533f, 142.67370f},
                                              {56.42087f, 14.65170f, 111.37866f},
                                              {70.96959f, -4.60168f, 73.68553f}}};
 
+static void footsteps() {
+    FootContacts contacts;
+    assert(contacts.installed && !FootContacts("assets/missing.txt").installed);
+    for (int sex : {0, 1}) {
+        int count = 0;
+        for (int w = 0; w < 6; ++w)
+            for (int gait = 0; gait < 3; ++gait)
+                for (int dir = 0; dir < 8; ++dir) {
+                    int n = 0;
+                    contacts.crossed(sex, {w, gait, dir, 0, 1}, [&](int){ ++n; });
+                    assert(n == (gait == 1 || (!w && !gait && dir % 4 == 0) ? 2 : 0));
+                    count += n;
+                }
+        assert(count == 100);
+    }
+    std::vector<int> feet;
+    auto play = [&](int foot) { feet.push_back(foot); };
+    contacts.crossed(false, {0, 1, 0, 0, .4f}, play);
+    assert(feet.empty());
+    contacts.crossed(false, {0, 1, 0, .4f, .41f}, play);
+    contacts.crossed(false, {0, 1, 0, .41f, 1.41f}, play);
+    assert((feet == std::vector<int>{0, 1, 0}));
+    feet.clear();
+    contacts.crossed(true, {0, 0, 0, 0, 1}, play);
+    assert((feet == std::vector<int>{1, 0}));
+    Pawn pawn;
+    LocalSteps local;
+    for (int i = 0; i < 120; ++i) {
+        int foot = local.tick(pawn, Forward, Movement::Grounded, false);
+        assert(foot == (i % 20 ? -1 : i % 40 ? 0 : 1));
+    }
+    for (int key : {Walk, Duck})
+        for (int i = 0; i < 120; ++i)
+            assert(local.tick(pawn, Forward | key, Movement::Grounded, false) < 0);
+    for (int i = 0; i < 50; ++i)
+        assert(local.tick(pawn, Forward, Movement::Falling, !i) < 0);
+}
+
 int main() {
+    footsteps();
     Pawn p;
     Locomotion absent;
     assert(!absent.sample(p, 0, "uninstalled/", 20000));
@@ -69,6 +108,25 @@ int main() {
         assert(file.read((char *)header, sizeof header));
         size_t n = header[1];
         Locomotion m;
+        if (banks == 0) {
+            FootContacts contacts;
+            std::vector<int> reference;
+            for (int fps : {30, 60, 144, 240}) {
+                Pawn runner;
+                runner.id = fps;
+                runner.vel = {groundSpeed, 0, 0};
+                std::vector<int> played;
+                for (int frame = 0; frame <= 2 * fps; ++frame) {
+                    Locomotion::StrideSpan span;
+                    assert(m.sample(runner, float(frame) / fps, base, n, &world, -1, 0, &span));
+                    contacts.crossed(false, span, [&](int foot) { played.push_back(foot); });
+                }
+                assert(played.size() >= 4);
+                if (fps == 30)
+                    reference = played;
+                assert(played == reference);
+            }
+        }
         auto apply = [&](float t) {
             assert(m.sample(p, t, base, n, &world));
             valid(m);

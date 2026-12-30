@@ -278,8 +278,36 @@ def write_actions(output, pkg, rig, actions):
             stream.write(rows.tobytes())
 
 
+def contacts(content, target):
+    rows = []
+    for female, gender in enumerate(('Male', 'Female')):
+        pkg = secondary.third_person(content, gender)
+        for name, index in sequences(pkg):
+            parts = name.split('_')
+            if len(parts) != 4 or parts[2] not in MODES:
+                continue
+            _, weapon, mode, heading = parts
+            props = pkg.properties(index)[0]
+            if 'Notifies' not in props:
+                continue
+            for event in loadout_audio.tagged(pkg, index, 'Notifies', array=True):
+                node = event['Notify']
+                if pkg.exports[node].kind != 'AnimNotify_Footstep':
+                    continue
+                phase = event.get('Time', 0) / props['SequenceLength']
+                foot = pkg.properties(node)[0].get('FootDown', 0)
+                if not 0 < phase < 1 or foot not in (0, 1):
+                    raise ValueError(f'Invalid footstep in {name}')
+                rows.append(f'{female} {CATEGORIES.index(weapon)} {MODES.index(mode)} '
+                            f'{DIRECTIONS.index(heading)} {phase:.9g} {foot}\n')
+    if len(rows) != 200:
+        raise ValueError('Incomplete SA2 footstep events')
+    (target / 'contacts.txt').write_text(''.join(rows))
+
+
 def build(archive_path, content, target, families=None):
     target.mkdir(parents=True, exist_ok=True)
+    contacts(content, target)
     tree = models.Package(content / TREE)
     actions = action_names(content)
     sniper = action_names(content, sniper=True)
