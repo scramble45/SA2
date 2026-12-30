@@ -90,4 +90,6 @@ Choose **Bomb Mission** in the room list or Create Room to switch to 3rd Supply 
 
 Red can plant at A or B. Crouch, stop moving, aim at the floor and hold **Use** (default **E**) for seven seconds. Blue can aim at the planted marker and hold **Use** to defuse. Stay close and keep the marker in sight. The fuse lasts 40 seconds. After dying, wait for the next round.
 
-The preview uses a text HUD and site markers. The original C4 model, character animations, objective voice lines, halftime switching and spectator controls are still missing. Rooms start without bots and close to new players once play begins. For now both teams use standard kits.
+The preview uses a text HUD and site markers. The original C4 model, character animations, halftime switching and spectator controls are still missing. Rooms start without bots and close to new players once play begins. For now both teams use standard kits.
+
+With v0.1.57, merge the Bomb Audio update into the game folder containing `build` on either platform. Check for `build/assets/audio/bomb.txt` and 39 `call-Bomb-*.wav` files. The updated full Windows archive already contains these. Older game data still loads with the new objective sounds disabled.

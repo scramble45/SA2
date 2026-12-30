@@ -4,6 +4,18 @@
 using namespace sa;
 int main() {
     {
+        ObjectiveAudio cues;
+        assert(cues.briefing(1, 0, 5) == "Briefing");
+        assert(cues.briefing(3, 1, 5) == "Briefing_2");
+        assert(cues.briefing(8, 4, 5) == "MatchPoint");
+        assert(!cues.beep(2341) && cues.beep(2340) && !cues.beep(2340));
+        assert(cues.beep(1140) && cues.nextBeep == 1080);
+        assert(cues.beep(600) && cues.nextBeep == 570);
+        assert(cues.beep(300) && cues.nextBeep == 285);
+        assert(cues.beep(150) && cues.nextBeep == 141);
+        assert(!cues.beep(0));
+    }
+    {
         ObjectiveState state;
         auto read = [&](std::string row) {
             std::istringstream in(row);

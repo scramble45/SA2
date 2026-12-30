@@ -51,7 +51,34 @@ int main() {
                     assert(played.count(&sound.clips.at("call-" + team + result + "-" + std::to_string(i))));
             }
         }
+        for (std::string team : {"Bomb-Red-", "Bomb-Blue-"}) {
+            for (std::string event : {"Briefing", "MatchPoint", "C4Planted"})
+                assert(sound.call(team + event));
+            for (std::string event : {"Briefing_2", "Win", "Defeat", "FinalWin", "FinalDefeat"}) {
+                std::set<const Sound::Sample *> heard;
+                for (int i = 0; i < 3; ++i) {
+                    auto slot = 1 + sound.next % (sound.voices.size() - 1);
+                    assert(sound.call(team + event));
+                    heard.insert(sound.voices[slot].sample);
+                }
+                assert(heard.size() == 3);
+            }
+        }
+        assert(sound.call("Bomb-Beep") && sound.call("Bomb-Defused"));
         Pawn ear;
+        Pawn source;
+        source.pos.y = 500;
+        auto channel = 1 + sound.next % (sound.voices.size() - 1);
+        sound.defuse(7, ear, &source);
+        auto &voice = sound.voices[channel];
+        assert(voice.sample == &sound.clips.at("call-Bomb-Uninstall-1") && voice.right > voice.left);
+        sound.defuse(8, ear, nullptr);
+        assert(voice.sample);
+        sound.defuse(7, ear, nullptr);
+        assert(!voice.sample);
+        source.pos.y = 2400;
+        sound.defuse(7, ear, &source);
+        assert(!voice.sample);
         std::set<const Sound::Sample *> flybys;
         for (int i = 0; i < 19; ++i) {
             sound.clear();

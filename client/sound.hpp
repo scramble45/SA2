@@ -14,6 +14,7 @@ struct Sound {
         int delay = 0;
         bool loop = false;
         float pitch = 1, fraction = 0;
+        int defuser = 0;
     };
     struct Space {
         float gain, pan;
@@ -110,6 +111,8 @@ struct Sound {
             readBank(name);
         if (std::ifstream("assets/audio/callouts.txt"))
             readBank("callouts");
+        if (std::ifstream("assets/audio/bomb.txt"))
+            readBank("bomb");
         if (!clips.count("lobby"))
             throw std::runtime_error("Rebuild audio with tools/sfx.py");
         SDL_AudioSpec s{};
@@ -153,7 +156,7 @@ struct Sound {
         SDL_UnlockAudioDevice(device);
     }
     void play(const std::string &name, float gain = .6f, float pan = 0, float delay = 0,
-              float pitch = 1) {
+              float pitch = 1, int defuser = 0) {
         if (!device || gain <= .0001f)
             return;
         pan = std::clamp(pan, -1.f, 1.f);
@@ -166,8 +169,22 @@ struct Sound {
         Voice v{&sample, cursor, gain * std::sqrt(1 - std::max(0.f, pan)),
                 gain * std::sqrt(1 + std::min(0.f, pan)), std::max(0, frames), false, pitch};
         SDL_LockAudioDevice(device);
+        v.defuser = defuser;
         voices[1 + next++ % (voices.size() - 1)] = v;
         SDL_UnlockAudioDevice(device);
+    }
+    void defuse(int actor, const Pawn &listener, const Pawn *source) {
+        if (!device || actor <= 0)
+            return;
+        SDL_LockAudioDevice(device);
+        for (auto &v : voices)
+            if (v.defuser == actor)
+                v = {};
+        SDL_UnlockAudioDevice(device);
+        if (source && clips.count("call-Bomb-Uninstall-1")) {
+            auto [gain, pan] = spatial(listener, source->pos + Vec{0, 0, source->height() * .5f}, 100, 2300);
+            play("call-Bomb-Uninstall-1", .65f * gain, pan, 0, 1, actor);
+        }
     }
     void clear() {
         if (device)
@@ -295,7 +312,7 @@ struct Sound {
         std::string prefix = "call-" + event + "-";
         // Six and seven kills each have two independent cues, not a random node.
         if ((event.rfind("M-", 0) == 0 || event.rfind("F-", 0) == 0 ||
-             event.rfind("TDM-", 0) == 0) &&
+             event.rfind("TDM-", 0) == 0 || event.rfind("Bomb-", 0) == 0) &&
             event.substr(2) != "6Kill" && event.substr(2) != "7Kill") {
             auto name = voiceVariant(prefix);
             if (name.empty())

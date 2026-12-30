@@ -18,6 +18,26 @@ struct ObjectiveState {
     }
 };
 
+// SA2WeapC4_Proj.PlayBeep schedules each interval from the remaining fuse.
+struct ObjectiveAudio {
+    int nextBeep = 2340;
+    bool planted = false, finished = false;
+    static std::string briefing(int round, int score, int goal) {
+        if (score == goal - 1)
+            return "MatchPoint";
+        return round > 1 ? "Briefing_2" : "Briefing";
+    }
+    bool beep(int fuse) {
+        if (fuse <= 0 || fuse > nextBeep)
+            return false;
+        do {
+            nextBeep -= nextBeep > 1200 ? 120 : nextBeep > 600 ? 60 :
+                        nextBeep > 300 ? 30 : nextBeep > 150 ? 15 : 9;
+        } while (nextBeep >= fuse);
+        return true;
+    }
+};
+
 // SA2FirstPersonCameraWork.SA1AdjustFOV, with SA2WeapSniper timings.
 struct ScopeCamera {
     int from = 0;

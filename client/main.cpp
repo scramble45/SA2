@@ -146,6 +146,30 @@ struct Game {
     int captain = 0;
     bool inBattle = false, bomb = false;
     ObjectiveState objective;
+    ObjectiveAudio objectiveAudio;
+    std::string bombTeam() const { return self.team ? "Bomb-Blue-" : "Bomb-Red-"; }
+    void objectiveSounds() {
+        if (objective.result) {
+            if (!objectiveAudio.finished) {
+                objectiveAudio.finished = true;
+                if (objective.result == 5)
+                    sound.call("Bomb-Defused");
+                if (!end) {
+                    bool redWon = objective.result == 1 || objective.result == 4;
+                    sound.call(bombTeam() + (redWon == !self.team ? "Win" : "Defeat"), .65f, 0, 1.f);
+                }
+            }
+        } else if (objective.site != 2) {
+            if (!objectiveAudio.planted) {
+                sound.call(bombTeam() + "C4Planted");
+                objectiveAudio.planted = true;
+            }
+            if (objectiveAudio.beep(objective.fuse)) {
+                auto [gain, pan] = Sound::spatial(self, objective.point, 100, 2300);
+                sound.call("Bomb-Beep", .65f * gain, pan);
+            }
+        }
+    }
     std::string bombJoin;
     float rosterAt = 0;
     int previousSeconds = 140;
@@ -401,6 +425,14 @@ struct Game {
                     grenadeEnabled = true;
                     stream.output += "CQ_G400\n";
                 }
+            return true;
+        }
+        if (kind == "SN_DefuseStart" || kind == "SN_DefuseStop") {
+            int actor;
+            if (!bomb || !(in >> actor) || actor <= 0)
+                return false;
+            const Pawn *source = kind == "SN_DefuseStart" && pawns.count(actor) ? &pawns.at(actor) : nullptr;
+            sound.defuse(actor, self, source);
             return true;
         }
         if (kind == "B1") {
@@ -790,7 +822,7 @@ struct Game {
             predicted.previous = self.eye();
         int remain = bomb ? objective.seconds() : 600 - tick / 60;
         previousSeconds = remain;
-        if (!end && remain > 0 && remain <= 3 && remain != beforeTime)
+        if (!bomb && !end && remain > 0 && remain <= 3 && remain != beforeTime)
             sound.play("count" + std::to_string(remain));
         if (spawn) {
             reticle = {};
@@ -803,6 +835,11 @@ struct Game {
                 pendingAwards = 0;
                 sound.scene(hud.level.code);
                 briefingUntil = 0;
+                if (bomb && !end) {
+                    objectiveAudio = {};
+                    sound.call(bombTeam() + ObjectiveAudio::briefing(objective.round, self.team ? b : a, goal),
+                               .65f, 0, .25f);
+                }
                 if (!bomb && !end && tick < 120) {
                     auto brief = self.team ? "briefBlue" : "briefRed";
                     sound.play(brief, .52f, 0, .25f);
@@ -832,6 +869,8 @@ struct Game {
             localSteps = {};
             pending.clear();
         }
+        if (bomb)
+            objectiveSounds();
         auto cue = announcer.update(self.team, !bomb && self.hp && clock >= briefingUntil, a, b, goal, end);
         if (cue != TeamAnnouncements::Silent) {
             std::string team = self.team ? "TDM-Blue-" : "TDM-Red-";
@@ -841,7 +880,10 @@ struct Game {
                 bool draw = cue == TeamAnnouncements::Draw, won = cue == TeamAnnouncements::Win;
                 sound.clear();
                 sound.music(draw ? "draw" : won ? "win" : "lose", false);
-                if (!bomb) sound.call(team + (draw ? "Draw" : won ? "Win" : "Defeat"));
+                if (bomb)
+                    sound.call(bombTeam() + (won ? "FinalWin" : "FinalDefeat"));
+                else
+                    sound.call(team + (draw ? "Draw" : won ? "Win" : "Defeat"));
             }
         }
         if (started < 0) {

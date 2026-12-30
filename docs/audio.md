@@ -32,3 +32,11 @@ The cue uses 19 equally weighted waves with attenuation radii 150 and 300. The m
 The mixer test checks all 15 HUD award choices for both English voice groups and both sound styles. In `SA2PawnKillVoice.upk` exports 1 and 3, the two styles share First Blood, Revenge, Come Back and Flash Zoom. Multi Kill uses the three-kill cue. SA2GFxHUD_KillEvent lines 70–108 combine nearby events and give a combo priority over revenge. SA2Game lines 376–381 consume revenge against the specific player who killed you. A new bot taking a vacated slot cannot inherit that identity.
 
 SA2TeamGame lines 380–397 also schedule a team event two seconds later. The supplied SA2AutoVoiceSystem lines 571–618 have no cue for `AVT_DoMultiKill` and return None for it. We leave this event silent. The individual HUD announcement still plays.
+
+### 3Supply Bomb Mission
+
+Run `python3 tools/bomb_audio.py` after the base audio export. The optional bank contains 36 English recordings from SA2SystemVoiceBombGamePackage and three effects resolved through BOMB_UI. The game switches from the first briefing to a later-round pool. A team one win short hears the match-point cue instead (SA2TeamPlayerController lines 367–443). A plant triggers that team's C4Planted voice. Ordinary and final results use distinct win and defeat pools (SA2PlayerController lines 2908–2948). The one-second result delay and playback levels are estimates.
+
+SA2WeapC4_Proj lines 173 and 214–245 schedule a beep after one second, then intervals of 2, 1, 0.5, 0.25 and 0.15 seconds as the fuse passes 20, 10, 5 and 2.5 seconds. The client follows the authoritative fuse and skips missed beeps after a network stall. Both beep and standard-kit uninstall cues have 100–2300 unit attenuation. The client samples pan and attenuation at sound start. Defuse audio stops individually on cancellation, death or completion.
+
+Neither English team group supplies BombGame_C4Defused. The completion effect comes from SA2BombGameSound.Ingame_BOMB_Defused. Round-specific music from the referenced Bomb package was unavailable in the extracted content. The client retains the existing end-of-match music.
