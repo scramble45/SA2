@@ -1,5 +1,6 @@
 #pragma once
 #include "grenade.hpp"
+#include "awards.hpp"
 #include "hit_nodes.hpp"
 #include <map>
 #include <queue>
@@ -72,6 +73,8 @@ struct Navigation {
 struct Fighter : Pawn {
     bool bot = false, active = true;
     Input action;
+    KillAwards awards;
+    unsigned killFlags = 0;
     HitSkeleton::Pose pose;
     G400Hand grenade;
     bool holdingG400 = false, hasG400 = true;
@@ -107,7 +110,8 @@ struct Match {
     HitTables *hitTables = nullptr;
     std::map<int, Fighter> players;
     int scores[2] = {}, ticks = 0, intermission = 0, limit, fill;
-    std::mt19937 rng;
+    std::mt19937 rng, awardRandom{726};
+    bool firstBlood = false;
     std::string events;
     std::vector<G400> grenades;
     struct WorldImpact {
@@ -359,6 +363,7 @@ struct Match {
         if (!p.hp) {
             p.dead = autoRespawnDelay;
             p.deaths++;
+            p.awards.died();
         }
     }
     void move(Fighter &p) const {
@@ -388,6 +393,7 @@ struct Match {
         Fighter *target;
         float distance, weight;
         int location = 0;
+        bool through = false;
     };
     void sampleHitPose(Fighter &p) {
         if (hitTables)
@@ -447,11 +453,14 @@ struct Match {
             zone(22, h * .43f, h - 25, 1);
             zone(16, 0, h * .43f, .3f);
         }
-        if (emitCover && !components.empty()) {
+        if (!components.empty()) {
             std::vector<float> entries;
             for (auto &[id, span] : components)
                 if (span.entry < best.distance)
                     entries.push_back(span.entry);
+            best.through = !entries.empty();
+            if (!emitCover)
+                return best;
             std::sort(entries.begin(), entries.end());
             for (float distance : entries)
                 worldImpacts.push_back({o + dir * distance, dir, distance});
@@ -459,6 +468,16 @@ struct Match {
         return best;
     }
     bool hit(Fighter &p, Vec dir) { return applyHit(p, dir, traceShot(p, dir)); }
+    void creditKill(Fighter &killer, Fighter &victim, bool head = false, bool through = false,
+                    bool knife = false) {
+        victim.awards.revenge = killer.id;
+        killer.killFlags |= killer.awards.score(ticks, victim.id, !firstBlood, head, knife, through,
+                                               (awardRandom() & 1) != 0);
+        firstBlood = true;
+        ++killer.kills;
+        if (++scores[killer.team] >= limit)
+            intermission = 360;
+    }
     bool applyHit(Fighter &p, Vec dir, Impact impact) {
         // SA2Weapon.CalcWeaponFire stops at the first valid pawn. Damage
         // eligibility is checked later, so a teammate can block a shot.
@@ -480,14 +499,11 @@ struct Match {
         bool head = weight > 1;
         events += HitEvent{p.id, t.id, p.weapon, head || !t.hp, point, dir, head, !t.hp}.line();
         if (!t.hp) {
-            p.kills++;
-            scores[p.team]++;
+            creditKill(p, t, head, impact.through, p.weapon == Gurkha);
             events += "K " + p.name + " " + t.name + " " + (head ? "1" : "0") + " " +
                       std::to_string(p.weapon) + " " + std::to_string(t.id) + " " +
                       std::to_string(dir.x) + " " + std::to_string(dir.y) + " " +
                       std::to_string(dir.z) + "\n";
-            if (scores[p.team] >= limit)
-                intermission = 360;
         }
         return true;
     }
@@ -518,11 +534,8 @@ struct Match {
             if (id == g.owner)
                 continue;
             ++shooter->second.hits;
-            if (!target.hp) {
-                ++shooter->second.kills;
-                if (++scores[g.team] >= limit)
-                    intermission = 360;
-            }
+            if (!target.hp)
+                creditKill(shooter->second, target);
         }
     }
     void advanceGrenades() {
@@ -672,6 +685,7 @@ struct Match {
         worldImpacts.clear();
         for (auto &[id, p] : players) {
             p.landing = 0;
+            p.killFlags = 0;
             p.flybys.clear();
         }
         grenadeEvents.clear();
@@ -680,8 +694,10 @@ struct Match {
             grenades.clear();
             if (--intermission == 0) {
                 scores[0] = scores[1] = ticks = 0;
+                firstBlood = false;
                 for (auto &[id, p] : players) {
                     p.kills = p.deaths = 0;
+                    p.awards = {};
                     spawn(p);
                 }
             }

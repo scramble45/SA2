@@ -55,12 +55,14 @@ static void matchChecks(World &world) {
     assert(target.hp == 100);
     match.advanceGrenades();
     assert(match.grenades.empty() && !target.hp && target.deaths == 1);
+    assert(owner.killFlags == KillAwards::bit(KillAwards::First));
     assert(owner.kills == 1 && match.scores[owner.team] == 1 && match.intermission);
     assert(match.grenadeEvents.back().kind == Match::GrenadeEvent::Kill);
     match.grenades.emplace_back(owner, 0);
     match.intermission = 1;
     match.tick();
     assert(match.grenades.empty() && match.grenadeEvents.empty() && owner.hasG400);
+    assert(!match.firstBlood && !owner.killFlags && !owner.awards.count);
     assert(!owner.kills && !target.deaths && !match.scores[owner.team]);
     owner.holdingG400 = true;
     owner.grenade.stage = G400Hand::Held;

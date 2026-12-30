@@ -44,7 +44,7 @@ with ExitStack() as stack:
         option = f'CQ_Primary {primary}\n' if primary else ''
         sock.sendall(f'SA2R4 {name}\n{option}CQ_CreateRoom {room} 1 -1\n'.encode())
         welcome = expect(stream, b'W')
-        assert b'SP1' in welcome and b'BW1' in welcome and b'BI1' in welcome and b'BD1' in welcome and b'KI1' in welcome
+        assert b'SP1' in welcome and b'BW1' in welcome and b'BI1' in welcome and b'BD1' in welcome and b'KI1' in welcome and b'KA1' in welcome
         if target == address and (build / 'assets/hit-nodes/Male.nodes').is_file():
             assert b'HN1' in welcome
         if target == address and (build / 'assets/cover.txt').is_file():
@@ -175,7 +175,7 @@ with ExitStack() as stack:
     assert abs(z) < .001 and abs(108 + dz * travel) < .001
     assert abs(x - 140 - dx * travel) < .001 and abs(y - dy * travel) < .001
     until(first, lambda line: b'Guest 30 ' in line)
-    leader.sendall(b'I 15 64 0 0\nI 16 16 0 0\nI 17 1 0 0\n')
+    leader.sendall(b'CQ_KillAwards\nI 15 64 0 0\nI 16 16 0 0\nI 17 1 0 0\n')
     whip = expect(second, b'SN_BulletWhip')
     assert len(whip) == 4
     x, y, z = map(float, whip[1:])
@@ -185,6 +185,8 @@ with ExitStack() as stack:
     assert abs(x*(140+x) + y*y + z*(44+z)) < .05, whip
     print('Enemy flyby delivered at the ear-relative closest point')
     previous = expect(first, b'SN_EndBattleBegin')[1]
+    flags = int(expect(first, b'SN_KillAwards')[1])
+    assert flags & (1 << 12), flags
     leader.sendall(b'CQ_EndBattle\nI 18 65 0 0\n')
     assert expect(first, b'SA_EndBattle')[1] == b'0'
     expect(first, b'SN_EndBattle', 150)

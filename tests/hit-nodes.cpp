@@ -85,7 +85,13 @@ static void penetration(World world, const Navigation &nav) {
     t.pos = {1960, 410, 1192};
     Vec along{0, 1, 0};
     assert(world.trace(s.eye(), along) == 22);
-    assert(m.traceShot(s, along, true).target == &t);
+    auto hit = m.traceShot(s, along, true);
+    assert(hit.target == &t && hit.through);
+    t.hp = 1;
+    t.shield = 0;
+    assert(m.applyHit(s, along, hit));
+    assert((s.killFlags & KillAwards::wall) && t.awards.revenge == s.id);
+    t.hp = 100;
     assert(m.worldImpacts.size() == 1 && m.worldImpacts.front().distance == 22);
     m.worldImpacts.clear();
 
@@ -115,7 +121,32 @@ static void penetration(World world, const Navigation &nav) {
     assert(m.traceShot(s, forward, true).target == &t && m.worldImpacts.empty());
 }
 
+static void killAwards() {
+    using A = KillAwards;
+    A a;
+    auto score = [&](int tick) {
+        return A::choose(a.score(tick, 2, !tick, true, true, false, false));
+    };
+    assert(score(0) == A::First);
+    a.revenge = 2;
+    assert(score(179) == A::Double && a.revenge == -1);
+    assert(score(359) == A::Knife);
+    for (auto next : {A::Double, A::Multi, A::Ultra, A::Great, A::Unbelievable,
+                      A::GodSend, A::Laugh, A::Laugh})
+        assert(score(360 + a.count) == next);
+    assert(A::combo(6, true) == A::Fantastic && A::combo(7, true) == A::Crazy);
+    a.died();
+    a.died();
+    a.died();
+    assert(score(400) == A::ComeBack && !a.deaths);
+    a.died();
+    a.revenge = 2;
+    assert(score(401) == A::Revenge);
+    assert(A::choose(A::wall) == A::None);
+}
+
 int main() {
+    killAwards();
     World world("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
     flybys(world, nav);
