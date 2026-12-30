@@ -192,6 +192,8 @@ def inventory(root=ROOT):
         add(prefix + "warehouse.bin")
         add(prefix + "light.rgb")
         add(prefix + "light-volume.bin")
+        if (root / ASSETS / (prefix + "actor-lights.bin")).exists():
+            add(prefix + "actor-lights.bin")
         with add(prefix + "particles.txt").open(encoding="ascii") as table:
             magic, layers, _ = table.readline().split()
             if magic != "PS01" or not 0 <= int(layers) <= 64:
