@@ -1,0 +1,92 @@
+#include "match.hpp"
+#include <cassert>
+#include <chrono>
+
+using namespace sa;
+int main() {
+    World world("build/assets/warehouse.txt");
+    Navigation nav("build/assets/navigation.txt");
+    HitTables tables;
+    tables.load("build/assets");
+    assert(tables.enabled);
+    Match m(world, nav, 100, 0);
+    m.hitTables = &tables;
+    assert(m.join(1, "One") && m.join(2, "Two"));
+    auto &p = m.players.at(1);
+    auto &t = m.players.at(2);
+    p.pos = {-1300, 200, 1176.9};
+    t.pos = {-1210, 200, 1176.9};
+    t.shield = t.yaw = t.pitch = 0;
+    for (int family : {0, 6}) {
+        t.character = family;
+        t.pose = {};
+        t.duck = false;
+        auto &rig = tables.forPawn(t);
+        m.sampleHitPose(t);
+        auto head = t.pose.centers.front();
+        std::cout << "Head " << family << " " << head << std::endl;
+        assert(head.z > 107 && head.z < 110 && head.x > 11 && head.x < 17);
+        auto aim = [&](Vec point) { return (t.pos + point - p.eye()).unit(); };
+        auto hit = m.traceShot(p, aim(head));
+        assert(hit.target == &t && hit.location == 1 && hit.weight > 2);
+        assert(!m.traceShot(p, aim({0, 0, 126})).target);
+        float limited = 30;
+        assert(!rig.trace(t.pose, p.eye() - t.pos, aim(head), limited) && limited == 30);
+        for (size_t i = 0; i < rig.nodes.size(); ++i) {
+            if (rig.nodes[i].name != "HitNode_R_Forearm")
+                continue;
+            Vec arm = t.pose.centers[i];
+            float distance = 100;
+            auto node = rig.trace(t.pose, arm + Vec{0, 80, 0}, {0, -1, 0}, distance);
+            assert(node && node->location == 3 && node->factor == .3f);
+        }
+        t.duck = true;
+        m.ticks += 12;
+        m.sampleHitPose(t);
+        m.ticks += 12;
+        m.sampleHitPose(t);
+        assert(t.pose.centers[0].z < 82 && t.pose.centers[0].z > 75);
+        assert(!m.traceShot(p, aim(head)).target);
+        assert(m.traceShot(p, aim(t.pose.centers[0])).location == 1);
+        // A separate room can use the same player ID and pose bank.
+        HitSkeleton::Pose other;
+        Pawn standing = t;
+        standing.duck = false;
+        standing.yaw = pi;
+        rig.sample(other, standing, m.ticks * dt, world);
+        assert(std::abs(other.centers[0].x + head.x) < .01f);
+        assert(t.pose.centers[0].z < 82);
+        Vec before = other.centers[0];
+        standing.pitch = .65f;
+        rig.sample(other, standing, m.ticks * dt + dt, world);
+        assert((other.centers[0] - before).len() > 1);
+    }
+    // The upper arm has location 2 and receives armor. The pelvis also has
+    // factor 1 like the chest but its location 4 bypasses armor.
+    for (int loc : {2, 3, 4}) {
+        t.hp = 100;
+        t.setArmor(100);
+        assert(m.applyHit(p, look(0), {&t, 90, loc == 2 ? .8f : loc == 3 ? .3f : 1.f, loc}));
+        assert((t.armorPoint() < 100) == (loc == 2));
+    }
+    std::array<Fighter, 32> squad;
+    auto begin = std::chrono::steady_clock::now();
+    for (int tick = 0; tick < 600; ++tick) {
+        m.ticks++;
+        for (int i = 0; i < 32; ++i) {
+            auto &a = squad[i];
+            a.id = i;
+            a.character = i % 18;
+            a.vel = {200, 150, 0};
+            a.pitch = .25f;
+            a.yaw = tick * .01f;
+            m.sampleHitPose(a);
+            assert(a.pose.centers[0].len() < 150);
+        }
+    }
+    std::cout
+        << "32 moving fighters, ms per tick for hit poses "
+        << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() /
+               600
+        << std::endl;
+}

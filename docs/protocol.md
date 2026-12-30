@@ -52,3 +52,7 @@ Servers advertise `G4` in the welcome line. A client requesting `CQ_G400` can se
 
 * `G4 <tick> <player-count>` precedes each periodic snapshot for subscribed clients. Each player contributes ID, availability, hand stage and stage ticks. Stage ticks start at zero on entry to each action. Stage −1 means not equipped, then 0–4 mean selecting, ready, pulling, held and throwing. A projectile count follows, then owner ID, age in ticks, position XYZ and velocity XYZ for each projectile.
 * `G4E <tick> <kind> <owner> <victim> <x> <y> <z>` reports throw, bounce, explosion, damage or kill as kinds 0–4 respectively. Victim is zero for the first three. Each event batch is followed by a G4 update for that same tick, including between periodic snapshots. Older clients receive health, deaths and scores in ordinary snapshots but lack grenade effects and grenade kill notices.
+
+## Skeletal damage detection
+
+The server includes `HN1` in its welcome only when both skeletal damage tables are loaded. No client opt-in is required. Damage and impact positions use the existing hit event format.

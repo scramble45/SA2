@@ -76,6 +76,10 @@ int main(int argc, char **argv) try {
         explicit Level(std::string directory)
             : world(directory + "warehouse.txt"), nav(directory + "navigation.txt") {}
     };
+    HitTables hitTables;
+    hitTables.load(assets);
+    if (hitTables.enabled)
+        std::cout << "Loaded animated damage nodes" << std::endl;
     std::map<int, Level> levels;
     for (auto &map : arenas) {
         auto path = assets + "/" + map.directory();
@@ -151,7 +155,8 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16\n";
+                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16" +
+                                (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
                 if (tag == "CQ_M16") {
@@ -273,6 +278,7 @@ int main(int argc, char **argv) try {
                                   .try_emplace(c.requested, level.world, level.nav, goal,
                                                level.nav.nodes.empty() ? 0 : fill, number, c.mapID)
                                   .first->second;
+                    m.hitTables = hitTables.enabled ? &hitTables : nullptr;
                     if (m.roomID != number || m.mapID != c.mapID ||
                         !m.enter(c.id, c.name, c.output, c.character))
                         return false;

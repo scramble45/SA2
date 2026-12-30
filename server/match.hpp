@@ -1,5 +1,6 @@
 #pragma once
 #include "grenade.hpp"
+#include "hit_nodes.hpp"
 #include <map>
 #include <queue>
 #include <random>
@@ -71,6 +72,7 @@ struct Navigation {
 struct Fighter : Pawn {
     bool bot = false, active = true;
     Input action;
+    HitSkeleton::Pose pose;
     G400Hand grenade;
     bool holdingG400 = false, hasG400 = true;
     int seen = 0;
@@ -101,6 +103,7 @@ struct Fighter : Pawn {
 struct Match {
     const World &world;
     const Navigation &nav;
+    HitTables *hitTables = nullptr;
     std::map<int, Fighter> players;
     int scores[2] = {}, ticks = 0, intermission = 0, limit, fill;
     std::mt19937 rng;
@@ -123,6 +126,7 @@ struct Match {
         return delta < 0 ? 1 : 0;
     }
     void spawn(Fighter &p) {
+        p.pose = {};
         auto &starts = world.starts[p.team];
         size_t first = rng() % starts.size();
         auto s = starts[first];
@@ -349,19 +353,34 @@ struct Match {
     struct Impact {
         Fighter *target;
         float distance, weight;
+        int location = 0;
     };
+    void sampleHitPose(Fighter &p) {
+        if (hitTables)
+            hitTables->forPawn(p).sample(p.pose, p, ticks * dt, world,
+                                         p.holdingG400 ? int(p.grenade.stage) : -1,
+                                         p.grenade.ticks * dt);
+    }
     Impact traceShot(const Fighter &p, Vec dir) {
         Vec o = p.eye();
         Impact best{nullptr, world.trace(o, dir, p.item().reach), 0};
         for (auto &[id, t] : players) {
             if (!t.active || id == p.id || !t.hp)
                 continue;
+            if (hitTables) {
+                if (!t.pose.ready)
+                    sampleHitPose(t);
+                float distance = best.distance;
+                if (auto *node = hitTables->forPawn(t).trace(t.pose, o - t.pos, dir, distance))
+                    best = {&t, distance, node->factor, node->location};
+                continue;
+            }
             float h = t.height();
             auto zone = [&](float radius, float bottom, float top, float factor) {
                 Box b{t.pos + Vec{-radius, -radius, bottom}, t.pos + Vec{radius, radius, top}};
                 float f = b.ray(o, dir, best.distance);
                 if (f < best.distance)
-                    best = {&t, f, factor};
+                    best = {&t, f, factor, factor == 1 ? 2 : factor > 1 ? 1 : 4};
             };
             zone(13, h - 25, h, 2.1f);
             zone(22, h * .43f, h - 25, 1);
@@ -383,7 +402,7 @@ struct Match {
         int damage = int(base * (roll * weight));
         // SA2Pawn.AdjustDamage caps the roll at 100, even if the last
         // fraction of an armor point is all that is left. Gurkha bypasses AP.
-        if (p.weapon != Gurkha && weight == 1)
+        if (p.weapon != Gurkha && impact.location == 2)
             damage = absorb(t, damage);
         hurt(t, damage);
         p.hits++;
@@ -616,6 +635,7 @@ struct Match {
                 continue;
             }
             p.shield = std::max(0.f, p.shield - dt);
+            sampleHitPose(p);
             attack(p);
             if (intermission)
                 break;

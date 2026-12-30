@@ -24,12 +24,15 @@ struct PoseBank {
     void readPoses(std::istream &file, size_t count, unsigned expected) {
         uint32_t h[4];
         readBytes(file, h, sizeof h);
-        if (h[0] != 0x31455350 || h[1] != count || !count || count > 300000 || h[2] < 2 || h[2] > 257 ||
+        // HIT1 contains the same animation matrices without the render mesh.
+        if (h[0] != (count ? 0x31455350u : 0x31544948u) || h[1] != count ||
+            count > 300000 || h[2] < 2 || h[2] > 257 ||
             h[3] != expected)
             throw std::runtime_error("Invalid character skeleton");
         bones = h[2];
         vertices.resize(count);
-        readBytes(file, vertices.data(), count * sizeof(Rig::Skin));
+        if (count)
+            readBytes(file, vertices.data(), count * sizeof(Rig::Skin));
         for (auto &v : vertices) {
             float total = 0;
             for (int j = 0; j < 4; j++) {

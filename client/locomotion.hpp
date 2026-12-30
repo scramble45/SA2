@@ -30,6 +30,7 @@ struct Locomotion : PoseBank {
         std::vector<Offset> keys;
     };
     static_assert(sizeof(Joint) == 20 && sizeof(Offset) == 28);
+  public:
     struct State {
         float lastTime = 0, phase = 0, angle = 0, airborne = 0, landed = -1;
         int mode = -1, weapon = -1, jump = 0;
@@ -40,6 +41,7 @@ struct Locomotion : PoseBank {
         int grenadeKey = -1;
         Dynamics hair;
     };
+  private:
     std::map<int, State> players;
     std::vector<Joint> joints;
     std::vector<Offset> aim, interpolated;
@@ -95,7 +97,7 @@ struct Locomotion : PoseBank {
 
     void load(const std::string &base, size_t count) {
         checked = true;
-        auto path = "assets/movement/" + base + "soldier";
+        auto path = count ? "assets/movement/" + base + "soldier" : base;
         std::ifstream file(path + ".pose", std::ios::binary), data(path + ".motion", std::ios::binary);
         if (!file || !data)
             return;
@@ -143,7 +145,7 @@ struct Locomotion : PoseBank {
             loadActions(path + ".grenade", grenadeActions);
         // The preview uses the same PSK in the same bone order. Reuse any
         // authored hair chains, with no dependency on the preview pack.
-        if (std::ifstream("assets/preview/" + base + "soldier.dyn"))
+        if (count && std::ifstream("assets/preview/" + base + "soldier.dyn"))
             initialHair.load(base);
     }
 
@@ -369,7 +371,17 @@ struct Locomotion : PoseBank {
             return false;
         if (players.size() >= 2 * maxPlayers && !players.count(p.id))
             players.clear();
-        auto &s = players[p.id];
+        return evaluate(players[p.id], p, time, world, stage, elapsed);
+    }
+
+    // A dedicated server shares the clips across rooms. Animation history
+    // belongs to the fighter because bot IDs can repeat in different rooms.
+    void loadSkeleton(const std::string &path) {
+        load(path, 0);
+        if (joints.empty())
+            throw std::runtime_error("Missing hit skeleton " + path);
+    }
+    bool evaluate(State &s, const Pawn &p, float time, const World *world, int stage, float elapsed) {
         bool grenade = stage >= 0 && stage < 5 && !grenadeActions.front().keys.empty();
         int weapon = grenade ? 3 : int(p.weapon);
         float delta = time - s.lastTime;
