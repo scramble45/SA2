@@ -57,7 +57,7 @@ struct Game {
     float yaw = 0, pitch = 0, clock = 0, shot = -10, hurt = -10, hit = -10, killTime = -10,
           started = -1, updated = 0;
     std::string kill;
-    bool killedWithAK = false;
+    const char *killRifle = nullptr;
     std::string typed;
     bool typing = false;
     struct Message {
@@ -131,12 +131,12 @@ struct Game {
     int captain = 0;
     bool inBattle = false;
     Game(Hud &ui, Sound &audio, const Master &master, const std::string &room, const std::string &name,
-         int character, int listedID, bool ak47)
+         int character, int listedID, int primary)
         : world("assets/" + ui.level.directory() + "warehouse.txt"), view(ui.level), hud(ui),
           sound(audio), stream(master) {
         stream.output = "SA2R4 " + name + "\n";
-        if (ak47)
-            stream.output += "CQ_Primary AK47\n";
+        if (primary != M4A1)
+            stream.output += std::string("CQ_Primary ") + Lobby::card(primary).name + "\n";
         if (listedID)
             stream.output +=
                 "CQ_JoinRoom " + std::to_string(listedID) + " " + std::to_string(character) + "\n";
@@ -164,8 +164,9 @@ struct Game {
                                   locatedKill && lethalTarget == victimID};
         if (victimID == id)
             revengeTarget = lethalTarget == victimID && lethalFrom != id ? lethalFrom : -1;
-        killedWithAK = killWeapon == M4A1 && lethalTarget == victimID && pawns.count(lethalFrom) &&
-                       pawns.at(lethalFrom).ak47;
+        killRifle = killWeapon == M4A1 && lethalTarget == victimID && pawns.count(lethalFrom) &&
+                       (pawns.at(lethalFrom).ak47 || pawns.at(lethalFrom).m16)
+                         ? pawns.at(lethalFrom).item(M4A1).name : nullptr;
         lethalTarget = -1;
         if (victimID == id || mine) {
             died = victimID == id;
@@ -175,7 +176,7 @@ struct Game {
         kill = killer + "   " +
                (head              ? "HEADSHOT"
                 : killWeapon == 3 ? "G400"
-                : killedWithAK    ? "AK47"
+                : killRifle       ? killRifle
                                   : loadout[killWeapon].name) +
                "   " + victim;
         killTime = clock;
@@ -306,6 +307,8 @@ struct Game {
             while (in >> capability)
                 if (capability == "SP1")
                     stream.output += "CQ_Spread\n";
+                else if (capability == "M16" && view.hasM16)
+                    stream.output += "CQ_M16\n";
                 else if (capability == "G4" && view.hasG400) {
                     grenadeEnabled = true;
                     stream.output += "CQ_G400\n";
@@ -433,12 +436,18 @@ struct Game {
         for (auto &row : rows)
             if (!(in >> row))
                 return false;
-        unsigned rifles = 0;
+        unsigned rifles = 0, m16Mask = 0;
         std::string extension;
         Reticle authoritative;
         in >> extension;
         if (extension == "AK") {
             if (!(in >> rifles) || rifles >= (1u << n))
+                return false;
+            extension.clear();
+            in >> extension;
+        }
+        if (extension == "M16") {
+            if (!(in >> m16Mask) || m16Mask >= (1u << n) || (m16Mask & rifles))
                 return false;
             extension.clear();
             in >> extension;
@@ -457,9 +466,10 @@ struct Game {
                 p.reload < 0 || p.reload > reloadTime || p.hp < 0 || p.hp > 100 || p.shots < 0)
                 return false;
             p.ak47 = rifles & (1u << i);
-            if (p.ak47 && p.weapon == M4A1) {
-                p.reload *= ak47Tuning.reload / reloadTime;
-                p.draw *= ak47Tuning.swap / loadout[M4A1].swap;
+            p.m16 = m16Mask & (1u << i);
+            if ((p.ak47 || p.m16) && p.weapon == M4A1) {
+                p.reload *= p.item().reload / reloadTime;
+                p.draw *= p.item().swap / loadout[M4A1].swap;
             }
             if (!pawns.count(p.id) || (p.hp && !pawns.at(p.id).hp))
                 view.blood.skin.erase(p.id);
@@ -467,7 +477,7 @@ struct Game {
                 auto &old = pawns.at(p.id);
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
-                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47;
+                bool continuous = p.hp && old.hp && p.weapon == old.weapon && p.ak47 == old.ak47 && p.m16 == old.m16;
                 if (!continuous || p.shots < old.shots) {
                     firedAt.erase(p.id);
                     view.weaponFX.forget(p.id);
@@ -480,6 +490,7 @@ struct Game {
                     }
                     if (p.draw > 0)
                         sound.play(p.weapon == Gurkha ? "knife-equip"
+                                   : p.weapon == M4A1 && p.m16 ? "m16-equip"
                                    : p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-equip")
                                        ? "ak-equip"
                                    : p.weapon == USP45 ? "usp-equip"
@@ -503,6 +514,8 @@ struct Game {
                                           : (p.emptyReload ? "reload" : "tactical");
                     if (p.weapon == M4A1 && p.ak47 && sound.clips.count("ak-reload"))
                         cue = p.emptyReload ? "ak-empty-reload" : "ak-reload";
+                    if (p.weapon == M4A1 && p.m16)
+                        cue = p.emptyReload ? "m16-empty-reload" : "m16-reload";
                     sound.play(cue, .65f * gain, pan);
                 }
                 if (old.hp > 0 && !p.hp)
@@ -729,7 +742,7 @@ struct Game {
         Vec source = attackedFrom - self.eye();
         hud.draw(self, pawns, tick, a, b, goal, end, tab, clock - hurt,
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
-                 clock - killTime < 4 ? kill : "", killWeapon, enemy, reticle.frame(), killedWithAK,
+                 clock - killTime < 4 ? kill : "", killWeapon, enemy, reticle.frame(), killRifle,
                  hand.stage >= 0 ? int(hand.available) : -1);
         if (!paused && !tab && !end && self.hp && !died)
             hud.killEvent(award, clock - lastKill);
@@ -836,7 +849,7 @@ int main(int argc, char **argv) try {
     bool maximum = false, manual = false;
     float seconds = 0, sensitivity = prefs.input().speed();
     int mapId = 1, character = -1;
-    bool demo = false, quick = false, ak47 = false;
+    bool demo = false, quick = false, ak47 = false, m16 = false;
     for (int i = 1; !smoke && i < argc; i++) {
         std::string opt = argv[i];
         if (opt == "--check-server")
@@ -870,8 +883,9 @@ int main(int argc, char **argv) try {
             if (!mapId)
                 throw std::runtime_error("Unknown map " + val);
         } else if (opt == "--primary") {
-            if (val != "M4A1" && val != "AK47")
-                throw std::runtime_error("Expected --primary M4A1 or AK47");
+            if (val != "M4A1" && val != "AK47" && val != "M16")
+                throw std::runtime_error("Expected --primary M4A1, AK47 or M16");
+            m16 = val == "M16";
             ak47 = val == "AK47";
             if (ak47 && !std::ifstream("assets/AK47/weapon.bin"))
                 throw std::runtime_error("Missing AK47 assets");
@@ -983,6 +997,11 @@ int main(int argc, char **argv) try {
         audio.adjust(prefs);
         Hud labels;
         Lobby lobby(win, labels, audio, mapId, character, sensitivity, name, room, server);
+        if (m16) {
+            if (!lobby.m16Available)
+                throw std::runtime_error("Missing M16 game data");
+            lobby.primary = Lobby::m16Card;
+        }
         if (ak47) {
             if (!lobby.akAvailable)
                 throw std::runtime_error("Update the AK47 game data before selecting this weapon");
@@ -1005,7 +1024,7 @@ int main(int argc, char **argv) try {
                 ui.loadingScreen(float(width) / height);
                 SDL_GL_SwapWindow(win);
                 Game g(ui, audio, server, room, name, character, lobby.listedID,
-                       lobby.primary == Lobby::akCard);
+                       lobby.primary);
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;
                 AttackButtons attacks;

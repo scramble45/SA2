@@ -92,39 +92,46 @@ int main() {
         for (int family = 0; family < int(families.size()); ++family) {
             Pawn shooter = camera;
             shooter.weapon = M4A1;
-            shooter.ak47 = true;
-            shooter.character = family;
-            for (int stage = 0; stage < (family == 0 || family == 6 ? 5 : 1); ++stage) {
-                shooter.draw = stage == 1 ? .35f : 0;
-                shooter.reload = stage >= 3 ? 1.7f : 0;
-                shooter.emptyReload = stage == 4;
-                view.scene(camera, referenceAspect, 0);
-                Pawn remote;
-                remote.id = 8;
-                remote.pos = {-1210, 200, 1176.9f};
-                remote.yaw = 2.f;
-                remote.weapon = M4A1;
-                remote.ak47 = true;
-                remote.character = family;
-                for (bool crouch : {false, true}) {
-                    remote.duck = crouch;
-                    view.actor(remote, 1, 2.f / 30, &level);
-                    auto &body = view.body(family);
-                    auto &fire = body.fire[M4A1];
-                    assert(fire.hasSocket && fire.weight == 1);
-                    auto base = body.movement.current.back();
-                    auto kicked = Locomotion::recoil(base, fire.motion);
-                    Vec barrel{52, 0, 0};
-                    Vec before = PoseBank::transform(base, barrel, 0);
-                    Vec after = PoseBank::transform(kicked, barrel, 0);
-                    assert((after - before).dot(after - before) > .01f);
-                    assert(std::abs(after.dot(after) - 52 * 52) < .01f);
+            for (bool m16 : {false, true}) {
+                shooter.ak47 = !m16;
+                shooter.m16 = m16;
+                shooter.character = family;
+                for (int stage = 0; stage < (family == 0 || family == 6 ? 5 : 1); ++stage) {
+                    shooter.draw = stage == 1 ? .35f : 0;
+                    shooter.reload = stage >= 3 ? 1.7f : 0;
+                    shooter.emptyReload = stage == 4;
+                    view.scene(camera, referenceAspect, 0);
+                    Pawn remote;
+                    remote.id = 8;
+                    remote.pos = {-1210, 200, 1176.9f};
+                    remote.yaw = 2.f;
+                    remote.weapon = M4A1;
+                    remote.ak47 = !m16;
+                    remote.m16 = m16;
+                    remote.character = family;
+                    for (bool crouch : {false, true}) {
+                        remote.duck = crouch;
+                        view.actor(remote, 1, 2.f / 30, &level);
+                        auto &body = view.body(family);
+                        auto &fire = body.fire[M4A1];
+                        assert(fire.hasSocket && fire.weight == 1);
+                        auto base = body.movement.current.back();
+                        auto kicked = Locomotion::recoil(base, fire.motion);
+                        Vec barrel{52, 0, 0};
+                        Vec before = PoseBank::transform(base, barrel, 0);
+                        Vec after = PoseBank::transform(kicked, barrel, 0);
+                        assert((after - before).dot(after - before) > .01f);
+                        assert(std::abs(after.dot(after) - 52 * 52) < .01f);
+                    }
+                    view.weapon(shooter, referenceAspect, 1, stage == 2 ? .07f : 100);
+                    assert((m16 ? view.m16 : view.ak) && glGetError() == GL_NO_ERROR);
+                    if (family == 0 || family == 6)
+                        saveScreen((m16 ? "m16-" : "ak-") + std::to_string(family) + "-" +
+                                   std::to_string(stage));
                 }
-                view.weapon(shooter, referenceAspect, 1, stage == 2 ? .07f : 100);
-                assert(view.ak && glGetError() == GL_NO_ERROR);
-                if (family == 0 || family == 6)
-                    saveScreen("ak-" + std::to_string(family) + "-" + std::to_string(stage));
             }
+            shooter.m16 = false;
+            shooter.ak47 = true;
             assert(view.hasG400);
             const float times[] = {.32f, 1.2f, .215f, .5f, .32f};
             for (int stage = 0; stage < 5; ++stage) {

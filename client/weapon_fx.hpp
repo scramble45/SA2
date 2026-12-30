@@ -24,7 +24,7 @@ class WeaponFX {
     struct Shot {
         int slot, serial, tick;
         float start;
-        bool ak47, drawn = false;
+        bool ak47, m16, drawn = false;
     };
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
@@ -40,6 +40,10 @@ class WeaponFX {
     std::vector<Blast> active;
     Vec sockets[6];
     // Original LOD0 offsets for installations with the earlier WF01 table.
+    // AR_M16_Barrel_00 #12 and AR_M16_Upper_00 #13, #14 (L0).
+    static constexpr Vec m16Sockets[3] = {{63.499992f, 0, 5.75f},
+                                          {8.750841f, 1.274582f, 6.25f},
+                                          {10.043382f, -6.508479f, 12.749999f}};
     Vec akSockets[3] = {{52.277901f, 0, 3.5f},
                         {10.502032f, 1.055205f, 5.999999f},
                         {10.043382f, -6.508479f, 12.749999f}};
@@ -154,7 +158,7 @@ void main() {
         history.erase(std::remove_if(history.begin(), history.end(),
                                      [&](const Shot &s) {
                                          return now - s.start >= 1 || s.slot != p.weapon ||
-                                                s.ak47 != p.ak47 || now < s.start;
+                                                s.ak47 != p.ak47 || s.m16 != p.m16 || now < s.start;
                                      }),
                       history.end());
         return history;
@@ -295,7 +299,7 @@ void main() {
                 continue;
             if (history.size() >= 12)
                 history.erase(history.begin());
-            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47});
+            history.push_back({p.weapon, p.shots - i, tick, start - i * spacing, p.ak47, p.m16});
         }
     }
     WeaponFX() {
@@ -304,7 +308,9 @@ void main() {
             load(input);
     }
     bool installed() const { return !sheets.empty(); }
-    Vec socket(int slot, bool shell, bool ak47 = false) const {
+    Vec socket(int slot, bool shell, bool ak47 = false, bool m16 = false) const {
+        if (m16 && slot == M4A1)
+            return m16Sockets[shell];
         return ak47 && slot == M4A1 ? akSockets[shell] : sockets[slot * 2 + shell];
     }
     // The supplied MuzzleFlashLightArchetypes share the same TimeShift.
@@ -312,7 +318,7 @@ void main() {
         if (!installed() || p.weapon == Gurkha || !prefs.flash || prefs.lighting > 1 ||
             prefs.effect > 1 || age < 0 || age >= .1f || p.draw > 0)
             return false;
-        auto v = p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
+        auto v = p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
         float k = age / .1f, radius = 200 - 20 * k;
         float brightness = .5f + .5f * k;
         GLfloat color[] = {brightness, brightness, brightness * (1 - k * 33 / 255), 1};
@@ -361,7 +367,7 @@ void main() {
                     if (age >= layer.life || (smoke && prefs.effect >= 2) ||
                         (prefs.effect == 3 && !shell && layer.sheet != 2823 && layer.sheet != 2890))
                         continue;
-                    Vec local = socket(shot.slot, shell, shot.ak47) + layer.offset +
+                    Vec local = socket(shot.slot, shell, shot.ak47, shot.m16) + layer.offset +
                                 layer.velocity * age + layer.acceleration * (.5f * age * age);
                     Vec center = origin + x * local.x + y * local.y + z * local.z;
                     billboard(layer, center, age, scale, shell ? 2 : smoke ? 1 : 0);

@@ -197,7 +197,7 @@ struct Hud {
     }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const std::string &kill, int killWeapon,
-              bool enemy, int reticleFrame, bool killedWithAK = false, int grenadeAmmo = -1) {
+              bool enemy, int reticleFrame, const char *killRifle = nullptr, int grenadeAmmo = -1) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -226,12 +226,12 @@ struct Hud {
         if (!kill.empty()) {
             auto first = kill.find(' '), last = kill.rfind(' ');
             text(width - 234, 27, 32, kill.substr(0, first), white, 1);
-            if (killWeapon == M4A1 && !killedWithAK)
+            if (killWeapon == M4A1 && !killRifle)
                 weapon.draw(width - 220, 30);
             else
                 text(width - 176, 27, 30,
                      killWeapon == 3 ? "G400"
-                     : killedWithAK  ? "AK47"
+                     : killRifle     ? killRifle
                                      : loadout[killWeapon].name,
                      white, .5f);
             text(width - 88, 27, 32, kill.substr(last + 1), white, .5);

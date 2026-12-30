@@ -170,3 +170,9 @@ Run `bash tests/grenade.sh` after rebuilding the client and server. Run `bash te
 * `SA2DamageType.upk` export 12 enables DoubleRadiusDamage. `SA2Pawn` lines 4070–4097 apply a second pass only if the victim survives. Each pass uses the inherited armor absorption rule for an empty bone name. Grenade damage can outlive its thrower (lines 4137–4145). Disconnecting removes outstanding projectiles. The one-per-spawn allowance is a replacement match rule.
 
 Inspect the script with `python3 tools/scripts.py --class SA2Proj_GrenadeBase` and `python3 tools/scripts.py --class SA2WeapGrenade`.
+
+## M16
+
+Select M16 in Inventory → Weapons or launch with `--primary M16`. Refresh the local game data with `python3 tools/ak47.py`, `python3 tools/inventory.py` and `python3 tools/loadout_audio.py`. The inventory card uses WeaponImage_1. The client uses the original four base components, 29,721 triangle vertices and five weapon joints with the shared sleeve bindings.
+
+SA2Weapon_M16 export 21 gives 64 base damage, 7,430 range, a 0.108 s fire interval, a 1.221 s draw and 30 rounds plus 150 reserve. The three-second reload transfers at 2.541177 s for a partial magazine and 2.596238 s for an empty one. The animation exporter also preserves FP_PostFire_M16. Its original activation conditions remain unverified, so the client currently returns to idle after firing. Third-person movement uses the shared rifle poses.

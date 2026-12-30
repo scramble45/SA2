@@ -607,7 +607,18 @@ struct RiggedWeapon {
     }
 };
 struct View {
-    std::unique_ptr<RiggedWeapon> ak, grenade;
+    std::unique_ptr<RiggedWeapon> ak, m16, grenade;
+    bool hasM16 = std::ifstream("assets/M16/weapon.bin").good();
+    RiggedWeapon &rifleRig(bool useM16) {
+        if (useM16) {
+            if (!m16)
+                m16 = std::make_unique<RiggedWeapon>("M16", 559, 5, 29721);
+            return *m16;
+        }
+        if (!ak)
+            ak = std::make_unique<RiggedWeapon>("AK47", 173, 13, 30669);
+        return *ak;
+    }
     bool hasG400 = std::ifstream("assets/G400/weapon.bin").good();
     bool hasAK = std::ifstream("assets/AK47/weapon.bin").good();
     LevelView level;
@@ -933,11 +944,10 @@ struct View {
         // separate weapon on the same socket for all three slots.
         bool swap = p.hp && (animated || p.weapon != M4A1);
         bool throwing = animated && grenadeStage >= 0 && hasG400;
-        bool custom = !throwing && animated && p.ak47 && p.weapon == M4A1 && hasAK;
-        if (custom && !ak)
-            ak = std::make_unique<RiggedWeapon>("AK47", 173, 13, 30669);
+        bool custom = !throwing && animated && p.weapon == M4A1 &&
+                      ((p.ak47 && hasAK) || (p.m16 && hasM16));
         Model &attachment = throwing            ? g400().gun
-                            : custom            ? ak->gun
+                            : custom            ? rifleRig(p.m16).gun
                             : p.weapon == M4A1  ? gun
                             : p.weapon == USP45 ? pistol
                                                 : knife;
@@ -945,7 +955,7 @@ struct View {
         size_t stride = model.bodyCount;
         if (swap) {
             modelDetail(attachment, throwing ? grenade->detail
-                                    : custom ? ak->detail
+                                    : custom ? rifleRig(p.m16).detail
                                              : detail[p.weapon]);
             stride = model.bodyOnlyCount;
             for (const auto &batch : attachment)
@@ -1025,7 +1035,7 @@ struct View {
                         vertex.pos = vertex.pos + kick;
                         if (burst && !custom && i >= batches) {
                             auto local = part.vertices[index - offset - 1].pos;
-                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47);
+                            auto d = local - weaponFX.socket(p.weapon, false, p.ak47, p.m16);
                             if (d.dot(d) < nearest) {
                                 nearest = d.dot(d);
                                 barrelKick = kick;
@@ -1085,9 +1095,7 @@ struct View {
             return;
         }
         const auto &spec = p.item();
-        if (p.ak47 && p.weapon == M4A1) {
-            if (!ak)
-                ak = std::make_unique<RiggedWeapon>("AK47", 173, 13, 30669);
+        if ((p.ak47 || p.m16) && p.weapon == M4A1) {
             const char *action = p.draw > 0                ? "select"
                                  : p.reload > 0            ? (p.emptyReload ? "reload" : "reload1")
                                  : shotAge < spec.interval ? "fire"
@@ -1098,7 +1106,7 @@ struct View {
                                                     : std::fmod(time, 8.f) / 8.f;
             float sway = p.ground ? std::min(1.f, std::hypot(p.vel.x, p.vel.y) / 330) : 0;
             glTranslatef(0, sway * .35f * std::cos(time * 8), sway * .36f * std::sin(time * 16));
-            ak->draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge);
+            rifleRig(p.m16).draw(arms(p.character), p.character, action, phase, weaponFX, p, shotAge);
             if (weaponFX.installed())
                 weaponFX.draw(p, time, shotAge, true);
             return;

@@ -331,11 +331,13 @@ struct Lobby {
     };
     std::optional<Scenery> scenery;
     Preview heroModel;
-    static constexpr int akCard = 3;
+    static constexpr int akCard = 3, m16Card = 4;
+    bool m16Available = std::ifstream("assets/M16/weapon.bin").good() &&
+                        std::ifstream("assets/inventory/weapon-m16.rgba").good();
     bool akAvailable = std::ifstream("assets/AK47/weapon.bin").good() &&
                        std::ifstream("assets/inventory/weapon-ak47.rgba").good();
     int primary = M4A1;
-    static const Tuning &card(int id) { return id == akCard ? ak47Tuning : loadout[id]; }
+    static const Tuning &card(int id) { return id == m16Card ? m16Tuning : id == akCard ? ak47Tuning : loadout[id]; }
     int viewed = 0, inventoryTab = 1, filter = 0, firstRow = 0, previewWeapon = -1;
     int equipped[2] = {0, 1};
     bool slots = false, description = false;
@@ -396,6 +398,7 @@ struct Lobby {
         // Preview 3 is the separate cinematic prop for the lobby intro.
         heroModel.draw(storage ? viewed : character,
                        intro            ? 3
+                       : item == m16Card ? 5
                        : item == akCard ? 4
                                         : item,
                        SDL_GetTicks() * .001f, yaw);
@@ -422,9 +425,9 @@ struct Lobby {
     }
     bool catalog = false;
     void equip() {
-        if (!inventoryTab && !catalog && (previewWeapon == M4A1 || previewWeapon == akCard)) {
+        if (!inventoryTab && !catalog && (previewWeapon == M4A1 || previewWeapon >= akCard)) {
             primary = previewWeapon;
-            sound.play(primary == akCard && sound.clips.count("ak-equip") ? "ak-equip" : "equip", .45f);
+            sound.play(primary == m16Card ? "m16-equip" : primary == akCard && sound.clips.count("ak-equip") ? "ak-equip" : "equip", .45f);
         }
         if (inventoryTab == 1 && !catalog) {
             character = viewed;
@@ -604,16 +607,16 @@ struct Lobby {
                 if (!filter || families[id].team == filter - 1)
                     list.push_back(id);
         } else if (!inventoryTab) {
-            for (int id : {int(M4A1), akCard, int(USP45), int(Gurkha)}) {
-                if (id == akCard && !akAvailable)
+            for (int id : {int(M4A1), akCard, m16Card, int(USP45), int(Gurkha)}) {
+                if ((id == akCard && !akAvailable) || (id == m16Card && !m16Available))
                     continue;
-                if (!filter || filter == (id == akCard ? 1 : id + 1))
+                if (!filter || filter == (id >= akCard ? 1 : id + 1))
                     list.push_back(id);
             }
             if (std::find(list.begin(), list.end(), previewWeapon) == list.end())
                 previewWeapon = list.empty() ? -1 : list.front();
         }
-        const char *thumbs[] = {"weapon-m4a1", "weapon-usp45", "weapon-gurkha", "weapon-ak47"};
+        const char *thumbs[] = {"weapon-m4a1", "weapon-usp45", "weapon-gurkha", "weapon-ak47", "weapon-m16"};
         int scroll = std::max(0, (int(list.size()) + 2) / 3 - 3);
         if (scroll) {
             ui.rect(1701, 217, 7, 481, 0x10151a);
@@ -656,7 +659,7 @@ struct Lobby {
             labelAt(1260, 424, 28, "No items", muted, .5f);
         bool canEquip = !catalog && !list.empty() &&
                         (people || (!inventoryTab && previewWeapon != primary &&
-                                    (previewWeapon == M4A1 || previewWeapon == akCard)));
+                                    (previewWeapon == M4A1 || previewWeapon >= akCard)));
         inv(canEquip && inside(1384, 706, 165, 64) ? "use-hover" : "use")
             .draw(1384, 706, canEquip ? 1 : .5);
         labelAt(1475, 725, 20, catalog ? "Owned" : "Equip", canEquip ? paper : muted, .5);
@@ -686,7 +689,7 @@ struct Lobby {
                 inv(thumbs[previewWeapon]).fit(877, 780, 519, 259);
                 labelAt(846, 779, 29, item.name, gold);
                 if (description)
-                    labelAt(1460, 830, 24, filters[0][previewWeapon == akCard ? 1 : previewWeapon + 1]);
+                    labelAt(1460, 830, 24, filters[0][previewWeapon >= akCard ? 1 : previewWeapon + 1]);
                 else {
                     labelAt(1460, 822, 21, "Damage       " + std::to_string(int(item.damage)));
                     labelAt(1460, 865, 21, "Range          " + std::to_string(int(item.reach)));

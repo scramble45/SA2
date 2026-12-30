@@ -292,6 +292,7 @@ struct Sound {
             return;
         }
         bool pistol = p.weapon == USP45;
+        bool m16 = p.m16 && !pistol && clips.count("m16-shot");
         bool ak = p.ak47 && !pistol && clips.count("ak-shot1");
         if (prefs.gunStyle) {
             bool local = listener.id == p.id;
@@ -300,14 +301,15 @@ struct Sound {
                  gain * (local && !pistol ? .74f : .57f), pan, -age);
         } else if (listener.id == p.id)
             play(pistol      ? "usp-shot"
+                 : m16       ? "m16-shot"
                  : ak        ? (rng() % 2 ? "ak-shot1" : "ak-shot2")
                  : rng() % 2 ? "shot1"
                              : "shot2",
                  .57f, 0, -age);
         else {
             auto [gain, pan] = spatial(listener, p.eye(), 100, 2000);
-            play(pistol ? "usp-near" : ak ? variant("ak-near") : "near", .58f * gain * gain, pan, -age);
-            play(pistol ? "usp-far" : ak ? "ak-far" : "far", .4f * gain * (1 - gain), pan, .15f - age);
+            play(pistol ? "usp-near" : m16 ? "m16-near" : ak ? variant("ak-near") : "near", .58f * gain * gain, pan, -age);
+            play(pistol ? "usp-far" : m16 ? "m16-far" : ak ? "ak-far" : "far", .4f * gain * (1 - gain), pan, .15f - age);
         }
         auto dir = look(p.yaw, p.pitch);
         float dist = world.trace(p.eye(), dir, p.item().reach);
