@@ -76,6 +76,10 @@ The rig is a reduced skin for a local solver. It estimates mass ratios from the 
 
 ## Local simulation
 
+For an immediate fall, Aftershock uses the last visible third-person pose. Each player keeps their own bone transforms and recoil sample. At death the client rebuilds the body mesh once and places the 18 rig points on that pose, including any crouch or jump. It estimates limb velocities from consecutive poses, removes their mass-weighted mean and adds the pawn's velocity once. This preserves the swing of the limbs without doubling forward speed.
+
+The client discards poses older than 200 ms or displaced by 100 level units or more. It also clears them across respawns, character changes and new rounds. When no recent skeletal pose is available, including for the local first-person player, the solver starts from the original fall rig. The [movement tests](../tests/locomotion.cpp) compare the last visible mesh with the first unconstrained physics pose for all 18 characters during a stride, crouch and jump.
+
 After the skin records the builder appends the other nine joint frames of D_Head_B, each 18 XYZ triplets. SA2Pawn #39304 lines 2672–2728, 2953–3000 and 5330–5380 guide the transition. A grounded standing headshot plays the recovered clip. Loss of support, a wall, or the end of the clip transfers the last sampled pose and motion to physics. Other hits and airborne deaths use physics immediately. The server supplies the victim ID and impact direction with each kill. Corpses are cosmetic, last five seconds and have no effect on live player movement or damage.
 
 The replacement solver runs at 120 Hz with distance constraints and a contact pass against the server map boxes. It checks for rest at three seconds. Point radii follow the simplified shapes above. Friction, impulse response and bend limits are approximations. The original SA2FamilyInfo death selector has many more clips. The camera, linear skinning and local collision solver do not reproduce all its transitions or the native PhysX simulation. The C++ test in `tests/physics.cpp` checks 36 floor and wall cases across all families and verifies the transformed rest mesh.

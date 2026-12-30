@@ -1045,6 +1045,7 @@ struct Game {
         if (newRound) {
             throwOrigins.clear();
             deathFrames = {};
+            view.livePoses.clear();
         }
         if (bomb)
             deathFrames.receive(state, clock);
@@ -1151,9 +1152,14 @@ struct Game {
                 ++it;
         for (auto it = firedAt.begin(); it != firedAt.end();)
             it = state.count(it->first) ? std::next(it) : firedAt.erase(it);
-        for (const auto &[pid, pawn] : pawns)
-            if (!state.count(pid))
+        for (const auto &[pid, pawn] : pawns) {
+            auto next = state.find(pid);
+            if (next == state.end() || next->second.character != pawn.character ||
+                (!pawn.hp && next->second.hp))
+                view.livePoses.erase(pid);
+            if (next == state.end())
                 view.weaponFX.forget(pid);
+        }
         landingLevel = 0;
         pawns.swap(state);
         spectate();

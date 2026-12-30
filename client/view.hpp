@@ -544,7 +544,22 @@ struct FirePose {
             }
         }
     }
-    Vec next() { return (data[a++].value() * (1 - mix) + data[b++].value() * mix) * weight; }
+    // The immutable deltas belong to the character model. Snapshot the
+    // cursor before another actor sharing that model can advance it.
+    struct Sample {
+        const Delta *first = nullptr, *second = nullptr;
+        float mix = 0, weight = 0;
+        Vec at(size_t i) const {
+            return (first[i].value() * (1 - mix) + second[i].value() * mix) * weight;
+        }
+    };
+    Sample snapshot() const { return {data.data() + a, data.data() + b, mix, weight}; }
+    Vec next() {
+        Vec value = snapshot().at(0);
+        ++a;
+        ++b;
+        return value;
+    }
 };
 // SA2GFxHUD_Crosshair and CustomAim both pick from the camera before
 // filtering by team. A nearer teammate therefore obscures a hostile name.
@@ -1232,6 +1247,10 @@ struct View {
         level.draw(env, eye.z, time, clock);
     }
     std::map<int, Corpse> corpses;
+    struct LivePose : FallPose {
+        FirePose::Sample recoil;
+    };
+    std::map<int, LivePose> livePoses;
     std::map<int, Impact> impacts;
     void shadow(const World &world, Vec point, float radius) {
         if (prefs.shadow)
@@ -1286,8 +1305,19 @@ struct View {
         auto &corpse = it->second;
         if (born) {
             bool supported = p.ground || world.trace(p.pos + Vec{0, 0, 1}, {0, 0, -1}, 9.01f) <= 9;
+            auto last = livePoses.find(p.id);
+            const auto *live = !frame && last != livePoses.end() && last->second.fresh(p, time)
+                                   ? &last->second : nullptr;
             corpse.init(rig, world, p, impact.impulse(supported), impact.head, frame,
-                        impact.located ? &impact.point : nullptr);
+                        impact.located ? &impact.point : nullptr, live);
+            if (live) {
+                corpse.liveVertices.resize(m.bodyOnlyCount);
+                for (size_t j = 0; j < m.bodyOnlyCount; ++j) {
+                    Vec v = m.movement.skin(live->matrices, j);
+                    corpse.liveVertices[j] = live->recoil.first ? v + live->recoil.at(j) : v;
+                }
+            }
+            livePoses.erase(p.id);
             // The first frame can straddle death or the last animation key.
             delta = std::clamp(autoRespawnDelay - p.dead - frame / 6.f, 0.f, delta);
         }
@@ -1303,7 +1333,8 @@ struct View {
             auto &batch = m.soldier[i];
             temp = batch.vertices;
             for (auto &v : temp) {
-                v.pos = corpse.skin(rig.vertices[j], m.fall[corpse.frame * m.bodyCount + j]);
+                Vec rest = corpse.fromLive ? corpse.liveVertices[j] : m.fall[corpse.frame * m.bodyCount + j];
+                v.pos = corpse.skin(rig.vertices[j], rest);
                 ++j;
             }
             batch.smooth.apply(temp);
@@ -1525,10 +1556,14 @@ struct View {
         bool socketKick = animated && firing && fire->hasSocket;
         PoseBank::Matrix weaponPose{};
         if (animated) {
+            auto &pose = livePoses[p.id];
+            pose.record(model.movement, p, time);
+            pose.recoil = firing ? fire->snapshot() : FirePose::Sample{};
             weaponPose = model.movement.current.back();
             if (socketKick)
                 weaponPose = Locomotion::recoil(weaponPose, fire->motion);
-        }
+        } else
+            livePoses.erase(p.id);
         Vec barrelKick{};
         float nearest = 1.e9f;
         CharacterDraw skin;

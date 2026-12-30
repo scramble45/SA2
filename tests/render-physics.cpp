@@ -1189,7 +1189,7 @@ int main() {
             }
             for (auto actor : {p, q}) {
                 if (actor.hp)
-                    view.actor(actor, .2f, .45f);
+                    view.actor(actor, 0, .45f);
                 else if (render) {
                     view.fallen(actor, level, .1f, frame * .1f);
                 } else
@@ -1218,6 +1218,8 @@ int main() {
         assert(view.blood.skin.empty() && view.blood.particles.empty() && view.blood.world.empty());
         prefs.blood = 1;
         assert(view.corpses.size() == 2);
+        assert(view.corpses.at(1).fromLive && !view.corpses.at(2).fromLive);
+        assert(!view.livePoses.count(1) && !view.livePoses.count(2));
         for (auto &[id, body] : view.corpses) {
             std::cout << "Body " << id << " at " << body.pos[0] << " after " << body.ticks
                       << " steps\n";

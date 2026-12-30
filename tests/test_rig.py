@@ -37,6 +37,28 @@ def read_rig(name):
 
 @unittest.skipUnless((OUT / 'soldier.rig').exists(), 'Build with python3 tools/ragdoll.py first')
 class RigTests(unittest.TestCase):
+    def test_movement_joint_order(self):
+        sys.path.insert(0, str(OUT.parents[1]))
+        try:
+            from tools.ragdoll import joint_names
+        finally:
+            sys.path.pop(0)
+        root = OUT / 'movement'
+        if not (root / 'soldier.bones').exists():
+            self.skipTest('Run tools/locomotion.py first')
+        source = (OUT.parents[1] / 'client/locomotion.hpp').read_text()
+        for prefix in FAMILIES:
+            with self.subTest(family=prefix):
+                base = root / (prefix + 'soldier')
+                labels = base.with_suffix('.bones').read_text().splitlines()
+                with base.with_suffix('.motion').open('rb') as f:
+                    _, _, spine, _ = Struct('<4sIII').unpack(f.read(16))
+                female = '/f_' in prefix
+                key = 'female' if female else 'legsFirst' if spine == 17 else 'male'
+                values = source.split('Order ' + key + '{', 1)[1].split('}', 1)[0]
+                actual = [labels[int(i)] for i in values.split(',')]
+                self.assertEqual(actual, joint_names('Female' if female else 'Male'))
+
     def test_mass_distribution(self):
         sys.path.insert(0, str(OUT.parents[1]))
         try:

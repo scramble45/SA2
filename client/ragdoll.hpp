@@ -12,6 +12,11 @@ struct Rig {
     static_assert(sizeof(Skin) == 32);
     static constexpr int parent[] = {-1, 0, 1, 2, 2, 4, 5, 2, 7, 8, 0, 10, 11, 12, 0, 14, 15, 16};
     using Pose = std::array<Vec, 18>;
+    struct Motion {
+        Pose joints{}, velocity{};
+        Vec origin{};
+        float yaw = 0;
+    };
     Pose centers{};
     std::array<Pose, 9> fall{};
     const Pose &pose(int frame) const { return frame ? fall.at(frame - 1) : centers; }
@@ -74,7 +79,9 @@ struct Impact {
 };
 struct Corpse {
     static constexpr float step = 1.f / 120;
-    Rig::Pose pos{}, prev{}, lastPose{};
+    Rig::Pose pos{}, prev{}, lastPose{}, liveRest{};
+    std::vector<Vec> liveVertices;
+    bool fromLive = false;
     std::array<Segment, 18> bones{};
     using Weights = std::array<float, 18>;
     // tools/ragdoll.py inverse_masses, relative to the pelvis. Keep RIG1 files usable.
@@ -103,11 +110,15 @@ struct Corpse {
         return {c * v.x - s * v.y, s * v.x + c * v.y, v.z};
     }
     void init(const Rig &rig, const World &world, const Pawn &p, Vec impulse, bool head,
-              int startFrame = 0, const Vec *point = nullptr) {
+              int startFrame = 0, const Vec *point = nullptr, const Rig::Motion *live = nullptr) {
         *this = {};
         frame = startFrame;
-        auto &rest = rig.pose(frame);
-        yaw = p.yaw;
+        fromLive = live && !frame;
+        if (fromLive)
+            liveRest = live->joints;
+        const auto &rest = fromLive ? liveRest : rig.pose(frame);
+        yaw = fromLive ? live->yaw : p.yaw;
+        Vec origin = fromLive ? live->origin : p.pos;
         bool female = p.character >= 6;
         inv = female ? femaleMassInv : maleMassInv;
         float upper = female ? 4.34 : 5.34, fore = female ? 3.13 : 4.46, thigh = female ? 7.46 : 7.85,
@@ -122,12 +133,17 @@ struct Corpse {
         float closest = 1e9f;
         for (int i = 0; i < 18; i++) {
             radii[i] *= .7f;
-            auto v = rest[i] - Vec{rig.centers[0].x, rig.centers[0].y, 0};
-            if (!frame && p.duck)
-                v.z *= .8f;
-            pos[i] = p.pos + turn(v, yaw) * .7f;
+            if (fromLive) {
+                // Same component transform as View::actor. Crouching is already posed.
+                pos[i] = origin + Vec{0, 0, -2} + turn(rest[i], yaw) * .7f;
+            } else {
+                auto v = rest[i] - Vec{rig.centers[0].x, rig.centers[0].y, 0};
+                if (!frame && p.duck)
+                    v.z *= .8f;
+                pos[i] = origin + turn(v, yaw) * .7f;
+            }
             // Root motion can carry a limb through a thin wall before the first physics tick.
-            Vec anchor = p.pos + Vec{0, 0, 48};
+            Vec anchor = origin + Vec{0, 0, 48};
             Vec travel = pos[i] - anchor;
             float dist = travel.len();
             for (const auto &b : world.boxes) {
@@ -146,6 +162,8 @@ struct Corpse {
                 }
             }
             Vec velocity = frame ? turn(rest[i] - rig.pose(frame - 1)[i], yaw) * 4.2f : inherited;
+            if (fromLive)
+                velocity = velocity + live->velocity[i];
             prev[i] = pos[i] - velocity * step;
         }
         // AddImpulse with velocity change applies at the hit location. The
@@ -154,7 +172,10 @@ struct Corpse {
             prev[target] = prev[target] - impulse * step;
         auto link = [&](int a, int b, float low = 1, float high = 1) {
             float len = (rest[a] - rest[b]).len() * .7f;
-            links.push_back({a, b, len * low, len * high, inv[a] / (inv[a] + inv[b])});
+            // A bent limb must still be able to straighten after the handoff.
+            float nominal = fromLive && low != high ? (rig.centers[a] - rig.centers[b]).len() * .7f : len;
+            links.push_back({a, b, std::min(len, nominal * low), std::max(len, nominal * high),
+                             inv[a] / (inv[a] + inv[b])});
         };
         for (int i = 1; i < 18; i++)
             link(Rig::parent[i], i);
@@ -201,9 +222,10 @@ struct Corpse {
         auto visible = [&](int i) {
             return turn(frozen ? pos[i] : lastPose[i] + (pos[i] - lastPose[i]) * float(remainder), -yaw);
         };
+        const auto &rest = fromLive ? liveRest : rig.pose(frame);
         for (int i = 1; i < 18; i++) {
             int a = Rig::parent[i];
-            bones[i].align(rig.pose(frame)[a], rig.pose(frame)[i], visible(a), visible(i));
+            bones[i].align(rest[a], rest[i], visible(a), visible(i));
         }
     }
     Vec skin(const Rig::Skin &v, Vec rest) const {

@@ -188,6 +188,11 @@ static void liveBody(Locomotion &m, const World &world, const Family &family, Hi
     HitSkeleton::Pose server;
     HitGeometry::Centers visible;
     Locomotion::State actor;
+    Rig rig;
+    rig.load(family.prefix(), m.vertices.size());
+    FallPose last;
+    World empty = world;
+    empty.boxes.clear();
     for (int step = 0; step < 120; ++step) {
         float time = step * dt;
         p.yaw = std::clamp((step - 22) * .05f, 0.f, .9f);
@@ -199,6 +204,43 @@ static void liveBody(Locomotion &m, const World &world, const Family &family, Hi
         p.pos = p.pos + p.vel * dt;
         m.evaluate(actor, p, time, &world, -1, 0);
         valid(m);
+        last.record(m, p, time);
+        if (step == 12 || step == 39 || step == 69) {
+            // Mid-stride, crouched and in the air, before any contact correction.
+            assert(last.fresh(p, time + .05f) && !last.fresh(p, time + .5f));
+            Pawn changed = p;
+            changed.character = (p.character + 1) % families.size();
+            assert(!last.fresh(changed, time));
+            changed = p;
+            changed.pos.x += 500;
+            assert(!last.fresh(changed, time));
+            Corpse body;
+            body.init(rig, empty, p, {}, false, 0, nullptr, &last);
+            assert(body.fromLive);
+            Vec momentum{};
+            float peak = 0;
+            for (size_t i = 0; i < last.velocity.size(); ++i) {
+                momentum = momentum + last.velocity[i] * (1 / body.inv[i]);
+                peak = std::max(peak, last.velocity[i].len());
+                auto velocity = (body.pos[i] - body.prev[i]) * (1 / Corpse::step);
+                assert((velocity - p.vel - last.velocity[i]).len() < .01f);
+            }
+            assert(momentum.len() < .005f && peak <= 500.01f);
+            if (step == 12)
+                assert(peak > 1);
+            for (size_t j = 0; j < rig.vertices.size(); j += 53) {
+                Vec vertex = m.skin(last.matrices, j);
+                Vec shown = p.pos + Vec{0, 0, -2} + Corpse::turn(vertex, p.yaw) * .7f;
+                assert((body.skin(rig.vertices[j], vertex) - shown).len() < .003f);
+            }
+            for (int i = 0; i < 30; ++i)
+                body.advance(rig, empty, 1.f / 60);
+            for (auto v : body.pos)
+                assert((v - p.pos).len() < 600);
+            last.record(m, changed, time + dt);
+            for (auto v : last.velocity)
+                assert(v.len() == 0);
+        }
         geometry.place(visible, p, m.current);
         tables.forPawn(p).sample(server, p, time, world);
         for (size_t j = 0; j < visible.centers.size(); ++j)

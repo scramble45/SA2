@@ -494,6 +494,27 @@ struct Locomotion : PoseBank {
     bool hasSMG() const { return !smgActions.front().keys.empty(); }
     bool hasSniper() const { return !sniperActions.front().keys.empty(); }
 
+    // RIG1 joint order in the three shipped movement skeletons. Keep the
+    // original asset format so existing installations need no reconversion.
+    Rig::Pose physicsPose() const {
+        using Order = std::array<uint8_t, 18>;
+        static constexpr Order female{2, 5, 7, 8, 70, 74, 75, 44, 45, 46, 98, 100, 102, 103, 104, 106, 108, 109};
+        static constexpr Order male{2, 5, 58, 59, 8, 12, 16, 33, 37, 41, 67, 70, 71, 72, 60, 63, 64, 65};
+        static constexpr Order legsFirst{2, 19, 72, 73, 22, 23, 25, 47, 48, 50, 3, 5, 6, 7, 10, 12, 13, 14};
+        const auto &order = bones == 118 ? female : spine == 17 ? legsFirst : male;
+        Rig::Pose pose;
+        for (size_t i = 0; i < order.size(); ++i) {
+            unsigned bone = order[i];
+            Vec point = pivots[bone];
+            // PhysicsAsset head center relative to the jaw in bind-mesh axes.
+            if (i == 3)
+                point = point + (bones == 118 ? Vec{1.84311f, -.00006f, 9.92933f}
+                                              : Vec{.64214f, -.00007f, 9.29181f});
+            pose[i] = transform(current[bone], point);
+        }
+        return pose;
+    }
+
     // The three additional blades have separate primary and heavy additive
     // actions for each stance. Align each full swing with its weapon timer.
     void applyMelee(unsigned variant, bool heavy, bool crouched, float phase) {
@@ -649,6 +670,53 @@ struct Locomotion : PoseBank {
         applyMotion(s.body);
         s.hair.update(current, time, p.yaw);
         return true;
+    }
+};
+
+// Saved per player, since the next draw can reuse this same animation bank.
+struct FallPose : Rig::Motion {
+    PoseBank::Matrices matrices;
+    int character = -1;
+    float time = -1;
+
+    bool fresh(const Pawn &p, float now) const {
+        return character == p.character && now >= time && now - time <= .2f &&
+               (origin - p.pos).len() < 100;
+    }
+    void record(const Locomotion &motion, const Pawn &p, float now) {
+        if (motion.bones != 82 && motion.bones != 118) {
+            character = -1;
+            return;
+        }
+        auto next = motion.physicsPose();
+        velocity = {};
+        if (fresh(p, now) && now - time > .0001f && std::cos(p.yaw - yaw) > .5f) {
+            // Preserve limb swing and turning without adding a second root
+            // velocity to the authoritative pawn momentum.
+            const auto &inv = p.character >= 6 ? Corpse::femaleMassInv : Corpse::maleMassInv;
+            Vec momentum{};
+            float mass = 0;
+            for (size_t i = 0; i < next.size(); ++i) {
+                Vec delta = Corpse::turn(next[i], p.yaw) - Corpse::turn(joints[i], yaw);
+                velocity[i] = delta * (.7f / (now - time));
+                momentum = momentum + velocity[i] * (1 / inv[i]);
+                mass += 1 / inv[i];
+            }
+            float peak = 0;
+            for (auto &v : velocity) {
+                v = v - momentum * (1 / mass);
+                peak = std::max(peak, v.len());
+            }
+            if (peak > 500)
+                for (auto &v : velocity)
+                    v = v * (500 / peak);
+        }
+        joints = next;
+        matrices = motion.current;
+        origin = p.pos;
+        yaw = p.yaw;
+        time = now;
+        character = p.character;
     }
 };
 } // namespace sa
