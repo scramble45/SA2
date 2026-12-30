@@ -530,6 +530,26 @@ int main() {
             assert(paired == burst(1, 1, 6));
             assert(burst(0, 2, 0) == burst(1 - shooter.item().interval, 1, 6));
             assert(single == burst(1, 1, 75));
+            assert(fx.sniperEffects());
+            shooter.trg = true;
+            assert(fx.lifetime(shooter) > 1.535f);
+            auto sniperFrame = [&](float age, bool flash, bool shell) {
+                prefs.flash = flash;
+                prefs.shell = shell;
+                fx.forget(shooter.id);
+                view.scene(camera, referenceAspect, 0);
+                view.weapon(shooter, referenceAspect, 3 + age, age);
+                glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, fresh.data());
+                return fresh;
+            };
+            auto dark = sniperFrame(.012f, false, false);
+            assert(sniperFrame(.012f, true, false) != dark);
+            saveScreen("burst-trg");
+            auto beforeBolt = sniperFrame(.51f, false, false);
+            assert(sniperFrame(.51f, false, true) == beforeBolt);
+            auto afterBolt = sniperFrame(.58f, false, false);
+            assert(sniperFrame(.58f, false, true) != afterBolt);
+            saveScreen("case-trg");
         }
         for (int slot : {M4A1, USP45}) {
             Pawn shooter = camera;

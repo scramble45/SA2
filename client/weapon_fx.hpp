@@ -3,7 +3,7 @@
 #include <map>
 
 namespace sa {
-// The eight systems in WF01 have one burst at t=0. Keep recent births
+// The systems in WF01 have one burst at t=0. Keep recent births
 // separately for each shooter so sustained fire can eject multiple casings.
 class WeaponFX {
     using Key = std::array<float, 7>;
@@ -28,7 +28,7 @@ class WeaponFX {
     };
     std::map<int, std::vector<Shot>> recent;
     std::map<int, Sprite> sheets;
-    std::array<std::array<std::vector<Layer>, 8>, 8> systems;
+    std::array<std::array<std::vector<Layer>, 8>, 12> systems;
     struct Blast {
         Vec pos;
         float start;
@@ -38,6 +38,9 @@ class WeaponFX {
     };
     std::map<std::string, std::array<std::vector<Layer>, 8>> blasts;
     std::vector<Blast> active;
+    static constexpr float boltDelay = .5354f;
+    Vec trgSockets[3] = {{88.578323f, 0, 7}, {9.238319f, 1.055205f, 7.25f},
+                         {17.75094f, -8.300469f, 13.75f}};
     Vec sockets[6];
     // Original LOD0 offsets for installations with the earlier WF01 table.
     // AR_M16_Barrel_00 #12 and AR_M16_Upper_00 #13, #14 (L0).
@@ -78,8 +81,9 @@ class WeaponFX {
         for (Vec &v : sockets)
             if (!(in >> v) || !(v.len() < 100))
                 throw std::runtime_error("Invalid effect socket");
-        constexpr int ids[] = {21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569};
-        for (int type = 0; type < 8; ++type)
+        constexpr int ids[] = {21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569,
+                               21564, 21565, 21572, 21573};
+        auto readSystem = [&](int type) {
             for (int k = 0; k < 8; ++k) {
                 int id, variant, n;
                 if (!(in >> id >> variant >> n) || ids[type] != id || variant != k || n < 1 || n > 12)
@@ -88,12 +92,24 @@ class WeaponFX {
                 layers.resize(n);
                 readLayers(in, layers, false);
             }
+        };
+        for (int type = 0; type < 8; ++type)
+            readSystem(type);
         if (in >> magic) {
             if (magic != "AK47")
                 throw std::runtime_error("Unknown weapon socket table");
             for (auto &v : akSockets)
                 if (!(in >> v) || !(v.len() < 100))
                     throw std::runtime_error("Invalid AK47 socket");
+        }
+        if (in >> magic) {
+            if (magic != "TRG21")
+                throw std::runtime_error("Unknown sniper effects table");
+            for (auto &v : trgSockets)
+                if (!(in >> v) || !(v.len() < 100))
+                    throw std::runtime_error("Invalid TRG21 socket");
+            for (int type = 8; type < 12; ++type)
+                readSystem(type);
         }
         for (std::string surface : {"Stone", "Clay", "Metal", "Wood", "Water", "StagnantWater"}) {
             auto suffix = surface == "Stone" ? "" : "-" + surface;
@@ -157,7 +173,7 @@ void main() {
         auto &history = recent[p.id];
         history.erase(std::remove_if(history.begin(), history.end(),
                                      [&](const Shot &s) {
-                                         return now - s.start >= 1 || s.slot != p.weapon ||
+                                         return now - s.start >= lifetime(p) || s.slot != p.weapon ||
                                                 s.ak47 != p.ak47 || s.m16 != p.m16 || s.trg != p.trg || now < s.start;
                                      }),
                       history.end());
@@ -295,7 +311,7 @@ void main() {
                         shot.start -= shift;
         }
         for (int i = count - 1; i >= 0; --i) {
-            if (i * spacing >= 1)
+            if (i * spacing >= lifetime(p))
                 continue;
             if (history.size() >= 12)
                 history.erase(history.begin());
@@ -307,10 +323,12 @@ void main() {
         if (input)
             load(input);
     }
+    static float lifetime(const Pawn &p) { return p.sniper() ? 1 + boltDelay : 1; }
+    bool sniperEffects() const { return !systems[8][0].empty(); }
     bool installed() const { return !sheets.empty(); }
     Vec socket(int slot, bool shell, bool ak47 = false, bool m16 = false, bool trg = false) const {
         if (trg && slot == M4A1)
-            return shell ? Vec{9.238319f, 1.055205f, 7.25f} : Vec{88.578323f, 0, 7};
+            return trgSockets[shell];
         if (m16 && slot == M4A1)
             return m16Sockets[shell];
         return ak47 && slot == M4A1 ? akSockets[shell] : sockets[slot * 2 + shell];
@@ -320,7 +338,7 @@ void main() {
         if (!installed() || p.weapon == Gurkha || !prefs.flash || prefs.lighting > 1 ||
             prefs.effect > 1 || age < 0 || age >= .1f || p.draw > 0)
             return false;
-        auto v = p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
+        auto v = p.sniper() ? trgSockets[2] : p.m16 && p.weapon == M4A1 ? m16Sockets[2] : p.ak47 && p.weapon == M4A1 ? akSockets[2] : sockets[4 + p.weapon];
         float k = age / .1f, radius = 200 - 20 * k;
         float brightness = .5f + .5f * k;
         GLfloat color[] = {brightness, brightness, brightness * (1 - k * 33 / 255), 1};
@@ -334,7 +352,7 @@ void main() {
     // Called in weapon coordinates. Billboards use the current camera's
     // projection, including the independent first-person view and left hand.
     void draw(const Pawn &p, float now, float shotAge, bool first) {
-        if (!installed() || !p.hp || p.weapon == Gurkha || shotAge < 0 || shotAge >= 1 ||
+        if (!installed() || !p.hp || p.weapon == Gurkha || shotAge < 0 || shotAge >= lifetime(p) ||
             (!prefs.flash && !prefs.shell))
             return;
         // Standalone previews have no network snapshots.
@@ -363,10 +381,12 @@ void main() {
                 if (shell ? !prefs.shell : !prefs.flash)
                     continue;
                 // FP_Prefire_TRG #57 ejects the case during bolt travel.
-                float age = now - shot.start - (shell && shot.trg && shot.slot == M4A1 ? .5354f : 0);
+                bool sniper = shot.trg && shot.slot == M4A1;
+                float age = now - shot.start - (shell && sniper ? boltDelay : 0);
                 if (age < 0)
                     continue;
-                int type = (shell ? 4 : 0) + 2 * shot.slot + !first;
+                int type = sniper && sniperEffects() ? 8 + 2 * shell + !first
+                                                     : (shell ? 4 : 0) + 2 * shot.slot + !first;
                 for (auto &layer : systems[type][unsigned(shot.serial) % 8]) {
                     bool smoke = layer.sheet == 2860;
                     if (age >= layer.life || (smoke && prefs.effect >= 2) ||

@@ -35,10 +35,13 @@ class WeaponFXTest(unittest.TestCase):
     def test_sources(self):
         wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
         env = fx.Package(fx.SOURCE/'FX/Env_FX/Env_FX_01.upk')
-        for name, index, system in [('M4A1', 127, 21550), ('AK47', 134, 21550), ('AK47', 136, 21551), ('USP45', 25, 21557)]:
+        for name, index, system in [('M4A1', 127, 21550), ('AK47', 134, 21550), ('AK47', 136, 21551), ('USP45', 25, 21557),
+                                    ('TRG21', 117, 21564), ('TRG21', 120, 21565)]:
             pkg = fx.Package(fx.SOURCE/f'Archetypes/AT_Original/Weapons/SA2Weapon_{name}.upk')
             props = pkg.properties(index)[0]
             self.assertEqual(pkg.path(props['MuzzleFlashPSCTemplate']), wp.path(system))
+            if name == 'TRG21':
+                self.assertEqual(pkg.path(props['ShellEjectPSCTemplate']), wp.path(system + 8))
             if name == 'AK47':
                 self.assertEqual(pkg.path(props['ShellEjectPSCTemplate']), wp.path(system + 16))
             ref = props['MuzzleFlashLightArchetype']
@@ -146,6 +149,7 @@ class WeaponFXTest(unittest.TestCase):
                     for variant in range(8):
                         code, n, size = map(int, stream.readline().split())
                         self.assertEqual((code, n), (idx, variant))
+                        self.assertTrue(1 <= size <= 12)
                         for _ in range(size):
                             row = np.array(stream.readline().split(), dtype=float)
                             self.assertEqual(len(row), 106)
@@ -157,6 +161,22 @@ class WeaponFXTest(unittest.TestCase):
                 self.assertEqual(stream.readline().strip(), 'AK47')
                 for point in wf.ak_sockets(fx.SOURCE):
                     self.assertEqual(tuple(map(float, stream.readline().split())), point)
+                self.assertEqual(stream.readline().strip(), 'TRG21')
+                for point in wf.trg_sockets(fx.SOURCE):
+                    self.assertEqual(tuple(map(float, stream.readline().split())), point)
+                for system in wf.SNIPER:
+                    for variant in range(8):
+                        code, n, size = map(int, stream.readline().split())
+                        self.assertEqual((code, n), (system, variant))
+                        self.assertTrue(1 <= size <= 12)
+                        data = np.asarray([stream.readline().split() for _ in range(size)], float)
+                        self.assertEqual(data.shape, (size, 106))
+                        self.assertTrue(np.isfinite(data).all())
+                        if system == 21565:
+                            self.assertEqual(sum(data[:, 0] == 21445), 3)
+                        if system >= 21572:
+                            self.assertEqual(size, 1)
+                            self.assertEqual(data[0, 3], 1)
                 self.assertFalse(stream.read())
 
 

@@ -13,6 +13,7 @@ else:
 
 # First-person and remote flashes followed by first-person and remote casings.
 SYSTEMS = (21550, 21551, 21557, 21558, 21566, 21567, 21568, 21569)
+SNIPER = (21564, 21565, 21572, 21573)
 TEXTURES = {-272: 2840, -273: 2841, -262: 2823, -277: 2860, -301: 2890,
             -304: 2899, -305: 2900, 13886: 22547, 13887: 22548}
 VARIANTS = 8
@@ -48,6 +49,19 @@ def ak_sockets(content):
         yield props['RelativeLocation']
 
 
+def trg_sockets(content):
+    base = content / 'Weapon/Weapon_Original/Weapon_Asset'
+    for part, index, name in [('Barrel', 56, 'MuzzleFlashSocket'), ('Upper', 78, 'ShellEjectSocket'),
+                              ('Lower', 45, 'MuzzleFlashLightSocket')]:
+        path, = base.rglob(f'SR_TRG_{part}_00.upk')
+        pkg = fx.Package(path)
+        props = pkg.properties(index)[0]
+        if (props['SocketName'] != name or props['BoneName'] != ('World_Dummy' if index == 45 else 'Bone001')
+                or not pkg.path(pkg.exports[index].outer).endswith('_L0')):
+            raise ValueError(f'Unexpected TRG21 {name}')
+        yield props['RelativeLocation']
+
+
 def bursts(pkg, index, explosion=False):
     props = lambda i: pkg.properties(i)[0]
     for emitter, in fx._array(props(index)['Emitters'], 'i'):
@@ -67,7 +81,7 @@ def bursts(pkg, index, explosion=False):
             burst = dict(Count=1, CountLow=1, times=times)
         else:
             burst, = loadout_audio.tagged(pkg, spawn, 'BurstList', array=True)
-            if burst['Time'] != 0 or burst['Count'] not in (1, 2):
+            if burst['Time'] != 0 or burst['Count'] not in (1, 2, 3):
                 raise ValueError('Unsupported firing burst')
         fields = {}
         for module, in fx._array(lod['Modules'], 'i'):
@@ -92,7 +106,9 @@ def sample(layer, rng):
     rows = req.get('SubImages_Vertical', 1)
     if grid != rows and not (explosion and (grid, rows) in ((8, 4), (6, 4), (4, 1))):
         raise ValueError('Unexpected sheet layout')
-    number = rng.integers(max(1, burst['CountLow']), burst['Count'] + 1)
+    number = burst['Count']
+    if burst['CountLow'] > 0:
+        number = rng.integers(burst['CountLow'], number + 1)
     for _ in range(number):
         velocity = sum((fx.draw(v, rng, {}) for v in fields.get('StartVelocity', [])), np.zeros(3))
         base = [emitter, sheet, grid, get('Lifetime').flat[0], get('StartRotation').flat[0] * 2*np.pi,
@@ -165,7 +181,7 @@ def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
         print('WF01', VARIANTS, file=table)
         for socket in sockets(content):
             print(*socket, file=table)
-        for system in SYSTEMS:
+        def write_system(system):
             layers = list(bursts(wp, system))
             if not layers:
                 raise ValueError('Missing sprite layers for ' + str(system))
@@ -174,9 +190,17 @@ def build(content=fx.SOURCE, out=fx.ROOT/'build/assets/weapon-fx'):
                 print(system, variant, len(rows), file=table)
                 for row in rows:
                     print(row, file=table)
+        for system in SYSTEMS:
+            write_system(system)
         print('AK47', file=table)
         for socket in ak_sockets(content):
             print(*socket, file=table)
+
+        print('TRG21', file=table)
+        for socket in trg_sockets(content):
+            print(*socket, file=table)
+        for system in SNIPER:
+            write_system(system)
 
 
 if __name__ == '__main__':

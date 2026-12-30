@@ -1086,7 +1086,8 @@ struct View {
         bool standing = !swap && p.hp && !moving && !p.duck;
         bool flash = p.hp && fire && !p.draw && prefs.flash && shotAge >= 0 && shotAge < .055f;
         Vec muzzle{-10000, 0, 0};
-        bool burst = animated && fire && weaponFX.installed() && shotAge >= 0 && shotAge < 1;
+        bool burst = animated && fire && weaponFX.installed() && shotAge >= 0 &&
+                     shotAge < WeaponFX::lifetime(p);
         bool socketKick = animated && firing && fire->hasSocket;
         PoseBank::Matrix weaponPose{};
         if (animated) {
