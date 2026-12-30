@@ -33,6 +33,7 @@ data:
 	python3 tools/blood.py
 	python3 tools/characters.py
 	python3 tools/sidearms.py
+	python3 tools/secondary.py
 	python3 tools/ragdoll.py
 	python3 tools/loadout_audio.py
 	python3 tools/radar.py
@@ -60,6 +61,7 @@ check: native
 	python3 tests/test_models.py
 	python3 tests/test_legacy_audio.py
 	python3 tests/test_sidearms.py
+	python3 tests/test_secondary.py
 	python3 tests/test_rig.py
 	$(CXX) $(FLAGS) -Iclient tests/settings.cpp -o build/test-settings $$(sdl2-config --cflags --libs)
 	build/test-settings

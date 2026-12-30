@@ -230,7 +230,7 @@ struct Body {
     Model soldier;
     std::string base;
     std::array<std::vector<Vec>, 3> weapons;
-    std::vector<Vec> walk, crouch, fall;
+    std::vector<Vec> walk, crouch, fall, strikes;
     size_t bodyCount = 0;
     explicit Body(const std::string &prefix) : soldier(load(prefix + "soldier")), base(prefix) {
         for (auto &b : soldier)
@@ -434,7 +434,22 @@ struct View {
             blood.body(p.id, time, temp, j - temp.size());
         }
     }
-    void actor(const Pawn &p, float time) {
+    // Irregular samples keep both fast swing contacts from the original clips.
+    static float knifeFrame(bool heavy, bool crouch, float age) {
+        constexpr int slash[] = {0,  2,  4,  6,  8,  10, 11, 14, 16, 18,
+                                 21, 22, 25, 27, 29, 31, 33, 35, 37, 39};
+        constexpr int stab[] = {0, 2, 4, 6, 8, 10, 13, 14, 17, 19, 21, 23, 25, 27, 29, 31};
+        auto keys = heavy ? stab : slash;
+        int count = heavy ? 16 : 20;
+        float f =
+            std::clamp(age / (heavy ? 1.08f : loadout[Gurkha].interval), 0.f, 1.f) * keys[count - 1];
+        int i = 1;
+        while (i < count - 1 && keys[i] < f)
+            ++i;
+        return (heavy ? 40 : 0) + (crouch ? count : 0) + i - 1 +
+               (f - keys[i - 1]) / (keys[i] - keys[i - 1]);
+    }
+    void actor(const Pawn &p, float time, float shotAge = 100) {
         glPushMatrix();
         glTranslatef(p.pos.x, p.pos.y, p.pos.z);
         glRotatef(p.yaw * 180 / pi, 0, 0, 1);
@@ -470,6 +485,13 @@ struct View {
             frame = p.duck ? 21 : 0;
             if (moving)
                 frame += 1 + std::fmod(time * 30, p.duck ? 29.f : 19.f);
+            if (p.weapon == Gurkha && p.draw <= 0 &&
+                shotAge < (p.heavy ? 1.08f : loadout[Gurkha].interval)) {
+                if (model.strikes.empty())
+                    frames(model.strikes, "secondary/" + model.base + "soldier", stride * 72);
+                poses = &model.strikes;
+                frame = knifeFrame(p.heavy, p.duck, shotAge);
+            }
         } else if (!p.hp)
             frame = std::clamp((10.f - p.dead) * 6, 0.f, 9.f);
         else if (moving)

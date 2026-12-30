@@ -42,6 +42,9 @@ int main() {
         q.character = 6;
         p.pos.y -= 69;
         q.pos.y += 69;
+        assert(View::knifeFrame(true, true, 1.08f) == 71);
+        assert(View::knifeFrame(false, false, 0) == 0);
+        q.heavy = true;
         view.impacts[1] = {{1, 0, 0}, false};
         view.impacts[2] = {{1, 0, 0}, true};
         auto direction = look(0, -.34f);
@@ -66,7 +69,7 @@ int main() {
             }
             for (auto actor : {p, q}) {
                 if (actor.hp)
-                    view.actor(actor, .2f);
+                    view.actor(actor, .2f, .45f);
                 else if (render) {
                     view.fallen(actor, level, .1f, frame * .1f);
                 } else

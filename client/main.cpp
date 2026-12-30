@@ -9,7 +9,7 @@ struct Game {
     Post post;
     Hud &hud;
     Sound &sound;
-    std::map<int, float> footsteps;
+    std::map<int, float> footsteps, swings;
     std::map<int, int> feet;
     int streak = 0, selected = 0, previous = 1, killWeapon = 0;
     bool walking = false;
@@ -226,6 +226,8 @@ struct Game {
                 auto &old = pawns.at(p.id);
                 auto [gain, pan] =
                     p.id == id ? Sound::Space{1.f, 0.f} : Sound::spatial(self, p.eye(), 40, 1250);
+                if (p.weapon != old.weapon || !p.hp)
+                    swings.erase(p.id);
                 if (p.weapon != old.weapon) {
                     if (p.id == id) {
                         shot = -10;
@@ -239,6 +241,8 @@ struct Game {
                 }
                 if (p.shots > old.shots) {
                     sound.shot(self, p, world);
+                    if (p.weapon == Gurkha && p.id != id)
+                        swings[p.id] = clock;
                     if (p.id == id)
                         shot = clock;
                 }
@@ -381,7 +385,7 @@ struct Game {
                 Pawn f = p;
                 f.pos = xyz;
                 view.shadow(world, xyz, 40);
-                view.actor(f, clock);
+                view.actor(f, clock, swings.count(pid) ? clock - swings.at(pid) : 100);
             }
         view.blood.scene(view.level.receiver, camera, clock);
         post.apply(&view.env);

@@ -58,6 +58,7 @@ def inventory(root=ROOT):
         for suffix in ("soldier.bin", "soldier.frames", "soldier-crouch.frames", "soldier-death.frames",
                        "soldier.rig", "arms.bin", "arms.frames"):
             add(prefix + suffix)
+        add(f"secondary/{prefix}soldier.frames")
         for weapon in ("Gurkha", "USP45"):
             for part in ("arms", "soldier"):
                 add(f"{weapon}/{prefix}{part}.frames")
