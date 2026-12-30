@@ -92,11 +92,11 @@ struct Fighter : Pawn {
     int landing = 0;
     std::vector<Vec> route, flybys;
     bool canAimSight() const {
-        return hp && baseRifle() && weapon == M4A1 && !draw && !reload && !holdingG400 &&
+        return hp && supportsSight() && weapon == M4A1 && !draw && !reload && !holdingG400 &&
                (signalClip < 0 || signalAge >= 1.5f);
     }
     void setSight(int mode) {
-        sight = !baseRifle() ? 0 : mode == 2 && !canAimSight() ? 1 : mode;
+        sight = !supportsSight() ? 0 : mode == 2 && !canAimSight() ? 1 : mode;
     }
     void lowerSight() {
         if (sight == 2)
@@ -946,11 +946,12 @@ struct Match {
         return mask ? " PT1 " + std::to_string(mask) : "";
     }
     std::string secondaryState() const { return loadoutMask(" MG1 ", &Pawn::magnum); }
+    std::string cm901State() const { return loadoutMask(" CM1 ", &Pawn::cm901); }
     std::string mp5State() const {
         return loadoutMask(" MP5 ", &Pawn::mp5);
     }
     std::string snapshot(unsigned *m16Mask = nullptr, bool includeM16 = false, bool includeSR = false, bool includeMG = false,
-                         bool includeMP5 = false, bool includePT = false) const {
+                         bool includeMP5 = false, bool includePT = false, bool includeCM = false) const {
         unsigned mask = 0;
         std::ostringstream out;
         out << std::fixed << std::setprecision(4) << "S " << ticks << ' ' << scores[0] << ' '
@@ -962,7 +963,7 @@ struct Match {
             if (p.ak47)
                 rifles |= 1u << index;
             ++index;
-            if ((p.ak47 || p.m16 || p.trg || p.mp5) && p.weapon == M4A1) {
+            if (!p.baseRifle() && p.weapon == M4A1) {
                 // Older clients validate timers against M4A1 limits.
                 Pawn wire = p;
                 wire.draw *= loadout[M4A1].swap / p.item().swap;
@@ -983,6 +984,8 @@ struct Match {
             out << secondaryState();
         if (includeMP5)
             out << mp5State();
+        if (includeCM)
+            out << cm901State();
         if (includePT)
             out << pistolState();
         return out.str() + "\n";

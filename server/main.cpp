@@ -28,6 +28,7 @@ struct Peer : net::Stream {
             return false;
         return room.sites.has_value() == bomb && (!bomb || mapSites || room.mapID == 4);
     }
+    bool cm901 = false, sendCM = false;
     bool mp5 = false, sendMP5 = false;
     bool magnum = false, sendMG = false, sendPT = false;
     Pistol pistol = Pistol::Standard;
@@ -201,7 +202,7 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 R1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1 PT1" +
+                    c.output += "W " + std::to_string(c.id) + " SP1 R1 G4 M16 BW1 BI1 BD1 KI1 KA1 SR1 SS1 MG1 MP5 HS1 ADS1 PT1 CM1" +
                                 (!objectives.empty() ? " B1 B2" : "") + (coverLoaded ? " WP1" : "") + (hitTables.enabled ? " HN1\n" : "\n");
                     return true;
                 }
@@ -247,6 +248,12 @@ int main(int argc, char **argv) try {
                     if (in >> extra)
                         return false;
                     c.sendSignals = true;
+                    return true;
+                }
+                if (tag == "CQ_CM1") {
+                    if (in >> extra)
+                        return false;
+                    c.sendCM = true;
                     return true;
                 }
                 if (tag == "CQ_MP5") {
@@ -335,8 +342,9 @@ int main(int argc, char **argv) try {
                         std::string rifle;
                         if (!(in >> rifle) || in >> extra ||
                             (rifle != "AK47" && rifle != "M16" && rifle != "TRG21" &&
-                             rifle != "M4A1" && !(c.sendMP5 && rifle == "MP5")))
+                             rifle != "M4A1" && !(c.sendCM && rifle == "CM901") && !(c.sendMP5 && rifle == "MP5")))
                             return false;
+                        c.cm901 = rifle == "CM901";
                         c.mp5 = rifle == "MP5";
                         c.trg = rifle == "TRG21";
                         c.m16 = rifle == "M16";
@@ -478,6 +486,7 @@ int main(int argc, char **argv) try {
                     joined.spares[USP45] = joined.item(USP45).reserve;
                     joined.trg = c.trg;
                     joined.mp5 = c.mp5;
+                    joined.cm901 = c.cm901;
                     joined.m16 = c.m16;
                     joined.ak47 = c.ak47;
                     joined.ammo = joined.magazines[M4A1] = joined.item(M4A1).capacity;
@@ -539,7 +548,7 @@ int main(int argc, char **argv) try {
                     if (room.players.empty())
                         rooms.erase(c.room);
                     c.pistol = Pistol::Standard;
-                    c.mp5 = c.magnum = c.trg = c.m16 = c.ak47 = false;
+                    c.cm901 = c.mp5 = c.magnum = c.trg = c.m16 = c.ak47 = false;
                     c.requested.clear();
                     c.room.clear();
                     c.playlist.clear();
@@ -550,7 +559,7 @@ int main(int argc, char **argv) try {
                     return true;
                 }
                 if (tag != "I")
-                    return room.command(c.id, tag, in, c.output, battleSerial, c.sendM16, c.sendSR, c.sendMG, c.sendMP5, c.sendPT);
+                    return room.command(c.id, tag, in, c.output, battleSerial, c.sendM16, c.sendSR, c.sendMG, c.sendMP5, c.sendPT, c.sendCM);
                 if (!room.loaded.count(c.id) || room.intermission || room.roundPause)
                     return true;
                 Input a;
@@ -599,7 +608,7 @@ int main(int argc, char **argv) try {
             unsigned mounted = 0, aiming = 0, bit = 1;
             if (!snap.empty())
                 for (const auto &[id, p] : room.players) {
-                    if (p.sight && p.baseRifle()) {
+                    if (p.sight && p.supportsSight()) {
                         mounted |= bit;
                         if (p.sight == 2 && p.canAimSight())
                             aiming |= bit;
@@ -607,6 +616,7 @@ int main(int argc, char **argv) try {
                     bit <<= 1;
                 }
             auto signals = snap.empty() ? std::string{} : room.signalState();
+            auto cm = snap.empty() ? std::string{} : room.cm901State();
             auto mp5 = snap.empty() ? std::string{} : room.mp5State();
             auto pt = snap.empty() ? std::string{} : room.pistolState();
             auto mg = snap.empty() ? std::string{} : room.secondaryState();
@@ -681,6 +691,10 @@ int main(int argc, char **argv) try {
                         if (c.sendMP5 && !mp5.empty()) {
                             c.output.pop_back();
                             c.output += mp5 + "\n";
+                        }
+                        if (c.sendCM && !cm.empty()) {
+                            c.output.pop_back();
+                            c.output += cm + "\n";
                         }
                         if (c.sendPT && !pt.empty()) {
                             c.output.pop_back();

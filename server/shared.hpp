@@ -38,6 +38,10 @@ inline constexpr Tuning ak47Tuning{
 // Multiplayer SA2Weapon_M16 #21, transfer times scaled to the three-second reload.
 inline constexpr Tuning m16Tuning{
     "M16", 30, 150, 64, 7430, .108f, 3.f, 1.221f, 2.541177f, 2.596238f, {.1f, .3f, .333f, 2.08f, 3, 70}};
+// SA2Weapon_CM901 #94. Both magazine transfers use the same animation marker.
+inline constexpr Tuning cm901Tuning{
+    "CM901", 30, 150, 75, 7430, .10805f, 2.9368f, 1.037f, 2.540332f, 2.540332f,
+    {.1f, .2f, .32f, 2.09f, 3, 55}};
 // Multiplayer SA2Weapon_MP5 #119. Reload markers are in weapon clips 74 and 73.
 inline constexpr Tuning mp5Tuning{
     "MP5", 30, 120, 52, 6950, .096f, 2.52f, .935f, 2.059703f, 2.249101f, {.1f, .2f, .302f, 2.1f, 3, 1}};
@@ -133,10 +137,11 @@ struct Pawn {
     int movementGroup(bool grenade = false) const {
         return grenade ? 3 : weapon != M4A1 ? weapon : mp5 ? 4 : trg ? 5 : 0;
     }
-    bool ak47 = false, m16 = false, trg = false, magnum = false, mp5 = false;
+    bool ak47 = false, m16 = false, trg = false, magnum = false, mp5 = false, cm901 = false;
     Pistol pistol = Pistol::Standard;
     int sight = 0; // ADS1: stock, mounted, aiming. Cosmetic, no ballistics override.
-    bool baseRifle() const { return !ak47 && !m16 && !mp5 && !trg; }
+    bool supportsSight() const { return !ak47 && !m16 && !mp5 && !trg; }
+    bool baseRifle() const { return supportsSight() && !cm901; }
     int zoom = 0;
     int scopedShot = -1; // -1 when the peer lacks shot-time scope data
     bool sniper() const { return trg && weapon == M4A1; }
@@ -145,6 +150,8 @@ struct Pawn {
             return extraPistols[unsigned(pistol) - 1];
         if (slot == USP45 && magnum)
             return magnumTuning;
+        if (slot == M4A1 && cm901)
+            return cm901Tuning;
         if (slot == M4A1 && mp5)
             return mp5Tuning;
         if (slot == M4A1 && trg)

@@ -42,6 +42,8 @@ with ExitStack() as stack:
             raise RuntimeError('Server did not start')
         stream = stack.enter_context(sock.makefile('rb'))
         option = f'CQ_Primary {primary}\n' if primary else ''
+        if primary == 'CM901':
+            option = 'CQ_CM1\n' + option
         if primary == 'MP5':
             option = 'CQ_MP5\n' + option
         if secondary:
@@ -84,6 +86,17 @@ with ExitStack() as stack:
         assert selected[-2:] == field and list(map(int, selected[21:23])) == [rounds, spare]
         side.close()
         stream.close()
+    rifle, rifle_stream = join('Sight', 'CMUser', primary='CM901', secondary='B93R')
+    ready = expect(rifle_stream, b'S')
+    assert ready[21:23] == [b'30', b'150'] and ready[-4:] == [b'CM1', b'1', b'PT1', b'3']
+    rifle.sendall(b'CQ_ADS1 2\nI 1 64 0 0\n')
+    until(rifle_stream, lambda line: b'CM1 1 PT1 3 ADS1 1 1' in line and int(line.split()[21]) < 30)
+    observer, observer_stream = join('Sight', 'Legacy')
+    assert b'CM1' not in expect(observer_stream, b'S')
+    observer.sendall(b'CQ_CM1\n')
+    until(observer_stream, lambda line: b'CM1 1' in line)
+    for peer in (observer_stream, observer, rifle_stream, rifle):
+        peer.close()
     smg, smg_stream = join('compact', 'SmgUser', primary='MP5', secondary='Magnum')
     ready = expect(smg_stream, b'S')
     assert ready[21:23] == [b'30', b'120'] and ready[-4:] == [b'MG1', b'1', b'MP5', b'1']
