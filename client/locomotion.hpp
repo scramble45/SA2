@@ -99,16 +99,20 @@ struct Locomotion : PoseBank {
         if (!file || !data)
             return;
         readPoses(file, count, 98);
+        auto requireClip = [&](const std::string &name) {
+            if (!clips.count(name))
+                throw std::runtime_error("Missing movement clip " + name + " in " + path);
+        };
         for (int type = 0; type < 3; ++type) {
             for (int mode = 0; mode < 3; ++mode)
                 for (int heading = 0; heading < 8; ++heading)
-                    clips.at(stride(type, mode, heading));
-            clips.at(ready(type, false));
-            clips.at(ready(type, true));
+                    requireClip(stride(type, mode, heading));
+            requireClip(ready(type, false));
+            requireClip(ready(type, true));
         }
         for (auto stem : jumps)
             for (auto stage : {"Start", "Fall", "PreLand", "Land"})
-                clips.at(std::string(stem) + stage);
+                requireClip(std::string(stem) + stage);
         uint32_t header[4];
         readBytes(data, header, sizeof header);
         spine = header[2];

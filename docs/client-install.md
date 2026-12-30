@@ -2,6 +2,8 @@
 
 Both clients connect directly to your server without Python. Windows 11 x64 includes the system libraries needed by the Windows client. Keep the supplied SDL2.dll next to the EXE. Linux needs SDL2, OpenGL drivers, libcurl and system CA certificates.
 
+If you received a private `SA2-Windows-Full.zip`, extract the whole folder once and start at step 3. Check the existing configuration before replacing anything. The standalone client downloads contain the executable and runtime files. Game data is supplied separately.
+
 1. Extract the **entire** client ZIP or tarball into a game folder such as `C:\Games\SA2`. When upgrading, keep your existing assets, settings and `master.cfg`.
 2. Extract **one** of the following data archives with its directory structure intact. Both contain the same game data.
 
@@ -35,6 +37,13 @@ SA2/
     assets/
       menu/lobby.rgba
       preview/ak47.bin
+      movement/soldier.pose
+      movement/soldier.motion
+      movement/soldier.actions
+      light-volume.bin
+      particles.txt
+      particles/
+      weapon-fx/bursts.txt
       soldier-materials.bin
       ...
 ```
@@ -42,3 +51,9 @@ SA2/
 Double-click **build/sa2-client.exe** or **play.cmd** on Windows. Run **./play.sh** on Linux. Choose **Normal Battle** to see matches. Click a room to join, or choose **Create Room**, select a map, enter a room name and click **Start**. Press Esc for match options or to leave.
 
 If the client fails to start, check `build/sa2-client.log`. To test the configured server without loading a map, run `play.cmd --check-server` on Windows or `./play.sh --check-server` on Linux. A successful check writes `SA2R4 directory OK` to the log. For a trusted LAN, set `ip` to the server address, use port 7450 and leave `tls_name=` empty. Hosting requires a separate server executable.
+
+## Updating from v0.1.4
+
+The previous game data still loads. To see the new player animations, light samples, fire, smoke and weapon effects, merge the updated `build/assets` folder into your installation on either platform. The new files also include a lighting volume and particle table in each `maps/<level>/` folder. Replace the executable at the same time. Keep your own `build/master.cfg` and `build/sa2-settings.ini`.
+
+Under **Options → Graphics → Max FPS**, select **Uncapped** to remove the game's frame limit. A new profile starts at 62 FPS. The 84 and 120 FPS choices are still available. Use `--uncapped` for a single launch or `--max-graphics` for the highest preset with no cap. Graphics drivers and desktop compositors can still limit the display rate.
