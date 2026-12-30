@@ -1,5 +1,6 @@
 #pragma once
 #include "blood.hpp"
+#include "materials.hpp"
 #include "ragdoll.hpp"
 #include "render.hpp"
 #include "shared.hpp"
@@ -7,15 +8,33 @@
 #include <SDL_opengl.h>
 #include <cstdint>
 #include <map>
+#include <memory>
 namespace sa {
 struct Batch {
-    GLuint tex = 0;
+    GLuint tex = 0, detail = 0;
+    bool masked = false, eye = false;
+    std::shared_ptr<FaceProgram> shader;
     std::vector<Vertex> vertices;
+    SmoothNormals smooth;
 };
 using Model = std::vector<Batch>;
 inline Model load(const std::string &name) {
     std::ifstream in("assets/" + name + ".bin", std::ios::binary);
     Model model;
+    std::ifstream materials;
+    std::shared_ptr<FaceProgram> shader;
+    uint32_t materialCount = 0;
+    const bool character = name.size() >= 7 && name.compare(name.size() - 7, 7, "soldier") == 0;
+    if (character) {
+        materials.open("assets/" + name + "-materials.bin", std::ios::binary);
+        if (materials) {
+            uint32_t magic;
+            readBytes(materials, &magic, 4);
+            readBytes(materials, &materialCount, 4);
+            if (magic != 0x3154414d || materialCount > 32 || !materialCount)
+                throw std::runtime_error("Invalid character material file");
+        }
+    }
     uint32_t head[3];
     while (in.peek() != EOF) {
         readBytes(in, head, 12);
@@ -25,11 +44,44 @@ inline Model load(const std::string &name) {
         Batch b;
         std::vector<unsigned char> pixel(w * h * 3);
         readBytes(in, pixel.data(), pixel.size());
-        b.tex = texture(w, h, GL_RGB, pixel.data());
+        if (model.size() < materialCount) {
+            uint32_t metadata[4];
+            readBytes(materials, metadata, sizeof metadata);
+            auto [count, width, height, kind] = metadata;
+            if (count != n || width != w || height != h || kind > 3)
+                throw std::runtime_error("Character materials do not match " + name);
+            if (kind == 1) {
+                b.masked = true;
+                std::vector<unsigned char> alpha(w * h), rgba(4 * w * h);
+                readBytes(materials, alpha.data(), alpha.size());
+                for (size_t i = 0; i < alpha.size(); i++) {
+                    std::copy_n(pixel.data() + 3 * i, 3, rgba.data() + 4 * i);
+                    rgba[4 * i + 3] = alpha[i];
+                }
+                pixel.swap(rgba);
+            } else if (kind >= 2) {
+                uint32_t size[2];
+                readBytes(materials, size, sizeof size);
+                if (!size[0] || !size[1] || size[0] > 4096 || size[1] > 4096)
+                    throw std::runtime_error("Invalid character detail size");
+                std::vector<unsigned char> data(4 * size[0] * size[1]);
+                readBytes(materials, data.data(), data.size());
+                b.detail = texture(size[0], size[1], GL_RGBA, data.data());
+                b.eye = kind == 2;
+                if (!shader)
+                    shader = std::make_shared<FaceProgram>();
+                b.shader = shader;
+            }
+        }
+        b.tex = texture(w, h, b.masked ? GL_RGBA : GL_RGB, pixel.data());
         b.vertices.resize(n);
         readBytes(in, b.vertices.data(), n * 32);
+        if (character)
+            b.smooth.prepare(b.vertices);
         model.emplace_back(std::move(b));
     }
+    if (materialCount && (model.size() != materialCount + 4 || materials.peek() != EOF))
+        throw std::runtime_error("Invalid character material count");
     if (model.empty())
         throw std::runtime_error("Missing model " + name);
     return model;
@@ -41,7 +93,20 @@ inline void drawBatch(const Batch &b, const Vertex *v = nullptr) {
     glVertexPointer(3, GL_FLOAT, sizeof(Vertex), &v->pos);
     glNormalPointer(GL_FLOAT, sizeof(Vertex), &v->norm);
     glTexCoordPointer(2, GL_FLOAT, sizeof(Vertex), &v->u);
+    if (b.masked) {
+        glPushAttrib(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_ALPHA_TEST);
+        glAlphaFunc(GL_GREATER, .1f);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+    if (b.shader)
+        b.shader->begin(b.detail, b.eye);
     glDrawArrays(GL_TRIANGLES, 0, b.vertices.size());
+    if (b.shader)
+        b.shader->UseProgram(0);
+    if (b.masked)
+        glPopAttrib();
 }
 struct Transform {
     Vec pos, angles;
@@ -207,8 +272,10 @@ struct LevelView {
     }
 };
 inline void freeModel(Model &m) {
-    for (auto &b : m)
+    for (auto &b : m) {
         glDeleteTextures(1, &b.tex);
+        glDeleteTextures(1, &b.detail);
+    }
 }
 inline void frames(std::vector<Vec> &out, const std::string &clip, size_t total) {
     std::ifstream in("assets/" + clip + ".frames", std::ios::binary);
@@ -220,8 +287,11 @@ inline void frames(std::vector<Vec> &out, const std::string &clip, size_t total)
 inline void modelDetail(const Model &model, int &applied) {
     if (applied == prefs.character)
         return;
-    for (auto &batch : model)
+    for (auto &batch : model) {
         mip(batch.tex, prefs.character);
+        if (batch.detail)
+            mip(batch.detail, prefs.character);
+    }
     applied = prefs.character;
 }
 struct Body {
@@ -425,11 +495,7 @@ struct View {
                 v.pos = corpse.skin(rig.vertices[j], m.fall[corpse.frame * m.bodyCount + j]);
                 ++j;
             }
-            for (size_t k = 0; k < temp.size(); k += 3) {
-                auto normal =
-                    cross(temp[k + 1].pos - temp[k].pos, temp[k + 2].pos - temp[k].pos).unit();
-                temp[k].norm = temp[k + 1].norm = temp[k + 2].norm = normal;
-            }
+            batch.smooth.apply(temp);
             drawBatch(batch, temp.data());
             blood.body(p.id, time, temp, j - temp.size());
         }
@@ -509,6 +575,8 @@ struct View {
                 temp = part.vertices;
                 for (auto &vertex : temp)
                     vertex.pos = (*poses)[a++] * (1 - k) + (*poses)[b++] * k;
+                if (part.shader)
+                    part.smooth.apply(temp);
                 drawBatch(part, temp.data());
             }
             if (i + 4 < soldier.size())

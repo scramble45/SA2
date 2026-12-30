@@ -107,11 +107,7 @@ struct Preview {
                     v.pos =
                         v.pos + transform(current[binding.joint[j]], binding.rest) * binding.weight[j];
             }
-            for (size_t j = 0; j < output.size(); j += 3) {
-                Vec normal =
-                    cross(output[j + 1].pos - output[j].pos, output[j + 2].pos - output[j].pos).unit();
-                output[j].norm = output[j + 1].norm = output[j + 2].norm = normal;
-            }
+            batch.smooth.apply(output);
             drawBatch(batch, output.data());
         }
         if (slot < 0)

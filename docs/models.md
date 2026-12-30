@@ -33,7 +33,11 @@ The converter reads PSK points, wedges, triangles, materials, skeleton and skin 
 
 ## Third-person poses
 
-The unprefixed model uses `PC_TP_Male_Blue01` and the `red-` files use `PC_TP_Male_Red01`. Each includes its own `_Hair` and `_Bag` geometry. The converter maps all 81 animation tracks to matching bone names because each skeleton stores a different order. The renderer receives geometric normals and diffuse RGB. The converter skips the Blue01 eyelash and lens surfaces and renders Red01 hair cards as opaque.
+The unprefixed model uses `PC_TP_Male_Blue01` and the `red-` files use `PC_TP_Male_Red01`. Each includes its own `_Hair` and `_Bag` geometry. The converter maps all 81 animation tracks to matching bone names because each skeleton stores a different order. The base model contains geometric normals and diffuse RGB. Separately modeled Blue01 eyelashes and lens surfaces remain omitted.
+
+After building all 18 models with `tools/models.py` and `tools/characters.py`, run `python3 tools/character_materials.py`. It compares the diffuse RGB bytes to the original textures before exporting one `soldier-materials.bin` file per family. These files restore the alpha channel for hair, lashes and accessories and include tangent-space normal maps and specular intensity for eyes and skin. Old data without those files falls back to opaque geometry.
+
+The renderer rebuilds smooth normals after posing a preview. It preserves hard edges by grouping corners with matching rest positions and normals. The skin shader approximates the original lighting. Run `make check-render` to verify all 18 material sets and render close-ups under `build/captures/face-*.ppm`.
 
 The pose data come from raw tracks in `Anim_PC_Third_Male.upk`. `Anim_PC_TP_AR` (export 3064) supplies standing, walking and crouching. `Anim_PC_TP_Death` (export 3069) supplies one fall. The builder uses the source track order for time, matches the animation tracks to each mesh by name and evaluates parent transforms before skinning each vertex. The rotating root in the fall uses the opposite quaternion convention from the child tracks. This interpretation was checked against the resulting foot, head and torso positions.
 

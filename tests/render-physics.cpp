@@ -1,5 +1,6 @@
 // Exercise the same model skinning, lighting, mip selection and off-screen path as live games.
 #include "hud.hpp"
+#include "preview.hpp"
 #include <cassert>
 using namespace sa;
 void saveScreen(const std::string &name) {
@@ -26,6 +27,40 @@ int main() {
     assert(win);
     auto context = SDL_GL_CreateContext(win);
     assert(context);
+    {
+        Preview preview;
+        glEnable(GL_TEXTURE_2D);
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_LIGHTING);
+        glEnable(GL_LIGHT0);
+        glEnable(GL_NORMALIZE);
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_NORMAL_ARRAY);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        for (int id = 0; id < int(families.size()); id++) {
+            glClearColor(.13f, .17f, .21f, 1);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            View::lens(34, 16.f / 9, 1);
+            GLfloat light[] = {-.74f, -.34f, .86f, 0}, white[] = {1, 1, 1, 1};
+            glLightfv(GL_LIGHT0, GL_POSITION, light);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, white);
+            View::light(.78f, .8f, .98f, 1, 1.04f);
+            glTranslatef(110, 0, id < 6 ? -171 : -167);
+            glRotatef(173, 0, 0, 1);
+            preview.draw(id, -1, 1, 173);
+            int eyes = 0, faces = 0, cutouts = 0;
+            for (auto &b : preview.body) {
+                eyes += b.eye;
+                faces += b.shader && !b.eye;
+                cutouts += b.masked;
+            }
+            assert(eyes == 1 && faces == 1);
+            if (id >= 6 || id == 0)
+                assert(cutouts >= 2);
+            assert(!glIsEnabled(GL_ALPHA_TEST) && !glIsEnabled(GL_BLEND));
+            saveScreen("face-" + families[id].key);
+        }
+    }
     {
         World level("assets/warehouse.txt");
         View view(arena(1));

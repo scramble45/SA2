@@ -128,7 +128,7 @@ struct Canvas {
         glViewport(0, 0, screenW, screenH);
     }
 };
-struct Post {
+struct Program {
     GLFUNC(CREATESHADER, CreateShader);
     GLFUNC(SHADERSOURCE, ShaderSource);
     GLFUNC(COMPILESHADER, CompileShader);
@@ -146,10 +146,46 @@ struct Post {
     GLFUNC(UNIFORM1F, Uniform1f);
     GLFUNC(UNIFORM3F, Uniform3f);
     GLFUNC(ACTIVETEXTURE, ActiveTexture);
-    GLuint program = 0, color = 0, depth = 0;
+    GLuint program = 0;
+    Program() = default;
+    Program(const Program &) = delete;
+    Program &operator=(const Program &) = delete;
+    ~Program() {
+        if (program)
+            DeleteProgram(program);
+    }
+    void attach(GLenum type, const char *source) {
+        GLuint shader = CreateShader(type);
+        ShaderSource(shader, 1, &source, nullptr);
+        CompileShader(shader);
+        GLint ok = 0;
+        GetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            char log[1024] = {};
+            GetShaderInfoLog(shader, 1023, nullptr, log);
+            DeleteShader(shader);
+            throw std::runtime_error(log);
+        }
+        AttachShader(program, shader);
+        DeleteShader(shader);
+    }
+    void link(const char *fragment, const char *vertex = nullptr) {
+        program = CreateProgram();
+        if (vertex)
+            attach(GL_VERTEX_SHADER, vertex);
+        attach(GL_FRAGMENT_SHADER, fragment);
+        LinkProgram(program);
+        GLint ok = 0;
+        GetProgramiv(program, GL_LINK_STATUS, &ok);
+        if (!ok)
+            throw std::runtime_error("Could not link scene shader");
+    }
+};
+struct Post : Program {
+    GLuint color = 0, depth = 0;
     int w = 0, h = 0;
     Post() {
-        const char *fragment = R"glsl(
+        link(R"glsl(
 #version 120
 uniform sampler2D scene, depth;
 uniform vec3 pixel, glow, lens, grade;
@@ -184,29 +220,11 @@ void main(){
     rgb=rgb*(1.0+(grade.x-1.0)*(1.0-rgb));
     gl_FragColor=vec4(rgb,1.0);
 }
-)glsl";
-        GLuint shader = CreateShader(GL_FRAGMENT_SHADER);
-        ShaderSource(shader, 1, &fragment, nullptr);
-        CompileShader(shader);
-        GLint ok = 0;
-        GetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-        if (!ok) {
-            char log[1024] = {};
-            GetShaderInfoLog(shader, 1023, nullptr, log);
-            throw std::runtime_error(log);
-        }
-        program = CreateProgram();
-        AttachShader(program, shader);
-        LinkProgram(program);
-        DeleteShader(shader);
-        GetProgramiv(program, GL_LINK_STATUS, &ok);
-        if (!ok)
-            throw std::runtime_error("Could not link scene shader");
+)glsl");
         glGenTextures(1, &color);
         glGenTextures(1, &depth);
     }
     ~Post() {
-        DeleteProgram(program);
         glDeleteTextures(1, &color);
         glDeleteTextures(1, &depth);
     }
