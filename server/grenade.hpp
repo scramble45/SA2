@@ -10,16 +10,20 @@ struct G400Hand {
     bool released = false;
     bool step(bool pressed) {
         ++ticks;
-        if (stage == Selecting && ticks * dt >= .5146f)
+        if (stage == Selecting && ticks * dt >= .5146f) {
             stage = Ready;
+            ticks = 0;
+        }
         if (stage == Ready && pressed) {
             stage = Pulling;
             ticks = 0;
         }
         if (stage == Pulling) {
             released |= !pressed;
-            if (ticks * dt >= .612f)
+            if (ticks * dt >= .612f) {
                 stage = Held;
+                ticks = 0;
+            }
         }
         if (stage == Held && (released || !pressed)) {
             stage = Throwing;

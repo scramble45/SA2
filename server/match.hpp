@@ -617,23 +617,22 @@ struct Match {
         if (ticks >= 600 * 60)
             intermission = 360;
     }
-    std::string grenadeUpdate(bool includeState) const {
+    std::string grenadeUpdate() const {
         std::ostringstream out;
         out << std::setprecision(8);
         for (const auto &e : grenadeEvents)
             out << "G4E " << ticks << ' ' << int(e.kind) << ' ' << e.owner << ' ' << e.victim << ' '
                 << e.pos << '\n';
-        if (includeState) {
-            out << "G4 " << ticks << ' ' << players.size();
-            for (const auto &[id, p] : players)
-                out << ' ' << id << ' ' << p.hasG400 << ' '
-                    << (p.holdingG400 && p.hp ? int(p.grenade.stage) : -1) << ' '
-                    << (p.holdingG400 ? p.grenade.ticks : 0);
-            out << ' ' << grenades.size();
-            for (const auto &g : grenades)
-                out << ' ' << g.owner << ' ' << g.ticks << ' ' << g.pos << ' ' << g.vel;
-            out << '\n';
-        }
+        // Pair the event batch with its own tick's hand and projectile state.
+        out << "G4 " << ticks << ' ' << players.size();
+        for (const auto &[id, p] : players)
+            out << ' ' << id << ' ' << p.hasG400 << ' '
+                << (p.holdingG400 && p.hp ? int(p.grenade.stage) : -1) << ' '
+                << (p.holdingG400 ? p.grenade.ticks : 0);
+        out << ' ' << grenades.size();
+        for (const auto &g : grenades)
+            out << ' ' << g.owner << ' ' << g.ticks << ' ' << g.pos << ' ' << g.vel;
+        out << '\n';
         return out.str();
     }
     std::string snapshot() const {

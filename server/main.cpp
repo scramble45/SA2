@@ -351,7 +351,7 @@ int main(int argc, char **argv) try {
             auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot() : "";
             std::string grenades;
             if (!room.grenadeEvents.empty() || !snap.empty())
-                grenades = room.grenadeUpdate(!snap.empty());
+                grenades = room.grenadeUpdate();
             for (auto &[id, c] : peers)
                 if (c.room == key) {
                     if (wasPlaying && !room.battle) {

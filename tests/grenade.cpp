@@ -66,6 +66,11 @@ static void matchChecks(World &world) {
 int main() {
     World world("build/assets/warehouse.txt");
     world.boxes.clear();
+    G400Hand idle;
+    for (int i = 0; i < 31; ++i)
+        assert(!idle.step(false));
+    assert(idle.stage == G400Hand::Ready && idle.ticks == 0);
+    assert(!idle.step(false) && idle.ticks == 1);
     for (bool tap : {true, false}) {
         G400Hand hand;
         for (int i = 0; i < 30; ++i)
@@ -74,11 +79,12 @@ int main() {
         for (int i = 0; i < 37; ++i)
             assert(!hand.step(!tap));
         if (!tap) {
+            assert(hand.stage == G400Hand::Held && hand.ticks == 0);
             for (int i = 0; i < 180; ++i)
                 assert(!hand.step(true) && hand.stage == G400Hand::Held);
             assert(!hand.step(false));
         }
-        assert(hand.stage == G400Hand::Throwing);
+        assert(hand.stage == G400Hand::Throwing && hand.ticks == 0);
         for (int i = 1; i <= 60; ++i)
             assert(hand.step(false) == (i == 9));
         assert(hand.stage == G400Hand::Spent);

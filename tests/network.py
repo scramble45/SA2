@@ -196,6 +196,7 @@ with ExitStack() as stack:
         row = first.readline().split()
         assert row and row[0] != b'G4E'
         if row[0] == b'G4' and row[5] == b'3':
+            assert 0 <= int(row[6]) < 3
             break
     else:
         raise AssertionError('Server never held the grenade')
@@ -204,12 +205,17 @@ with ExitStack() as stack:
     assert thrown[2] == b'0' and thrown[3] == initial[7]
     flight = expect(first, b'G4')
     assert flight[2] == b'2' and flight[4] == b'0' and flight[11] == b'1'
-    assert flight[12] == thrown[3]
-    assert expect(first, b'G4E')[2] == b'1'
+    assert flight[1] == thrown[1] and flight[5:7] == [b'4', b'9']
+    assert flight[12:14] == [thrown[3], b'0']
+    bounce = expect(first, b'G4E')
+    assert bounce[2] == b'1'
+    assert expect(first, b'G4')[1] == bounce[1]
     explosion = expect(first, b'G4E', 120)
     assert explosion[2] == b'2' and int(explosion[1])-int(thrown[1]) == 121
     killed = expect(first, b'G4E')
     assert killed[2] == b'4' and killed[3] == killed[4] == thrown[3]
+    cleared = expect(first, b'G4')
+    assert cleared[1] == explosion[1] and cleared[11] == b'0'
     for _ in range(120):
         row = second.readline().split()
         assert row and row[0] not in (b'G4E', b'G4')
