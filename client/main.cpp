@@ -1,6 +1,6 @@
 #include "hud.hpp"
 #include "master.hpp"
-#include "menu.hpp"
+#include "match_menu.hpp"
 #include "net.hpp"
 #include <deque>
 using namespace sa;
@@ -20,7 +20,19 @@ struct Game {
         previous = selected;
         selected = slot;
     }
-    Vec attackedFrom;
+    Vec attackedFrom, spawnPosition;
+    float spawned = -100, markTime = -100;
+    int quickDelay = -1, nextSlot = M4A1;
+    bool died = false;
+    std::string opponent;
+    int replaceSeconds() const {
+        if (started < 0 || end)
+            return -1;
+        if (!self.hp)
+            return 0;
+        float left = 10.f - (clock - spawned);
+        return left >= 0 && (self.pos - spawnPosition).len() <= 200 ? int(left) + 1 : -1;
+    }
     float lastKill = -20;
     bool newRound = true;
 
@@ -115,6 +127,8 @@ struct Game {
             int code;
             if (!(in >> code) || code < 0)
                 return false;
+            int delay;
+            quickDelay = (in >> delay) && delay >= 0 && delay <= autoRespawnDelay ? delay : -1;
             inBattle = true;
             return true;
         }
@@ -183,6 +197,11 @@ struct Game {
                 !std::isfinite(direction.len()) || direction.len() > 1.01f || killWeapon < 0 ||
                 killWeapon > 2 || !label(killer, 16) || !label(victim, 16))
                 return false;
+            if (victimID == id || self.name == killer) {
+                died = victimID == id;
+                opponent = died ? killer : victim;
+                markTime = clock;
+            }
             view.impacts[victimID] = {direction, bool(head)};
             kill = killer + "   " + (head ? "HEADSHOT" : loadout[killWeapon].name) + "   " + victim;
             killTime = clock;
@@ -319,7 +338,11 @@ struct Game {
             sound.play("equip", .6f);
             hurt = -10;
             walking = false;
-            selected = M4A1;
+            selected = nextSlot;
+            nextSlot = M4A1;
+            spawned = clock;
+            spawnPosition = self.pos;
+            opponent.clear();
             previous = USP45;
             shot = -10;
             lastKill = -20;
@@ -435,7 +458,9 @@ struct Game {
         Vec source = attackedFrom - self.eye();
         hud.draw(self, pawns, tick, a, b, goal, end, tab, clock - hurt,
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
-                 clock - killTime < 4 ? kill : "", paused, killWeapon, enemy, age);
+                 clock - killTime < 4 ? kill : "", killWeapon, enemy, age);
+        if (!paused && !tab && !end)
+            hud.status(self, replaceSeconds(), quickDelay, opponent, died, clock - markTime);
         if (!paused && !tab) {
             float y = 790;
             for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
@@ -612,13 +637,34 @@ int main(int argc, char **argv) try {
                 SDL_SetRelativeMouseMode(demo ? SDL_FALSE : SDL_TRUE);
                 bool playing = true, paused = false;
                 AttackButtons attacks;
+                MatchMenu popup;
+                bool quickTap = false;
                 lobby.switchTo(Lobby::Room);
                 auto menu = [&](bool open) {
                     if (g.typing)
                         g.chat(false);
+                    if (open == paused)
+                        return;
+                    popup.finish(lobby);
+                    popup.panel = MatchMenu::Main;
+                    quickTap = false;
                     paused = open;
                     attacks = {};
                     SDL_SetRelativeMouseMode(open || demo ? SDL_FALSE : SDL_TRUE);
+                    if (open) {
+                        int w, h;
+                        SDL_GetWindowSize(win, &w, &h);
+                        SDL_WarpMouseInWindow(win, w / 2, h / 2);
+                        lobby.viewport(false);
+                    }
+                };
+                auto respond = [&](MatchMenu::Result result) {
+                    if (result == MatchMenu::Resume)
+                        menu(false);
+                    if (result == MatchMenu::Leave) {
+                        popup.finish(lobby);
+                        playing = false;
+                    }
                 };
                 Uint64 start = SDL_GetPerformanceCounter();
                 float last = 0, accum = 0;
@@ -633,8 +679,8 @@ int main(int argc, char **argv) try {
                             playing = false;
                             quit = true;
                         }
-                        if (paused && lobby.page == Lobby::Settings) {
-                            lobby.optionsEvent(ev);
+                        if (paused) {
+                            respond(popup.event(lobby, g, ev));
                             continue;
                         }
                         auto &ctrl = prefs.input();
@@ -665,19 +711,16 @@ int main(int argc, char **argv) try {
                             lobby.toggle();
                             continue;
                         }
-                        if (action == SDL_SCANCODE_ESCAPE) {
-                            menu(!paused);
+                        if (action == SDL_SCANCODE_ESCAPE ||
+                            (bound(Replace) && g.replaceSeconds() >= 0)) {
+                            menu(true);
+                            if (bound(Replace))
+                                popup.panel = MatchMenu::Weapons;
                             continue;
                         }
-                        if (paused) {
-                            if (action == SDL_SCANCODE_Q)
-                                playing = false;
-                            if (action == SDL_SCANCODE_O)
-                                lobby.switchTo(Lobby::Settings);
-                            if (action == mouseKey + 1)
-                                menu(false);
-                            continue;
-                        }
+                        if (bound(Use) && !g.self.hp && g.quickDelay >= 0 &&
+                            g.self.dead <= autoRespawnDelay - g.quickDelay)
+                            quickTap = true;
                         attacks.press(bound(Shoot), bound(Special));
                         if (bound(Primary))
                             g.choose(M4A1);
@@ -753,6 +796,9 @@ int main(int argc, char **argv) try {
                                                             : 0;
                         if (!paused && !g.typing) {
                             keys |= (g.selected + 1) << 9;
+                            if (quickTap && !g.self.hp)
+                                keys |= Respawn;
+                            quickTap = false;
                         }
                         g.input(keys);
                     }
@@ -760,14 +806,12 @@ int main(int argc, char **argv) try {
                         throw std::runtime_error("Lost connection");
                     SDL_GL_GetDrawableSize(win, &width, &height);
                     canvas.begin(win);
-                    bool inOptions = paused && lobby.page == Lobby::Settings;
-                    g.render(canvas.aspect(), delta, !g.typing && ctrl.down(Score),
-                             paused && !inOptions);
-                    if (!inOptions)
+                    g.render(canvas.aspect(), delta, !paused && !g.typing && ctrl.down(Score), paused);
+                    if (!paused || popup.panel != MatchMenu::Options)
                         g.post.apply(nullptr, prefs.brightness);
                     canvas.finish();
-                    if (inOptions)
-                        lobby.overlay();
+                    if (paused)
+                        respond(popup.draw(lobby, g));
                     if (seconds > 0 && age >= seconds) {
                         if (!screen.empty())
                             capture(screen, width, height);

@@ -91,6 +91,9 @@ sleep 1
 snap knife
 xdotool click 1
 snap slash
+sleep .8
+xdotool click 3
+snap stab
 xdotool key 1
 sleep 1.5
 xdotool key Return
@@ -102,19 +105,26 @@ grep -q 'Equipped USP45' captures/menu.log
 grep -q 'Equipped Gurkha' captures/menu.log
 xdotool key Escape
 snap pause
-xdotool key o
+click_at 30 35
+snap outside
+click_at 640 284
 snap ingame-options
 xdotool key Escape
 sleep .5
 kill -0 "$game"
-xdotool key Escape
 sleep .5
 xdotool keydown Tab
 snap scoreboard
 xdotool keyup Tab
 xdotool key Escape
 sleep .3
-xdotool key q
+xdotool key Return
+snap leave
+xdotool key Escape
+sleep .3
+click_at 640 335
+sleep .4
+xdotool key Return
 wait_window Lobby
 snap returned
 xdotool key Escape

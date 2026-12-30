@@ -21,7 +21,7 @@ The normal first launch uses 1280×720 windowed, Medium quality and a 62 FPS cap
 | Lobby | C selects a character, M opens maps, O opens Options, and Enter starts. Click a name or room to edit it. |
 | Match | WASD moves, Space jumps, Ctrl crouches, Shift walks and the mouse aims. Left click fires. Right click stabs with the Gurkha. The stock M4A1 and USP45 have no zoom. |
 | Weapons | 1 selects M4A1, 2 selects USP45, 3 selects Gurkha, Q switches to the previous weapon and R reloads. |
-| Multiplayer | Enter opens or sends chat, Tab shows scores. Esc opens the match menu. O then opens Options. Q from the match menu returns to the lobby. |
+| Multiplayer | Enter opens or sends chat, Tab shows scores. Esc opens the match menu. Enter opens the leave prompt and Enter confirms it. E requests quick respawn when available. N opens eligible weapon slots. |
 | Display | F11 toggles borderless and windowed. Bindings can be edited in Options. |
 | Preview scenes | WASD flies, Space and Ctrl change height, R resets the camera and Esc returns to the map list. |
 

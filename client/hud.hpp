@@ -10,6 +10,10 @@ struct Hud {
     Sprite redRow{"row-red"}, blueRow{"row-blue"}, loading, weapon{"m4a1-icon"};
 
     Sprite plain{"health-plain"};
+    std::map<std::string, Sprite> details;
+    Sprite &detail(const std::string &name) {
+        return details.try_emplace(name, "menu-details/" + name).first->second;
+    }
     std::map<int, Sprite> sights;
     std::map<int, Sprite> portraits;
     GLuint font;
@@ -192,8 +196,8 @@ struct Hud {
         }
     }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
-              bool tab, float hurt, float angle, float hit, const std::string &kill, bool paused,
-              int killWeapon, bool enemy, float shotAge) {
+              bool tab, float hurt, float angle, float hit, const std::string &kill, int killWeapon,
+              bool enemy, float shotAge) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -254,7 +258,7 @@ struct Hud {
                 rect(cx - 98, 708, 196 * (1 - p.reload / loadout[p.weapon].reload), 5, yellow);
             }
         }
-        if (prefs.health) {
+        if (prefs.health && p.hp) {
             if (!prefs.portrait)
                 plain.draw(0, 881);
             else if (p.character < 2)
@@ -273,26 +277,71 @@ struct Hud {
             } else
                 text(width - 38, 984, 48, "Gurkha", white, 1);
         }
-        if (!p.hp && !end) {
-            text(cx, 724, 40, "RESPAWN", white, .5);
-            rect(cx - 258, 774, 516, 24, dark, .9);
-            rect(cx - 255, 777, 510 * std::clamp(1 - p.dead / 10, 0.f, 1.f), 18, 0x96e059);
-        }
         if (tab || end)
             scoreboard(p, all, a, b, end);
-        if (paused) {
-            rect(0, 0, width, 1080, dark, .74);
-            text(cx, 676, 29,
-                 "1  M4A1      2  USP45      3  GURKHA      Q  LAST WEAPON      ENTER  CHAT", white,
-                 .5);
-            text(cx, 346, 65, level.title, white, .5);
-            text(cx, 426, 27, "MATCH STILL IN PROGRESS", grey, .5);
-            text(cx, 493, 38, "ESC   RESUME     /     O   OPTIONS     /     Q   LEAVE", yellow, .5);
-            text(cx, 584, 29, "WASD  MOVE      SPACE  JUMP      CTRL  CROUCH      SHIFT  WALK", white,
-                 .5);
-            text(cx, 627, 29,
-                 "LMB  FIRE      RMB  FOCUS      R  RELOAD      TAB  SCORE      F11  FULLSCREEN", white,
-                 .5);
+    }
+    void prompt(Action action, float right, float y, bool quick) {
+        auto key = prefs.input().keys[action];
+        if (!key)
+            return;
+        auto name = Controls::name(key);
+        float w = std::max(30.f, float(name.size() * 14 + 12));
+        detail(quick ? "respawn-key" : "replace-key").fit(right - w, y, w, 27);
+        text(right - w * .5f, y + 1, quick ? 26 : 22, name, quick ? 0x30ff74 : white, .5f);
+        if (!quick)
+            detail("replace-line").fit(right - w, y + 27, 231 + w, 5);
+    }
+    void status(const Pawn &p, int replaceSeconds, int quickDelay, const std::string &opponent,
+                bool died, float elapsed) {
+        float cx = width * .5f;
+        if (!opponent.empty() && elapsed >= 0 && elapsed < (died ? 41 : 44) / 32.f) {
+            glPushMatrix();
+            glTranslatef(cx - 960, 0, 0);
+            float fade =
+                std::clamp(std::min(elapsed * 6, ((died ? 41 : 44) / 32.f - elapsed) * 6), 0.f, 1.f);
+            if (died) {
+                detail("death").fit(771, 331, 386, 58, .7f * fade);
+                if (elapsed >= .25f) {
+                    text(896, 343, 28, "Death by", 0xa6df72, 1);
+                    detail("grade-00").draw(915, 339);
+                    text(969, 347, 22, opponent, 0xe5e5e5);
+                }
+            } else {
+                detail("killed").fit(838, 354, 342, 43, .8f * fade);
+                if (elapsed < .19f)
+                    detail("killed-flash").draw(838, 348, 1 - elapsed / .19f);
+                else {
+                    text(902, 357, 28, "Killed", white, 1);
+                    detail("grade-00").fit(917, 356, 38, 38);
+                    text(967, 363, 22, opponent, 0xe5e5e5);
+                }
+            }
+            glPopMatrix();
+        }
+        if (!p.hp) {
+            float since = autoRespawnDelay - p.dead;
+            int progress = int(std::floor(100 * since / autoRespawnDelay));
+            bool quick = quickDelay >= 0 && since >= quickDelay && prefs.input().keys[Use];
+            if (progress > 10) {
+                text(cx, 740, 35, "RESPAWN", quick ? 0x66ff00 : 0xeba48e, .5f);
+                detail(quick ? "respawn-bg" : "respawn-bg-locked").draw(cx - (quick ? 259 : 250), 790);
+                auto &bar = detail(quick ? "respawn-bar" : "respawn-bar-locked");
+                float frac = std::clamp((progress - 10) / 89.f, 0.f, 1.f);
+                bar.fit(cx - (quick ? 256 : 247), 793, (quick ? 516 : 498) * frac, 19);
+                text(cx, 818, 18, "Spawn protection after respawn", white, .5f);
+                if (quick) {
+                    prompt(Use, cx - 47, 856, true);
+                    text(cx - 38, 857, 21, "Instant respawn", white);
+                } else if (quickDelay >= 0 && since < quickDelay) {
+                    detail("respawn-warning").draw(cx - 100, 855);
+                    text(cx, 857, 20, "Please wait", grey, .5);
+                }
+            }
+        }
+        if (replaceSeconds >= 0 && prefs.input().keys[Replace]) {
+            prompt(Replace, width - 231, 888, false);
+            text(width - 223, 891, 20, "Replace weapon", 0xe3e9fb);
+            text(width - 75, 889, 25, p.hp ? std::to_string(replaceSeconds) : "-", white, 1);
         }
     }
 };

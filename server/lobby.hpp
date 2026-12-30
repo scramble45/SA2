@@ -85,7 +85,7 @@ struct Room : Match {
             }
             loaded.insert(id);
             players.at(id).active = true;
-            reply += "SA_ReadyBattleSuccess 0\n" + snapshot();
+            reply += "SA_ReadyBattleSuccess 0 " + std::to_string(quickRespawnDelay) + "\n" + snapshot();
             notice("SN_ChangePlayerOption", id);
         } else if (tag == "CQ_EndBattle") {
             reply += intermission ? "SA_EndBattle 0\n" : "SA_EndBattle -1\n";

@@ -43,6 +43,12 @@ int main() {
     HitEvent legacy;
     std::istringstream shortLine("1 2 0 1"), bad("1 2 0 1 0 0 0 0 0 0 1 1");
     assert(legacy.read(shortLine) && !legacy.located() && !legacy.read(bad));
+    other.action.keys = Respawn;
+    for (int i = 0; i < 119; i++)
+        m.tick();
+    assert(!other.hp);
+    m.tick();
+    assert(other.hp == 100 && other.shield > 0);
     m.spawn(other);
     p.hits = 0;
     place();

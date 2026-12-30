@@ -23,7 +23,7 @@ inline constexpr Tuning loadout[] = {
     {"M4A1", 30, 150, 71, 7600, interval, reloadTime, 1.161f, 2.522340f, 2.207064f},
     {"USP45", 12, 36, 38, 5730, .108f, 2.472f, .778f, 1.768856f, 1.903441f},
     {"Gurkha", 0, 0, 70, 120, 1.16384f, 0, .681f, 0, 0}};
-constexpr int maxPlayers = 16;
+constexpr int maxPlayers = 16, autoRespawnDelay = 10, quickRespawnDelay = 2;
 enum Key {
     Forward = 1,
     Back = 2,
@@ -35,7 +35,8 @@ enum Key {
     Reload = 128,
     Walk = 256,
     SelectMask = 1536,
-    Alternate = 2048
+    Alternate = 2048,
+    Respawn = 4096
 };
 struct Vec {
     float x = 0, y = 0, z = 0;

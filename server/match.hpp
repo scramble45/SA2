@@ -296,7 +296,7 @@ struct Match {
             HitEvent{p.id, t.id, p.weapon, weight > 1 || !t.hp, o + dir * best, dir, weight > 1, !t.hp}
                 .line();
         if (!t.hp) {
-            t.dead = 10;
+            t.dead = autoRespawnDelay;
             t.deaths++;
             p.kills++;
             scores[p.team]++;
@@ -396,7 +396,10 @@ struct Match {
                 continue;
             if (!p.hp) {
                 p.dead -= dt;
-                if (p.dead <= 0)
+                // Friends matches waive the account points charge. The server
+                // still enforces the original delay, including on repeated taps.
+                if (p.dead <= 0 || ((p.action.keys & Respawn) &&
+                                    p.dead <= autoRespawnDelay - quickRespawnDelay + .0001f))
                     spawn(p);
                 continue;
             }
