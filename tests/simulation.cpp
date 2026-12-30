@@ -32,8 +32,11 @@ int main() {
     assert(a.ammo == 29 && a.hits == 1 && b.hp < 100 && b.armor < 100);
     a.action.keys = Reload;
     m.tick();
-    assert(a.reload > 2.91);
+    assert(a.pendingReload && !a.reload);
     a.action.keys = 0;
+    for (int i = 0; i < 6; i++)
+        m.tick();
+    assert(a.reload > 2.91 && !a.pendingReload);
     for (int i = 0; i < 176; i++)
         m.tick();
     assert(a.ammo == 30 && a.reserve == 149);

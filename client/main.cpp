@@ -46,6 +46,7 @@ struct Game {
     std::map<int, Pawn> pawns;
     std::map<int, RemotePose> shown;
     PredictedCamera predicted;
+    Reticle reticle;
     std::deque<Input> pending;
     Pawn self;
     int id = 0, tick = 0, a = 0, b = 0, goal = 0, end = 0, seq = 0;
@@ -363,6 +364,7 @@ struct Game {
                 if (p.weapon != old.weapon) {
                     if (p.id == id) {
                         shot = -10;
+                        reticle = {};
                         std::cout << "Equipped " << loadout[p.weapon].name << std::endl;
                     }
                     if (p.draw > 0)
@@ -375,8 +377,10 @@ struct Game {
                     sound.shot(self, p, world);
                     if (p.id != id && p.hp && old.hp && p.weapon == old.weapon)
                         firedAt[p.id] = clock;
-                    if (p.id == id)
+                    if (p.id == id) {
                         shot = clock;
+                        reticle.spread.fired = p.weapon != Gurkha;
+                    }
                 }
                 if (p.reload > 0 && (old.reload <= 0 || old.weapon != p.weapon)) {
                     const char *cue = p.weapon == USP45
@@ -444,6 +448,7 @@ struct Game {
         if (remain > 0 && remain <= 3 && remain != beforeTime)
             sound.play("count" + std::to_string(remain));
         if (spawn) {
+            reticle = {};
             if (newRound) {
                 revengeTarget = -1;
                 sound.scene(hud.level.code);
@@ -503,8 +508,11 @@ struct Game {
         pending.push_back(i);
         if (pending.size() > 120)
             pending.pop_front();
-        if (!end)
-            predicted.step(world, self, i);
+        if (!end && self.hp) {
+            bool takeoff = (keys & Jump) && world.canJump(self);
+            Movement motion = predicted.step(world, self, i);
+            reticle.update(self, keys, motion, takeoff);
+        }
     }
     void render(float ratio, float delta, bool tab, bool paused, float fraction) {
         if (started < 0) {
@@ -576,7 +584,7 @@ struct Game {
         Vec source = attackedFrom - self.eye();
         hud.draw(self, pawns, tick, a, b, goal, end, tab, clock - hurt,
                  std::atan2(source.y, source.x) - yaw, .2f - (clock - hit),
-                 clock - killTime < 4 ? kill : "", killWeapon, enemy, age);
+                 clock - killTime < 4 ? kill : "", killWeapon, enemy, reticle.frame());
         if (!paused && !tab && !end && self.hp && !died)
             hud.killEvent(award, clock - lastKill);
         if (!paused && !tab && !end)

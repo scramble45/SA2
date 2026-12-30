@@ -73,10 +73,28 @@ struct Fighter : Pawn {
     Input action;
     int seen = 0;
     std::array<int, 3> magazines{}, spares{};
-    bool trigger = false, transferred = false;
+    bool trigger = false, transferred = false, pendingReload = false, jumped = false;
+    WeaponSpread spread;
+    float verticalSpread = 0, spreadSign = 1;
+    float armorFraction = 0;
     int contacts = 0;
     float lastFloorZ = 0;
     std::vector<Vec> route;
+    void resetWeapon() {
+        contacts = 0;
+        trigger = heavy = emptyReload = transferred = pendingReload = false;
+        draw = reload = cool = 0;
+        spread = {};
+        verticalSpread = 0;
+        spreadSign = 1;
+    }
+    // SA2Pawn keeps floating-point AP. The HUD and the wire show its integer part.
+    void setArmor(float value) {
+        value = std::max(0.f, value);
+        armor = int(value);
+        armorFraction = value - armor;
+    }
+    float armorPoint() const { return armor + armorFraction; }
 };
 struct Match {
     const World &world;
@@ -114,19 +132,18 @@ struct Match {
         p.pitch = 0;
         p.vel = {};
         p.ground = true;
-        p.duck = false;
+        p.duck = p.jumped = false;
         p.weapon = M4A1;
-        p.draw = 0;
-        p.contacts = 0;
-        p.trigger = p.heavy = p.emptyReload = p.transferred = false;
+        p.resetWeapon();
         for (int i = 0; i < 3; i++) {
             p.magazines[i] = loadout[i].capacity;
             p.spares[i] = loadout[i].reserve;
         }
         p.ammo = p.magazines[M4A1];
         p.reserve = p.spares[M4A1];
-        p.hp = p.armor = 100;
-        p.dead = p.reload = p.cool = 0;
+        p.hp = 100;
+        p.setArmor(100);
+        p.dead = 0;
         p.shield = 4.f;
         p.action = {p.seq, 0, p.yaw, 0};
         p.route.clear();
@@ -252,12 +269,37 @@ struct Match {
         a.pitch = 0;
         a.keys |= Forward;
     }
+    Vec shotDirection(Fighter &p) {
+        // SA2Weapon.AddSpread alternates vertical drift on wide bursts.
+        float n = p.spread.width(p);
+        auto random = [&](float low, float high) {
+            return std::uniform_real_distribution<float>(low, high)(rng);
+        };
+        float x = random(-n, n), y;
+        if (n > 25) {
+            float limit = loadout[p.weapon].spread.verticalLimit;
+            if (std::abs(p.verticalSpread) > limit) {
+                p.spreadSign *= -1;
+                p.verticalSpread = std::copysign(limit, p.verticalSpread);
+            }
+            p.verticalSpread += p.spreadSign * n / random(1.5f, 3.f);
+            y = p.verticalSpread * random(.9f, 1.1f);
+        } else {
+            p.spreadSign = 1;
+            p.verticalSpread = 0;
+            y = random(-n, n);
+        }
+        Vec right{-std::sin(p.yaw), std::cos(p.yaw), 0};
+        Vec up = look(p.yaw, p.pitch + pi / 2);
+        return (look(p.yaw, p.pitch) + right * (.001f * x) + up * (.001f * y)).unit();
+    }
     void fire(Fighter &p) {
         p.ammo--;
         p.shots++;
         p.cool += loadout[p.weapon].interval;
         p.shield = 0;
-        hit(p, look(p.yaw, p.pitch));
+        p.spread.fired = true;
+        hit(p, shotDirection(p));
     }
     static void hurt(Fighter &p, int damage) {
         if (!p.hp || p.shield > 0)
@@ -271,7 +313,10 @@ struct Match {
     void move(Fighter &p) const {
         if (p.ground)
             p.lastFloorZ = p.pos.z;
+        bool takeoff = (p.action.keys & Jump) && world.canJump(p);
         Movement motion = world.move(p, p.action);
+        p.jumped = motion == Movement::Falling && (p.jumped || takeoff);
+        p.spread.update(p, p.action.keys, p.jumped || motion == Movement::Climbing);
         if (motion == Movement::Climbing) {
             // A jump off a ladder starts its drop at the last occupied rung.
             p.lastFloorZ = p.pos.z;
@@ -285,48 +330,58 @@ struct Match {
             p.lastFloorZ = p.pos.z;
         }
     }
-    bool hit(Fighter &p, Vec dir) {
+    struct Impact {
+        Fighter *target;
+        float distance, weight;
+    };
+    Impact traceShot(const Fighter &p, Vec dir) {
         Vec o = p.eye();
-        float best = world.trace(o, dir, loadout[p.weapon].reach);
-        Fighter *victim = nullptr;
-        float weight = 0;
+        Impact best{nullptr, world.trace(o, dir, loadout[p.weapon].reach), 0};
         for (auto &[id, t] : players) {
-            if (!t.active || t.team == p.team || !t.hp || t.shield > 0)
+            if (!t.active || id == p.id || !t.hp)
                 continue;
             float h = t.height();
             auto zone = [&](float radius, float bottom, float top, float factor) {
                 Box b{t.pos + Vec{-radius, -radius, bottom}, t.pos + Vec{radius, radius, top}};
-                float f = b.ray(o, dir, best);
-                if (f < best) {
-                    victim = &t;
-                    weight = factor;
-                    best = f;
-                }
+                float f = b.ray(o, dir, best.distance);
+                if (f < best.distance)
+                    best = {&t, f, factor};
             };
             zone(13, h - 25, h, 2.1f);
             zone(22, h * .43f, h - 25, 1);
             zone(16, 0, h * .43f, .3f);
         }
-        if (!victim)
+        return best;
+    }
+    bool hit(Fighter &p, Vec dir) { return applyHit(p, dir, traceShot(p, dir)); }
+    bool applyHit(Fighter &p, Vec dir, Impact impact) {
+        // SA2Weapon.CalcWeaponFire stops at the first valid pawn. Damage
+        // eligibility is checked later, so a teammate can block a shot.
+        if (!p.hp || !impact.target || !impact.target->hp || impact.target->team == p.team ||
+            impact.target->shield > 0)
             return false;
-        auto &t = *victim;
+        auto &t = *impact.target;
+        float weight = impact.weight;
         float base = p.heavy ? 250 : loadout[p.weapon].damage;
-        int damage = std::lround(base * weight * std::uniform_real_distribution<float>(.8f, 1.2f)(rng));
-        if (weight == 1) {
-            int absorbed =
-                std::min(t.armor, int(damage * std::uniform_real_distribution<float>(.60f, .70f)(rng)));
-            t.armor -= absorbed;
-            damage -= absorbed;
+        float roll = .8f + std::uniform_real_distribution<float>(0, .4f)(rng);
+        int damage = int(base * (roll * weight));
+        // SA2Pawn.AdjustDamage caps the roll at 100, even if the last
+        // fraction of an armor point is all that is left. Gurkha bypasses AP.
+        if (p.weapon != Gurkha && weight == 1 && t.armorPoint() > 0) {
+            float ratio = std::uniform_real_distribution<float>(.6f, .7f)(rng);
+            float absorbed = std::min(100.f, damage * ratio);
+            t.setArmor(t.armorPoint() - absorbed);
+            damage -= int(absorbed);
         }
         hurt(t, damage);
         p.hits++;
-        events +=
-            HitEvent{p.id, t.id, p.weapon, weight > 1 || !t.hp, o + dir * best, dir, weight > 1, !t.hp}
-                .line();
+        Vec point = p.eye() + dir * impact.distance;
+        bool head = weight > 1;
+        events += HitEvent{p.id, t.id, p.weapon, head || !t.hp, point, dir, head, !t.hp}.line();
         if (!t.hp) {
             p.kills++;
             scores[p.team]++;
-            events += "K " + p.name + " " + t.name + " " + (weight > 1 ? "1" : "0") + " " +
+            events += "K " + p.name + " " + t.name + " " + (head ? "1" : "0") + " " +
                       std::to_string(p.weapon) + " " + std::to_string(t.id) + " " +
                       std::to_string(dir.x) + " " + std::to_string(dir.y) + " " +
                       std::to_string(dir.z) + "\n";
@@ -341,9 +396,7 @@ struct Match {
         p.weapon = slot;
         p.ammo = p.magazines[slot];
         p.reserve = p.spares[slot];
-        p.cool = p.reload = 0;
-        p.contacts = 0;
-        p.heavy = p.transferred = p.emptyReload = p.trigger = false;
+        p.resetWeapon();
         p.draw = loadout[slot].swap;
         if (!p.ammo && p.reserve) {
             p.draw = 0;
@@ -360,21 +413,32 @@ struct Match {
         }
         if (p.draw > 0) {
             p.draw = std::max(0.f, p.draw - dt);
-            return;
+            if (p.draw > 0)
+                return;
         }
         auto &item = loadout[p.weapon];
-        p.cool = std::max(-dt + .00001f, p.cool - dt);
+        // Carry only the fractional overshoot of a running timer into the
+        // next automatic shot. An idle weapon starts a full interval.
+        p.cool = p.cool > 0 ? p.cool - dt : 0;
         if (p.weapon == Gurkha) {
             if (p.contacts > 0) {
                 float elapsed = (p.heavy ? 1.08f : item.interval) - p.cool;
                 float contact = p.heavy ? .45f : p.contacts == 2 ? .25996f : .85996f;
                 if (elapsed >= contact) {
                     p.contacts--;
+                    // Each contact samples its base aim once before the four
+                    // SA2WeapMelee.MakeWeaponSpreadForTrace alternatives.
+                    Vec base = shotDirection(p);
+                    float yaw = std::atan2(base.y, base.x);
+                    float pitch = std::atan2(base.z, std::hypot(base.x, base.y));
                     for (float angle : {0.f, -12.5f, -2.5f, 2.5f}) {
                         float shift = angle * pi / 180;
-                        if (hit(p,
-                                look(p.yaw + (p.heavy ? 0 : shift), p.pitch - (p.heavy ? shift : 0))))
+                        Vec dir = look(yaw + (p.heavy ? 0 : shift), pitch - (p.heavy ? shift : 0));
+                        Impact impact = traceShot(p, dir);
+                        if (impact.target) {
+                            applyHit(p, dir, impact);
                             break;
+                        }
                     }
                 }
             }
@@ -387,8 +451,6 @@ struct Match {
             }
             return;
         }
-        bool pressed = (keys & Fire) && (!p.trigger || p.weapon == M4A1);
-        p.trigger = keys & Fire;
         if (p.reload > 0) {
             p.reload = std::max(0.f, p.reload - dt);
             float mark = p.emptyReload ? item.emptyNotify : item.partialNotify;
@@ -398,11 +460,25 @@ struct Match {
                 p.reserve -= n;
                 p.transferred = true;
             }
-        } else if (((keys & Reload) || !p.ammo) && p.ammo < item.capacity && p.reserve) {
+            if (p.reload > 0)
+                return;
+            // SA2WeapPistol.Active rechecks held input after ReloadMagazine.
+            p.trigger = false;
+        }
+        if (!p.trigger && p.cool < 0)
+            p.cool = 0;
+        bool pressed = (keys & Fire) && (!p.trigger || p.weapon == M4A1);
+        p.trigger = keys & Fire;
+        if (((keys & Reload) || !p.ammo) && p.ammo < item.capacity && p.reserve)
+            p.pendingReload = true;
+        if (p.cool > 0)
+            return;
+        if (p.pendingReload) {
+            p.pendingReload = false;
             p.reload = item.reload;
             p.emptyReload = !p.ammo;
             p.transferred = false;
-        } else if (pressed && p.ammo && p.cool <= 0)
+        } else if (pressed && p.ammo)
             fire(p);
     }
     void tick() {

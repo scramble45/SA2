@@ -54,5 +54,25 @@ int main() {
     next.hp = 0;
     pose.receive(p, &next, .05f);
     assert(pose.sample(p, 0).pos.x == 400);
-    std::cout << "Camera, stance, aim wrap, equipment timers and spawn transitions passed\n";
+    for (int weapon : {M4A1, USP45}) {
+        Pawn shooter;
+        Reticle reticle;
+        shooter.weapon = weapon;
+        for (int step = 0; step < 20; ++step)
+            reticle.update(shooter, 0, Movement::Grounded, false);
+        assert(reticle.frame() == (weapon == M4A1 ? 1 : 3));
+        for (int step = 0; step < 20; ++step)
+            reticle.update(shooter, Forward, Movement::Grounded, false);
+        assert(reticle.frame() == (weapon == M4A1 ? 2 : 4));
+        reticle.spread.fired = true;
+        reticle.update(shooter, 0, Movement::Grounded, false);
+        assert(reticle.frame() == (weapon == M4A1 ? 3 : 6));
+        reticle.update(shooter, Jump, Movement::Falling, true);
+        assert(reticle.frame() == 9);
+        shooter.duck = true;
+        for (int step = 0; step < 60; ++step)
+            reticle.update(shooter, Duck, Movement::Grounded, false);
+        assert(reticle.frame() == 0);
+    }
+    std::cout << "Camera, stance, aim, equipment, reticle and spawn transitions passed\n";
 }

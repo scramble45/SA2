@@ -6,9 +6,9 @@ namespace sa {
 // immediate and interpolate the camera only, including its crouch offset.
 struct PredictedCamera {
     Vec previous;
-    void step(const World &world, Pawn &self, Input input) {
+    Movement step(const World &world, Pawn &self, Input input) {
         previous = self.eye();
-        world.move(self, input);
+        return world.move(self, input);
     }
     Pawn sample(const Pawn &self, float fraction) const {
         Pawn frame = self;
@@ -16,6 +16,20 @@ struct PredictedCamera {
         if (self.hp && offset.dot(offset) <= 90 * 90)
             frame.pos = self.pos + offset * (1 - std::clamp(fraction, 0.f, 1.f));
         return frame;
+    }
+};
+
+// SA2GFxHUD_Crosshair.UpdateCrosshair selects one of ten frames using
+// SA2Weapon.GetDynamicPerturb. Shot feedback is acknowledged by the server.
+struct Reticle {
+    WeaponSpread spread;
+    bool jumped = false;
+    void update(const Pawn &p, int keys, Movement motion, bool takeoff) {
+        jumped = motion == Movement::Falling && (jumped || takeoff);
+        spread.update(p, keys, jumped || motion == Movement::Climbing);
+    }
+    int frame() const {
+        return std::clamp(int(10 * std::max(spread.movement, spread.firing)), 0, 9);
     }
 };
 

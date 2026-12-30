@@ -197,7 +197,7 @@ struct Hud {
     }
     void draw(const Pawn &p, const std::map<int, Pawn> &all, int ticks, int a, int b, int goal, int end,
               bool tab, float hurt, float angle, float hit, const std::string &kill, int killWeapon,
-              bool enemy, float shotAge) {
+              bool enemy, int reticleFrame) {
         float cx = width / 2;
         if (!p.hp && prefs.death)
             rect(0, 0, width, 1080, 0x400207, .4f);
@@ -235,10 +235,7 @@ struct Hud {
                 text(width - 176, 62, 23, "HEADSHOT", yellow, .5);
         }
         if (p.hp && !end) {
-            cross(cx, 540, prefs, enemy,
-                  std::clamp(5 + int(std::hypot(p.vel.x, p.vel.y) / 120) +
-                                 int(4 * std::max(0.f, 1 - shotAge * 4)) - (p.duck ? 2 : 0),
-                             0, 9));
+            cross(cx, 540, prefs, enemy, reticleFrame);
             if (prefs.hitMarker && hit > 0) {
                 color(white);
                 glLineWidth(2);

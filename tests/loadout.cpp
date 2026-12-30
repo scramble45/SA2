@@ -1,9 +1,161 @@
 #include "match.hpp"
 #include <cassert>
 using namespace sa;
+
+static void testDamage(const World &w, const Navigation &nav) {
+    Match m(w, nav, 100, 0);
+    assert(m.join(1, "One") && m.join(2, "Two"));
+    auto &p = m.players.at(1);
+    auto &t = m.players.at(2);
+    p.pos = {-1300, 200, 1176.9};
+    t.pos = {-1210, 200, 1176.9};
+    t.shield = 0;
+    Vec chest = look(0, -.23f);
+    // The closest live pawn stops the trace before damage eligibility is checked.
+    auto &blocker = m.players[3];
+    blocker.id = 3;
+    blocker.pos = {-1255, 200, 1176.9};
+    blocker.team = p.team;
+    assert(!m.hit(p, chest));
+    blocker.team = t.team;
+    blocker.shield = 1;
+    assert(!m.hit(p, chest));
+    assert(t.hp == 100 && blocker.hp == 100 && !p.hits && m.events.empty());
+    m.players.erase(3);
+    for (int slot : {M4A1, USP45, Gurkha}) {
+        p.weapon = slot;
+        for (float ap : {100.f, 50.75f, .25f, 0.f}) {
+            t.setArmor(ap);
+            t.hp = 100;
+            auto rng = m.rng;
+            float roll = .8f + std::uniform_real_distribution<float>(0, .4f)(rng);
+            int damage = int(loadout[slot].damage * roll);
+            float absorbed = slot == Gurkha || ap == 0
+                                 ? 0.f
+                                 : damage * std::uniform_real_distribution<float>(.6f, .7f)(rng);
+            assert(m.hit(p, chest));
+            assert(t.hp == 100 - damage + int(absorbed));
+            assert(std::abs(t.armorPoint() - std::max(0.f, ap - absorbed)) < 1e-5f);
+            // Fractional AP must not introduce a new field or a decimal into SA2R4.
+            std::stringstream row;
+            Pawn wire;
+            row << static_cast<const Pawn &>(t);
+            assert(row >> wire);
+            assert(wire.armor == int(t.armorPoint()) && wire.ammo == t.ammo && wire.name == t.name);
+        }
+    }
+    t.hp = 100;
+    t.setArmor(100);
+    p.weapon = USP45;
+    assert(m.hit(p, look(0)) && t.hp > 0 && t.armorPoint() == 100);
+    t.hp = 100;
+    p.weapon = Gurkha;
+    p.heavy = true;
+    assert(m.hit(p, chest) && !t.hp && t.armorPoint() == 100);
+    assert(t.deaths == 1 && p.kills == 1 && m.scores[p.team] == 1);
+    m.spawn(t);
+    assert(t.armorPoint() == 100 && !t.armorFraction);
+}
+
+static void testSpread(const World &w, const Navigation &nav) {
+    Match m(w, nav, 100, 0);
+    Fighter p;
+    for (int slot : {M4A1, USP45}) {
+        p.weapon = slot;
+        p.resetWeapon();
+        auto &spread = p.spread;
+        auto settle = [&](int keys) {
+            for (int i = 0; i < 60; ++i)
+                spread.update(p, keys, false);
+            return spread.width(p);
+        };
+        int standard = slot == M4A1 ? 7 : 17;
+        assert(settle(0) == standard);
+        assert(settle(Forward) == standard + 4);
+        assert(settle(Forward | Walk) == standard);
+        p.duck = true;
+        assert(settle(Forward) == (slot == M4A1 ? 3 : 5));
+        p.duck = false;
+        spread.fired = true;
+        spread.update(p, 0, false);
+        assert(spread.width(p) == (slot == M4A1 ? 15 : 29));
+        assert(settle(0) == standard);
+        p.ground = false;
+        spread.update(p, 0, true);
+        assert(spread.width(p) == (slot == M4A1 ? 143 : 145));
+        Vec a = m.shotDirection(p);
+        assert(std::abs(a.len() - 1) < 1e-5f && a.z > 0 && p.spreadSign == 1);
+        Vec b = m.shotDirection(p);
+        assert(std::abs(b.len() - 1) < 1e-5f && b.z < 0 && p.spreadSign == -1);
+        p.ground = true;
+        assert(settle(0) == standard);
+        Vec c = m.shotDirection(p);
+        assert(std::abs(c.y / c.x) <= .001f * standard && std::abs(c.z / c.x) <= .001f * standard);
+        assert(!p.verticalSpread && p.spreadSign == 1);
+    }
+    p.weapon = Gurkha;
+    p.resetWeapon();
+    p.spread.update(p, Forward, false);
+    assert(p.spread.width(p) == 1);
+    p.ground = false;
+    p.spread.update(p, 0, true);
+    assert(p.spread.width(p) == 141);
+}
+
+static void testCadence(const World &w, const Navigation &nav) {
+    Match m(w, nav, 100, 0);
+    Fighter p;
+    m.spawn(p);
+    for (int i = 0; i < 25; ++i)
+        m.attack(p);
+    p.action.keys = Fire;
+    // t=0, 7, 13, 20... Maintain the fractional period through a full burst.
+    for (int tick = 0; tick < 195; ++tick) {
+        m.attack(p);
+        assert(p.shots == std::min(30, 1 + int(tick * dt / interval)));
+        assert(p.ammo == 30 - p.shots && !p.reload);
+    }
+    m.attack(p);
+    assert(p.emptyReload && p.reload == reloadTime);
+    m.select(p, USP45);
+    for (int i = 0; i < 46; ++i)
+        m.attack(p);
+    assert(p.ammo == 12);
+    m.attack(p);
+    assert(p.ammo == 11);
+    for (int shot = 0; shot < 2; ++shot) {
+        p.action.keys = 0;
+        for (int i = 0; i < 6; ++i)
+            m.attack(p);
+        assert(p.cool > 0);
+        p.action.keys = Fire;
+        m.attack(p);
+        assert(p.cool == loadout[USP45].interval);
+    }
+    assert(p.ammo == 9);
+    p.action.keys = Reload;
+    m.attack(p);
+    assert(p.pendingReload);
+    p.action.keys = Fire;
+    for (int i = 0; i < 6; ++i)
+        m.attack(p);
+    assert(p.reload == loadout[USP45].reload && !p.pendingReload);
+    for (int i = 0; i < 148; ++i)
+        m.attack(p);
+    assert(p.reload > 0 && p.ammo == 12 && p.reserve == 33);
+    m.attack(p);
+    assert(!p.reload && p.ammo == 11);
+    for (int i = 0; i < 60; ++i)
+        m.attack(p);
+    assert(p.ammo == 11);
+}
+
 int main() {
     World w("build/assets/warehouse.txt");
     Navigation nav("build/assets/navigation.txt");
+    testDamage(w, nav);
+    testSpread(w, nav);
+    testCadence(w, nav);
     Match m(w, nav, 100, 0);
     assert(m.join(1, "Test") && m.join(2, "Target"));
     auto &p = m.players.at(1);
@@ -13,7 +165,8 @@ int main() {
         p.action = {0, 0, 0, -.23f};
         other.pos = {-1210, 200, 1176.9};
         other.shield = 0;
-        other.hp = other.armor = 100;
+        other.hp = 100;
+        other.setArmor(100);
     };
     auto ticks = [&](int n, int keys) {
         p.action.keys = keys;
@@ -56,6 +209,10 @@ int main() {
     assert(!p.shots && p.ammo == 30 && !p.heavy);
     ticks(1, Fire);
     ticks(1, Reload);
+    ticks(5, 0);
+    assert(p.pendingReload && p.reload == 0);
+    ticks(1, 0);
+    assert(!p.pendingReload && p.reload == reloadTime);
     ticks(150, 0);
     assert(p.ammo == 29 && p.reload > 0 && !p.emptyReload);
     ticks(3, 0);
@@ -79,7 +236,9 @@ int main() {
     assert(p.ammo == 10 && p.reserve == 36);
     ticks(50, 0);
     p.ammo = 1;
-    ticks(2, Fire);
+    ticks(7, Fire);
+    assert(!p.ammo && !p.reload);
+    ticks(1, Fire);
     assert(!p.ammo && p.emptyReload && p.reload > 0);
     ticks(114, 0);
     assert(!p.ammo);
@@ -115,6 +274,7 @@ int main() {
     ticks(1, 1 << 9);
     ticks(80, 0);
     assert(hits == p.hits && !p.contacts);
-    std::cout << "Three weapons, ammo persistence, timed reloads, trigger release and melee contacts "
+    std::cout << "Armor, spread, burst cadence, ammo persistence, timed reloads, trigger release and "
+                 "melee contacts "
                  "passed\n";
 }

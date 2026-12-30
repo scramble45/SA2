@@ -1,4 +1,4 @@
-# USP45 and Gurkha source notes
+# M4A1, USP45 and Gurkha source notes
 
 The supplied multiplayer archetypes give the USP45 a 12-round magazine and 36 reserve rounds. A Gurkha primary attack checks for contact twice during one animation. The secondary attack checks once. The timings below use the default game speed and Unreal world units.
 
@@ -57,6 +57,66 @@ Offsets in seconds are the animation notification time multiplied by the gamepla
 
 `SA2WeapMelee` in `SA2Game.u` lines 35–38, 151–219 and 311–404 calculates a fresh trace at each contact. The class default at export 36484 gives a five-degree factor and two four-element spread arrays. Primary samples yaw offsets of 0°, −12.5°, −2.5° and +2.5°. Secondary samples pitch offsets of 0°, +12.5°, +2.5° and −2.5°. The ordinary non-area path selects a result from the rays. The four samples are alternatives for one contact. Lines 630–675 stop the previous sound when switching and check held primary or special input after the refire timer clears.
 
+## Shot timing and spread
+
+The replacement server evaluates movement and weapon actions at 60 Hz. The first rifle shot starts a fresh 0.10805 s interval. During a continuous burst the server carries the fraction of a tick left over from the last interval, so the first four shots fall on ticks 0, 7, 13 and 20. Releasing the trigger and waiting clears the carry. A fresh pistol press starts a full 0.108 s timer.
+
+A single reload tap during the firing interval survives until the refire timer ends. Selecting another weapon cancels that request. An empty magazine automatically reloads at the end of the firing interval when reserve rounds remain. See `SA2WeaponLogics` lines 159–238 and 366–393 and `SA2Weapon` lines 3800–3812. A held USP45 trigger can fire once on the tick its draw or reload completes.
+
+`Engine.u` class `Weapon` lines 1095–1106 calls `AddSpread` for adjusted aim. `SA2Weapon` lines 4656–4749, 4751–4778 and 4807–4981 define the shot direction and the movement and firing contributions. `SA2PlayerController` lines 1737–1749 advance these values on the authority. The following fields come from the three multiplayer weapons’ `PerturbData`, with common defaults from `SA2Game.u` export 29204.
+
+| Parameter | M4A1 #127 | USP45 #25 | Gurkha #23 |
+| --- | ---: | ---: | ---: |
+| Standing or walking | 0.10 | 0.30 | 0 |
+| Running | 0.20 | 0.40 | 0 |
+| Crouched | 0 | 0 | 0 |
+| Increase per shot | 0.32 | 0.60 | 0 |
+| Recovery per second | 2.08 | 1.91 | 1.80 |
+| Minimum spread | 3 | 5 | 1 |
+| Vertical reversal threshold | 10 | 30 | 0 |
+
+The movement contribution approaches its target at 3 units per second. Reloading, jumping and ladder movement reset it to 2 before that adjustment. Simply walking off an edge skips the jump reset. The firing contribution rises once per shot, up to 1. The larger contribution is multiplied by 1.8 when falling or climbing. The script multiplies this value by 40, caps the addition at 200 and adds the weapon minimum. The three nonzero `nMaxPerturb` fields enable these calculations. They do not cap the result.
+
+At 1,000 units a settled rifle can deviate horizontally by 7 units standing, 11 running or 3 crouched. Up to a width of 25, the vertical offset is sampled independently over the same range. Larger widths accumulate vertical offset, reversing when the previous offset exceeds the weapon threshold. The Gurkha uses one adjusted aim per contact as the basis for the four alternative rays. See `SA2WeapMelee` lines 175–179 and 329–352.
+
+## Hit resolution and armor
+
+`SA2Weapon` lines 3147–3184 stop at the first valid living pawn. Lines 2904–2924 reject friendly damage after tracing. The server therefore lets a teammate or protected player block a shot without taking damage. A Gurkha contact also stops after the first valid pawn, following `SA2WeapMelee` lines 456–476 and 550–558.
+
+`SA2Pawn` lines 4873–4904 and 4912–4983 apply a factor between 0.8 and 1.2 and a body weight. `SA2PlayerController.ServerTakeDamage` at line 3751 and `SA2Pawn.TakeDamage` at line 4106 receive an integer. The server truncates the weighted hit before armor. `SA2DamageWeightTables.upk` exports 2 and 3 give the same weights for the male and female tables. The server still approximates the original animated bones with three boxes using head 2.1, torso 1 and lower body 0.3. Separate limb hit volumes, corpse collision and material-dependent penetration are outside this approximation.
+
+`SA2GameWeapon.u` defaults 277, 237 and 221 reference damage types in `DamageTypes/SA2DamageType.upk`. M4A1 #40 and USP45 #26 inherit armor absorption from `SA2Game.u` export 2608. Gurkha #19 explicitly disables it. The Gurkha head type #20 inherits the same exclusion from #17. **Both knife attacks bypass armor.**
+
+For a firearm torso hit, any positive armor absorbs 60–70% of incoming integer damage up to 100 points, even when the vest has less than one point remaining. The server subtracts the integer part of the absorption from damage and its full float value from armor, bounded below at zero. See `SA2Pawn.AdjustDamage` lines 2222–2261 and `Core.u` class `Object` line 683 for integer subtraction. `SA2GFxHUD_HPAndAmmo` line 142 displays the integer part. The fractional balance stays on the server. The existing SA2R4 snapshot and hit messages retain their field layouts.
+
+The supplied `SA2Game.u` and `SA2GameWeapon.u` scripts show no override of the constant range multiplier. Shots retain full damage up to the weapon’s trace limit. The rifle and pistol have weights of 245 and 150. `SA2Pawn` lines 635 and 5808–5816 expose a native movement calculation and a weight getter. `SA2PlayerController` line 3316 passes no explicit weight. The example jump penalties at lines 3493 and 3496 of `SA2Pawn` are commented out. The server leaves movement speed unchanged because the supplied scripts do not give a conversion from weight to speed.
+
+To inspect the settings and run the focused regression from the project root with prepared map assets, use the following commands.
+
+```sh
+python3 tools/scripts.py --class SA2Weapon --lines 4656:4749
+python3 tools/scripts.py --class SA2Pawn --lines 2222:2261
+python3 - <<'PYTHON'
+from struct import unpack_from
+from tools import models, loadout_audio
+base = models.SOURCE / 'Archetypes/AT_Original'
+for name, index in [('M4A1', 127), ('USP45', 25), ('Gurkha', 23)]:
+    pkg = models.Package(base / 'Weapons' / f'SA2Weapon_{name}.upk')
+    data = loadout_audio.tagged(pkg, index, 'PerturbData')
+    key = 'fPerturbIncreaseSpeedFire'
+    data[key] = unpack_from('<f', data[key], 4)[0]
+    print(name, data)
+pkg = models.Package(base / 'DamageTypes/SA2DamageType.upk')
+for i in (4, 17, 19, 20, 26, 31, 40, 41):
+    print(i, pkg.exports[i].name, pkg.exports[i].archetype,
+          pkg.properties(i)[0].get('ArmorAbsorbDamage', 'inherited'))
+PYTHON
+g++ -std=c++17 -O2 -Wall -Wextra -Iserver tests/loadout.cpp -o /tmp/sa2-loadout
+/tmp/sa2-loadout
+```
+
+The tests check burst timing, transition ticks, spread, fractional armor, friendly obstruction, damage and compatibility. The server uses its own random number generator and floating-point vectors. Exact UE3 random sequences, rotation quantization and frame scheduling remain unverified.
+
 ## Selection
 
 - `SA2InventoryManager` lines 40–75 and 122–213 sort by group and remember the last index per group. Repeated selection cycles items in that group. The three-item loadout has one item per group.
@@ -77,3 +137,7 @@ Offsets in seconds are the animation notification time multiplied by the gamepla
 The USP45 third-person graph uses 100 to 2,000 units of attenuation and a 150 ms delay on the distant branch. The exported distant wave leaves that delay for playback. Selection and reload mixes keep the natural end of each cue, including any decay after the action completes. The first-person shot preserves two distinct recorded channels. Mono sources are decoded into both channels for runtime panning.
 
 A second build in a separate directory reproduced every WAV and the manifest byte for byte. All 22 files contained signal in both channels at 44,100 Hz, 16-bit stereo. The original `clips.txt` hash remained unchanged during extraction. These results establish local data and script behavior. UE3 mixer modulation, real-time input and hit registration against the original executable remain unverified.
+
+## Reticle
+
+`SA2GFxHUD_Crosshair` lines 294–297 select one of ten frames. `SA2Weapon.GetDynamicPerturb` lines 4964–4982 return the larger of motion and firing spread on the current weapons. The client multiplies that value by ten, truncates and clamps to a frame index from 0 through 9. It updates once per local gameplay tick and uses the server's shot count. A delayed acknowledgement can delay the visual kick. The static dot and custom crosshair controls retain their own layouts.

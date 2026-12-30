@@ -14,15 +14,23 @@
 namespace sa {
 constexpr float dt = 1.f / 60, pi = 3.14159265f, reloadTime = 2.916f, interval = .10805f;
 enum Weapon { M4A1, USP45, Gurkha };
+struct SpreadTuning {
+    float standard, moving, increase, recovery;
+    int minimum, verticalLimit;
+};
 struct Tuning {
     const char *name;
     int capacity, reserve;
     float damage, reach, interval, reload, swap, partialNotify, emptyNotify;
+    SpreadTuning spread;
 };
+constexpr SpreadTuning rifleSpread{.1f, .2f, .32f, 2.08f, 3, 10};
+constexpr SpreadTuning pistolSpread{.3f, .4f, .60f, 1.91f, 5, 30};
+constexpr SpreadTuning knifeSpread{0, 0, 0, 1.8f, 1, 0};
 inline constexpr Tuning loadout[] = {
-    {"M4A1", 30, 150, 71, 7600, interval, reloadTime, 1.161f, 2.522340f, 2.207064f},
-    {"USP45", 12, 36, 38, 5730, .108f, 2.472f, .778f, 1.768856f, 1.903441f},
-    {"Gurkha", 0, 0, 70, 120, 1.16384f, 0, .681f, 0, 0}};
+    {"M4A1", 30, 150, 71, 7600, interval, reloadTime, 1.161f, 2.522340f, 2.207064f, rifleSpread},
+    {"USP45", 12, 36, 38, 5730, .108f, 2.472f, .778f, 1.768856f, 1.903441f, pistolSpread},
+    {"Gurkha", 0, 0, 70, 120, 1.16384f, 0, .681f, 0, 0, knifeSpread}};
 constexpr int maxPlayers = 16, autoRespawnDelay = 10, quickRespawnDelay = 2;
 enum Key {
     Forward = 1,
@@ -106,6 +114,28 @@ struct Pawn {
         return duck ? std::sqrt(jumpZ * jumpZ - 2 * superJumpZ * gravityZ) : jumpZ;
     }
     Vec eye() const { return pos + Vec{0, 0, height() - 20}; }
+};
+// SA2Weapon.UpdatePerturb runs once per movement tick. A shot contributes
+// exactly one increase on the following tick, even when held on full auto.
+struct WeaponSpread {
+    float movement = 0, firing = 0;
+    bool fired = false;
+    void update(const Pawn &p, int keys, bool jumpingOrClimbing) {
+        const auto &s = loadout[p.weapon].spread;
+        bool moving = p.vel.dot(p.vel) > 0 || (keys & (Forward | Back | Left | Right | Jump));
+        float target = p.duck ? 0.f : moving && !(keys & Walk) ? s.moving : s.standard;
+        if (jumpingOrClimbing || p.reload > 0)
+            movement = 2;
+        movement += std::clamp(target - movement, -3 * dt, 3 * dt);
+        firing = fired ? std::min(1.f, firing + s.increase) : std::max(0.f, firing - dt * s.recovery);
+        fired = false;
+    }
+    // AddSpread uses thousandths of the forward vector. All three weapons have
+    // a nonzero nMaxPerturb, which enables the calculation but does not cap it.
+    int width(const Pawn &p) const {
+        float value = std::max(movement, firing) * (p.ground ? 1.f : 1.8f);
+        return loadout[p.weapon].spread.minimum + int(std::min(value * 40, 200.f));
+    }
 };
 inline std::ostream &operator<<(std::ostream &o, const Pawn &p) {
     return o << p.id << ' ' << p.team << ' ' << p.name << ' ' << p.seq << ' ' << p.pos << ' ' << p.vel
