@@ -278,6 +278,7 @@ struct Hands {
 struct View {
     LevelView level;
     Environment env;
+    bool lobbyPreview;
     std::array<int, 3> detail = {-1, -1, -1};
     Model gun = load("rifle"), pistol = load("USP45/weapon"), knife = load("Gurkha/weapon");
     std::vector<Vec> slide;
@@ -285,7 +286,8 @@ struct View {
     Track motion{"motion"}, magazine{"magazine"};
     std::map<int, Body> bodies;
     std::map<int, Hands> sleeves;
-    explicit View(const Arena &map) : level("assets/" + map.directory()), env(map.code) {
+    explicit View(const Arena &map)
+        : level("assets/" + map.directory()), env(map.code), lobbyPreview(map.code == "Lobby") {
         size_t total = 0;
         for (auto &b : pistol)
             total += b.vertices.size();
@@ -342,7 +344,14 @@ struct View {
         Vec sun = env.sun.len() > .1f ? env.sun : Vec{-.446f, .568f, .692f};
         GLfloat white[] = {1, 1, 1, 1}, dir[] = {sun.x, sun.y, sun.z, 0};
         glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE, white);
-        lens(aim ? 61 : prefs.fov ? 90 : 85, aspect, 2);
+        // The main camera starts behind the unconverted ParkingBooth02 glass.
+        // Keep the authored camera and ease the near plane back while flying away.
+        float nearPlane = 2;
+        if (lobbyPreview) {
+            float distance = (p.eye() - Vec{-2463.153f, -548.694f, 1253.05f}).len();
+            nearPlane = std::max(2.f, 105 - distance);
+        }
+        lens(aim ? 61 : prefs.fov ? 90 : 85, aspect, nearPlane);
         glRotatef((p.pitch + kick) * 180 / pi, 0, 1, 0);
         glRotatef(-p.yaw * 180 / pi, 0, 0, 1);
         Vec eye = p.eye();
