@@ -52,6 +52,25 @@ static void flybys(World world, const Navigation &nav) {
     assert((hit.point - s.eye() - hit.direction * hit.distance).len() < .01f);
     m.tick();
     assert(t.flybys.empty() && m.worldImpacts.empty());
+    world.boxes = {{{48, -50, 0}, {52, 50, 180}}};
+    s.weapon = Gurkha;
+    s.yaw = s.pitch = s.cool = s.draw = 0;
+    s.action.keys = Fire;
+    m.attack(s);
+    s.action.keys = 0;
+    for (int i = 0; i < 90; ++i)
+        m.attack(s);
+    assert(m.worldImpacts.size() == 2);
+    s.action.keys = Alternate;
+    m.attack(s);
+    s.action.keys = 0;
+    for (int i = 0; i < 90; ++i)
+        m.attack(s);
+    assert(m.worldImpacts.size() == 3);
+    for (int i = 0; i < 3; ++i) {
+        auto &scratch = m.worldImpacts[i];
+        assert(scratch.owner == 1 && scratch.swing == i && std::abs(scratch.point.x - 48) < .01f);
+    }
 }
 int main() {
     World world("build/assets/warehouse.txt");

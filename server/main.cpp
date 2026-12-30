@@ -10,7 +10,7 @@ struct Peer : net::Stream {
     int id, sequence = 0, stale = 0;
     std::string room, name, requested;
     bool ak47 = false, m16 = false, sendM16 = false, sendSpread = false, sendGrenades = false;
-    bool sendFlybys = false, sendImpacts = false, sendDecals = false;
+    bool sendFlybys = false, sendImpacts = false, sendDecals = false, sendKnife = false;
     int chats = 0;
     int requests = 0, mapID = 1, character = -1;
     std::deque<Input> queue;
@@ -156,8 +156,14 @@ int main(int argc, char **argv) try {
                 if (c.name.empty()) {
                     if (tag != "SA2R4" || !(in >> c.name) || in >> extra || !label(c.name, 16))
                         return false;
-                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1" +
+                    c.output += "W " + std::to_string(c.id) + " SP1 G4 M16 BW1 BI1 BD1 KI1" +
                                 (hitTables.enabled ? " HN1\n" : "\n");
+                    return true;
+                }
+                if (tag == "CQ_KnifeImpact") {
+                    if (in >> extra)
+                        return false;
+                    c.sendKnife = true;
                     return true;
                 }
                 if (tag == "CQ_BulletDecal") {
@@ -398,15 +404,21 @@ int main(int argc, char **argv) try {
                         p.seq = p.action.seq = 0;
                     }
                     c.output += room.notifications;
-                    if (c.sendImpacts && room.loaded.count(id)) {
+                    if ((c.sendImpacts || c.sendKnife) && room.loaded.count(id)) {
                         Vec ear = room.players.at(id).eye();
                         for (const auto &hit : room.worldImpacts) {
+                            bool knife = hit.swing >= 0;
+                            if (!(knife ? c.sendKnife : c.sendImpacts))
+                                continue;
                             float range = c.sendDecals && hit.distance < 4000 ? 4000 : 350;
                             if ((hit.point - ear).len() >= range)
                                 continue;
                             std::ostringstream out;
-                            out << std::setprecision(8) << "SN_BulletImpact " << hit.point << ' '
-                                << hit.direction << ' ' << hit.distance << '\n';
+                            out << std::setprecision(8) << (knife ? "SN_KnifeImpact " : "SN_BulletImpact ")
+                                << hit.point << ' ' << hit.direction << ' ' << hit.distance;
+                            if (knife)
+                                out << ' ' << hit.swing << ' ' << hit.owner;
+                            out << '\n';
                             c.output += out.str();
                         }
                     }

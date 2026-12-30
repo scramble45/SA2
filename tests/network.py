@@ -44,7 +44,7 @@ with ExitStack() as stack:
         option = f'CQ_Primary {primary}\n' if primary else ''
         sock.sendall(f'SA2R4 {name}\n{option}CQ_CreateRoom {room} 1 -1\n'.encode())
         welcome = expect(stream, b'W')
-        assert b'SP1' in welcome and b'BW1' in welcome and b'BI1' in welcome and b'BD1' in welcome
+        assert b'SP1' in welcome and b'BW1' in welcome and b'BI1' in welcome and b'BD1' in welcome and b'KI1' in welcome
         if target == address and (build / 'assets/hit-nodes/Male.nodes').is_file():
             assert b'HN1' in welcome
         pid = welcome[1]
@@ -166,7 +166,7 @@ with ExitStack() as stack:
     # Shoot the floor once to end spawn protection, then let the
     # captain finish the match with unconsumed movement still in the queue.
     guest, second = join('rematch', 'Guest', local, 1)
-    guest.sendall(b'CQ_BulletWhip\nCQ_BulletImpact\nCQ_BulletDecal\nI 30 64 0 -1.54\n')
+    guest.sendall(b'CQ_BulletWhip\nCQ_BulletImpact\nCQ_BulletDecal\nCQ_KnifeImpact\nI 30 64 0 -1.54\n')
     impact = expect(second, b'SN_BulletImpact')
     assert len(impact) == 8
     x, y, z, dx, dy, dz, travel = map(float, impact[1:])

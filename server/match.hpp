@@ -113,6 +113,7 @@ struct Match {
     struct WorldImpact {
         Vec point, direction;
         float distance;
+        int swing = -1, owner = 0;
     };
     std::vector<WorldImpact> worldImpacts;
     // One tick of notifications, separate from the legacy three-weapon feed.
@@ -573,15 +574,23 @@ struct Match {
                     Vec base = shotDirection(p);
                     float yaw = std::atan2(base.y, base.x);
                     float pitch = std::atan2(base.z, std::hypot(base.x, base.y));
+                    WorldImpact wall{};
                     for (float angle : {0.f, -12.5f, -2.5f, 2.5f}) {
                         float shift = angle * pi / 180;
                         Vec dir = look(yaw + (p.heavy ? 0 : shift), pitch - (p.heavy ? shift : 0));
                         Impact impact = traceShot(p, dir);
                         if (impact.target) {
                             applyHit(p, dir, impact);
+                            wall.swing = -1;
                             break;
                         }
+                        // Keep the first scenery candidate unless a later ray hits a pawn.
+                        if (wall.swing < 0 && impact.distance < item.reach)
+                            wall = {p.eye() + dir * impact.distance, dir, impact.distance,
+                                    p.heavy ? 2 : 1 - p.contacts, p.id};
                     }
+                    if (wall.swing >= 0)
+                        worldImpacts.push_back(wall);
                 }
             }
             if (p.cool <= 0 && (keys & (Fire | Alternate))) {
