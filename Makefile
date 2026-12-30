@@ -98,6 +98,7 @@ check: native fly.toml
 	python3 tests/test_secondary.py
 	python3 tests/test_preview_poses.py
 	python3 tests/test_locomotion.py
+	python3 tests/test_hit_nodes.py
 	$(CXX) $(FLAGS) -Iclient tests/locomotion.cpp -o build/test-locomotion
 	cd build && ./test-locomotion
 	python3 tests/test_rig.py
