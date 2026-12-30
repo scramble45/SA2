@@ -6,48 +6,53 @@ import subprocess
 import time
 import sys
 import os
+import tempfile
 
 build = Path(os.environ.get("SA2_TEST_DATA", Path(__file__).resolve().parents[1] / "build"))
-with socket.socket() as reservation:
-    reservation.bind(('127.0.0.1', 0))
-    address = reservation.getsockname()
 with ExitStack() as stack:
     exe = os.environ.get("SA2_TEST_SERVER", "sa2-server.exe" if sys.platform=="win32" else "sa2-server")
-    server = subprocess.Popen([str(build / exe),
-                               '--port', str(address[1])], cwd=build)
-    stack.callback(server.wait, 5)
-    stack.callback(server.terminate)
 
-    def join(room, name):
+    def launch(*args):
+        with socket.socket() as reservation:
+            reservation.bind(('127.0.0.1', 0))
+            target = reservation.getsockname()
+        process = subprocess.Popen([str(build / exe), '--port', str(target[1]), *args], cwd=build)
+        stack.callback(process.wait, 5)
+        stack.callback(process.terminate)
+        return process, target
+
+    server, address = launch()
+
+    def expect(stream, tag, limit=40):
+        for _ in range(limit):
+            row = stream.readline().split()
+            assert row, f'connection ended before {tag}'
+            if row[0] == tag:
+                return row
+        raise AssertionError(tag)
+
+    def join(room, name, target=address, goal=100, opening=b''):
         for _ in range(60):
             try:
-                sock = stack.enter_context(socket.create_connection(address, 2))
+                sock = stack.enter_context(socket.create_connection(target, 2))
                 break
             except ConnectionRefusedError:
                 time.sleep(.05)
         else:
             raise RuntimeError('Server did not start')
         stream = stack.enter_context(sock.makefile('rb'))
-        def expect(tag):
-            for _ in range(40):
-                row = stream.readline().split()
-                assert row, f'connection ended before {tag}'
-                if row[0]==tag:
-                    return row
-            raise AssertionError(tag)
-
         sock.sendall(f'SA2R4 {name}\nCQ_CreateRoom {room} 1 -1\n'.encode())
-        pid = expect(b'W')[1]
-        created = expect(b'SA_CreateRoom')
+        pid = expect(stream, b'W')[1]
+        created = expect(stream, b'SA_CreateRoom')
         assert created[2:]==[b'0', b'1']
         sock.sendall(b'CQ_JoinRoom '+created[1]+b'\n')
-        joined=expect(b'SA_JoinRoom')
+        joined=expect(stream, b'SA_JoinRoom')
         if joined[3]==pid:
             sock.sendall(b'CQ_StartBattle\n')
-        start=expect(b'SN_StartBattle')
-        assert start[4:]==[b'Final_WareHouse_P',b'SA2Game.SA2TeamGame',b'100',b'600']
-        sock.sendall(b'CQ_ReadyBattleSuccess '+start[2]+b'\n')
-        assert expect(b'SA_ReadyBattleSuccess')[1]==b'0'
+        start=expect(stream, b'SN_StartBattle')
+        assert start[4:]==[b'Final_WareHouse_P',b'SA2Game.SA2TeamGame',str(goal).encode(),b'600']
+        sock.sendall(b'CQ_ReadyBattleSuccess '+start[2]+b'\n'+opening)
+        assert expect(stream, b'SA_ReadyBattleSuccess')[1]==b'0'
         return sock, stream
 
     def until(stream, condition):
@@ -104,7 +109,66 @@ with ExitStack() as stack:
         time.sleep(.017)
     snap = until(b, lambda line: b'Alice 17 ' in line)
     assert float(snap[11]) > x + 20 and int(snap[21]) < 30
+
+    # Reuse the same TCP connection. The old room's queued jump and high
+    # sequence must not affect the first command after rejoining.
+    s1.sendall(b'I 18 16 0 0\nI 19 65 0 0\nCQ_LeaveRoom\nCQ_JoinRoom ' + rooms[b'test'][0] + b' -1\n')
+    expect(a, b'SA_LeaveRoom')
+    assert expect(a, b'SA_JoinRoom')[2] == b'0'
+    battle = expect(a, b'SN_StartBattle')[2]
+    s1.sendall(b'CQ_ReadyBattleSuccess ' + battle + b'\nI 1 0 0 0\n')
+    assert expect(a, b'SA_ReadyBattleSuccess')[1] == b'0'
+    snap = until(a, lambda line: b'Alice 1 ' in line)
+    assert snap[28] == b'1' and int(snap[21]) == 30
     s2.sendall(b'I 1 1 nan 0\n')
     until(a, lambda line: b'AI-1' in line and b'Bob' not in line)
     assert server.poll() is None
     print('room isolation, movement, firing, player replacement and disconnect passed')
+
+    # A tiny fixture gives deterministic landing and sight lines for a
+    # one-point rematch. It leaves the packaged Warehouse data untouched.
+    fixture = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+    (fixture / 'warehouse.txt').write_text(
+        'box -500 -500 -100 500 500 0\nspawn 0 0 0 31 0\nspawn 1 140 0 0 0\n')
+    arena, local = launch('--assets', str(fixture), '--goal', '1', '--fill', '0')
+
+    # Spawn 31 units above the floor. The sixth tick's jump is in the air.
+    # The player lands by tick 13, inside the nine-tick input gap allowance.
+    # Replaying Jump on missing ticks would send this player back into the air.
+    opening = b''.join(f'I {i} {16 if i == 6 else 0} 0 0\n'.encode() for i in range(1, 7))
+    leader, first = join('rematch', 'Leader', local, 1, opening)
+    snap = until(first, lambda line: int(line.split()[1]) >= 20)
+    assert snap[10] == b'6' and snap[28] == b'1' and float(snap[13]) == 0
+
+    # Eight queued samples retain the jump tap in the trimmed prefix.
+    leader.sendall(b'I 7 16 0 0\n' + b''.join(f'I {i} 0 0 0\n'.encode() for i in range(8, 15)))
+    snap = until(first, lambda line: b'Leader 14 ' in line)
+    assert snap[28] == b'0' and float(snap[16]) > 0
+    until(first, lambda line: line.split()[28] == b'1')
+
+    # Face away and shoot once to end spawn protection, then let the
+    # captain finish the match with unconsumed movement still in the queue.
+    guest, second = join('rematch', 'Guest', local, 1)
+    guest.sendall(b'I 30 64 0 0\n')
+    until(first, lambda line: b'Guest 30 ' in line)
+    leader.sendall(b'I 15 64 0 0\nI 16 16 0 0\nI 17 1 0 0\n')
+    previous = expect(first, b'SN_EndBattleBegin')[1]
+    leader.sendall(b'CQ_EndBattle\nI 18 65 0 0\n')
+    assert expect(first, b'SA_EndBattle')[1] == b'0'
+    expect(first, b'SN_EndBattle', 150)
+    guest.sendall(b'CQ_ChangePlayerState Ready\nCQ_RoomCurrent\n')
+    assert b'Ready' in expect(second, b'SN_RoomCurrent', 180)
+    leader.sendall(b'CQ_StartBattle\n')
+    battle = expect(first, b'SN_StartBattle')[2]
+    assert battle != previous
+    leader.sendall(b'CQ_ReadyBattleSuccess ' + battle + b'\n')
+    assert expect(first, b'SA_ReadyBattleSuccess')[1] == b'0'
+    initial = expect(first, b'S')
+    assert initial[10] == b'0' and initial[initial.index(b'Guest') + 1] == b'0'
+    # Both a client restarting its counter and one retaining it are valid.
+    leader.sendall(b'I 1 0 0 0\n')
+    guest.sendall(b'CQ_ReadyBattleSuccess ' + battle + b'\nI 31 0 0 0\n')
+    snap = until(first, lambda line: b'Leader 1 ' in line and b'Guest 31 ' in line)
+    assert float(snap[11]) == 0 and int(snap[21]) == 30
+    assert arena.poll() is None
+    print('jump taps, missing input, rejoining and rematch sequencing passed')

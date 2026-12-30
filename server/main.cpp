@@ -14,6 +14,32 @@ struct Peer : net::Stream {
     std::deque<Input> queue;
     Clock::time_point last = Clock::now();
     Peer(net::Socket fd, int id) : Stream(fd), id(id) {}
+    void resetInput() {
+        sequence = stale = 0;
+        queue.clear();
+    }
+    void applyInput(Fighter &p) {
+        if (queue.empty()) {
+            // Keep held movement through short gaps. A jump is a press for
+            // one simulation tick, including when it was rejected in air.
+            p.action.keys &= ~Jump;
+            if (++stale > 9)
+                p.action.keys = 0;
+            return;
+        }
+        // Limit the backlog to six ticks without advancing simulation time.
+        // Carry a short jump tap into the first retained movement sample.
+        int jump = 0;
+        while (queue.size() > 6) {
+            jump |= queue.front().keys & Jump;
+            queue.pop_front();
+        }
+        p.action = queue.front();
+        queue.pop_front();
+        p.action.keys |= jump;
+        p.seq = p.action.seq;
+        stale = 0;
+    }
 };
 int main(int argc, char **argv) try {
     net::init();
@@ -257,16 +283,16 @@ int main(int argc, char **argv) try {
                         rooms.erase(c.room);
                     c.requested.clear();
                     c.room.clear();
-                    c.queue.clear();
+                    c.resetInput();
                     c.output += "SA_LeaveRoom 0\n";
                     return true;
                 }
                 if (tag != "I")
                     return room.command(c.id, tag, in, c.output, battleSerial);
-                if (!room.loaded.count(c.id))
+                if (!room.loaded.count(c.id) || room.intermission)
                     return true;
                 Input a;
-                if (tag != "I" || !(in >> a.seq >> a.keys >> a.yaw >> a.pitch) || in >> extra ||
+                if (!(in >> a.seq >> a.keys >> a.yaw >> a.pitch) || in >> extra ||
                     a.seq <= c.sequence || a.keys < 0 || a.keys > 8191 || !std::isfinite(a.yaw) ||
                     !std::isfinite(a.pitch) || std::abs(a.pitch) > 1.56f || std::abs(a.yaw) > 6.29f ||
                     c.queue.size() >= 80)
@@ -289,25 +315,25 @@ int main(int argc, char **argv) try {
                 continue;
             }
             if (!c.room.empty()) {
-                Fighter &p = rooms.at(c.room).players.at(c.id);
-                // Discard old jitter backlog instead of simulating extra movement per client.
-                while (c.queue.size() > 6)
-                    c.queue.pop_front();
-                if (!c.queue.empty()) {
-                    p.action = c.queue.front();
-                    c.queue.pop_front();
-                    p.seq = p.action.seq;
-                    c.stale = 0;
-                } else if (++c.stale > 9)
-                    p.action.keys = 0;
+                auto &room = rooms.at(c.room);
+                if (!room.intermission && room.loaded.count(c.id))
+                    c.applyInput(room.players.at(c.id));
             }
             ++it;
         }
         for (auto &[key, room] : rooms) {
+            bool wasPlaying = room.battle != 0;
             room.advance();
             auto snap = (frame == 0 && !room.loaded.empty()) ? room.events + room.snapshot() : "";
             for (auto &[id, c] : peers)
                 if (c.room == key) {
+                    if (wasPlaying && !room.battle) {
+                        // The next battle's first ready reply includes a snapshot.
+                        // Clear its acknowledgement before the client can request it.
+                        c.resetInput();
+                        auto &p = room.players.at(id);
+                        p.seq = p.action.seq = 0;
+                    }
                     c.output += room.notifications;
                     if (room.loaded.count(id))
                         c.output += snap;
