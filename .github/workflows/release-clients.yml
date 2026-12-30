@@ -11,11 +11,12 @@ on:
       - 'server/shared.hpp'
       - 'play.cmd'
       - 'play.sh'
-      - 'play.py'
       - 'master.example.cfg'
       - 'docs/client-install.md'
       - 'tools/build_clients.sh'
+      - 'tools/windows_tls.sh'
       - 'tests/client_release.sh'
+      - 'tests/client_connection.py'
       - '.github/workflows/release-clients.yml'
 
 permissions:
@@ -37,7 +38,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            g++ g++-mingw-w64-x86-64-posix libsdl2-dev libgl-dev \
+            g++ g++-mingw-w64-x86-64-posix libsdl2-dev libgl-dev libcurl4-openssl-dev \
             libgl1-mesa-dri libglx-mesa0 xvfb xauth zip unzip
       - name: Compile and package both clients
         env:
@@ -90,7 +91,7 @@ jobs:
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --verify-tag \
               --title "SA2 clients $tag" \
-              --notes "Extract one client beside the matching SA_Gamefiles.7z data. Existing lobby installs need the character materials update for the eye and hair fixes. Requires Python 3.11 or newer. See [installation and server setup](https://github.com/$GH_REPO/blob/$GITHUB_SHA/docs/client-install.md). Linux and Windows under Proton passed the startup and graphics checks." \
+              --notes "Extract one client beside the matching SA_Gamefiles.7z data. Existing lobby installs need the character materials update for the eye and hair fixes. No Python installation required. On Windows, keep SDL2.dll beside sa2-client.exe and double-click the EXE. Linux requires SDL2, OpenGL and libcurl. See [installation and server setup](https://github.com/$GH_REPO/blob/$GITHUB_SHA/docs/client-install.md). Linux and Windows under Proton passed the startup and graphics checks." \
               SA2-Linux-x86_64.tar.gz SA2-Windows-x86_64.zip SHA256SUMS
           fi
           gh release view "$tag" --json isDraft,assets | jq -e '

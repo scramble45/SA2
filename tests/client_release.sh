@@ -5,7 +5,8 @@ set -euo pipefail
 if [[ ${1-} != --inside ]]; then
     exec xvfb-run -a -s '-screen 0 1440x900x24' bash "$0" --inside
 fi
-cd "$(dirname "$0")/../dist/clients"
+tests=$(cd "$(dirname "$0")" && pwd)
+cd "$tests/../dist/clients"
 sha256sum -c SHA256SUMS
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -21,12 +22,15 @@ for platform in linux windows; do
     cd "$scratch/$platform"
     test ! -e build/master.cfg
     test ! -e build/assets
-    python3 play.py --help >/dev/null
+    test ! -e play.py
+    test ! -e build/python.exe
     cd build
     if [[ $platform == linux ]]; then
-        timeout 40 ./sa2-client --smoke-test
+        timeout 40 ../play.sh --smoke-test
+        python3 "$tests/client_connection.py" "$PWD/sa2-client"
     else
         timeout 150 "$proton" run "$PWD/sa2-client.exe" --smoke-test
+        python3 "$tests/client_connection.py" "$proton" run "$PWD/sa2-client.exe"
         # Let Proton finish writing the throwaway prefix before removing it.
         WINEPREFIX="$scratch/prefix/pfx" timeout 40 "$(dirname "$proton")/files/bin/wineserver" -w
     fi
