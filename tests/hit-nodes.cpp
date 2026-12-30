@@ -170,6 +170,34 @@ int main() {
         auto &rig = tables.forPawn(t);
         m.sampleHitPose(t);
         assert(rig.motion.hasSMG());
+        for (int slot : {M4A1, USP45}) {
+            for (bool duck : {false, true}) {
+                Pawn alternate = t;
+                alternate.ak47 = alternate.magnum = true;
+                alternate.weapon = slot;
+                alternate.duck = duck;
+                alternate.draw = 0;
+                alternate.reload = .05f;
+                HitSkeleton::Pose reload;
+                rig.sample(reload, alternate, 1, world);
+                int key = (slot == M4A1 ? 10 : 12) + duck;
+                assert(reload.history.action == key);
+                // The attachment finishes independently of the magazine timer.
+                alternate.reload = 0;
+                rig.sample(reload, alternate, 1.06f, world);
+                assert(reload.history.action == key);
+                ++alternate.shots;
+                rig.sample(reload, alternate, 1.08f, world);
+                assert(reload.history.action == -1);
+                alternate.reload = 1;
+                rig.sample(reload, alternate, 1.1f, world);
+                assert(reload.history.action == key);
+                alternate.weapon = Gurkha;
+                alternate.reload = 0;
+                rig.sample(reload, alternate, 1.12f, world);
+                assert(reload.history.action == -1);
+            }
+        }
         Pawn smg = t;
         smg.mp5 = true;
         smg.draw = 0;

@@ -58,7 +58,7 @@ Open **Inventory → Weapons**, select **AK47**, **M4A1**, **M16**, **MP5** or *
 
 With the updated game data, choose **Secondary** and equip **Magnum** or **USP45** independently of the primary. Press **2** in a match to draw it. You can also launch with `--primary TRG21 --secondary Magnum`. The default sidearm is USP45. Magnum requires a server that advertises MG1.
 
-For MP5 and TRG21 movement and aiming, use client v0.1.42 or later and update the entire `build/assets/movement` directory together. Older clients cannot read the expanded animation files.
+For AK47 and Magnum third-person reloads as well as MP5 and TRG21 movement and aiming, use client v0.1.43 or later and update the entire `build/assets/movement` directory together. Older clients cannot read the expanded animation files.
 
 With v0.1.40 game data and a server advertising MP5, choose **MP5** under **Primary** or launch with `--primary MP5`. Hold fire for automatic bursts.
 

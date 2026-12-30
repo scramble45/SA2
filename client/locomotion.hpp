@@ -34,7 +34,7 @@ struct Locomotion : PoseBank {
     struct State {
         float lastTime = 0, phase = 0, angle = 0, airborne = 0, landed = -1;
         int mode = -1, weapon = -1, jump = 0;
-        int action = -1, shots = 0;
+        int action = -1, actionWeapon = -1, shots = 0;
         float actionStart = 0;
         float changed = 0, duration = 0;
         Matrices previous, from, lastGrenade, grenadeFrom;
@@ -49,7 +49,8 @@ struct Locomotion : PoseBank {
     std::map<int, State> players;
     std::vector<Joint> joints;
     std::vector<Offset> aim, interpolated;
-    std::array<Action, 10> actions, grenadeActions;
+    std::array<Action, 14> actions;
+    std::array<Action, 10> grenadeActions;
     std::array<Action, 12> sniperActions;
     std::array<Action, 8> smgActions;
     Dynamics initialHair;
@@ -84,9 +85,11 @@ struct Locomotion : PoseBank {
             return;
         uint32_t header[3];
         readBytes(file, header, sizeof header);
-        if (header[0] != 0x31544341 || header[1] != joints.size() || header[2] != bank.size())
+        // The ten-entry equipment bank predates AK47 and Magnum reload overrides.
+        bool legacy = N == 14 && header[2] == 10;
+        if (header[0] != 0x31544341 || header[1] != joints.size() || (!legacy && header[2] != N))
             throw std::runtime_error("Mismatched action set " + path);
-        for (size_t index = 0; index < bank.size(); ++index) {
+        for (size_t index = 0; index < header[2]; ++index) {
             Action &clip = bank[index];
             uint32_t slot;
             readBytes(file, &slot, 4);
@@ -232,13 +235,18 @@ struct Locomotion : PoseBank {
             float length = reload ? weapon.reload : weapon.swap;
             float began = time - std::clamp(length - left, 0.f, length);
             int pair = (reload ? 3 : 0) + p.weapon;
+            if (reload && p.weapon == M4A1 && p.ak47 && !actions[10].keys.empty())
+                pair = 5;
+            if (reload && p.weapon == USP45 && p.magnum && !actions[12].keys.empty())
+                pair = 6;
             if (state.action < 0 || state.action / 2 != pair ||
                 std::abs(state.actionStart - began) > .10f) {
                 state.action = pair * 2 + p.duck;
+                state.actionWeapon = p.weapon;
                 state.actionStart = began;
                 state.shots = p.shots;
             }
-        } else if (state.shots != p.shots || (state.action / 2) % 3 != p.weapon)
+        } else if (state.shots != p.shots || state.actionWeapon != p.weapon)
             state.action = -1;
         if (state.action < 0)
             return;

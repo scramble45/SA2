@@ -25,7 +25,7 @@ static void checkFrame(const Locomotion &m, const std::string &name, int frame) 
 
 // Independent reference points from the raw parent-local additive tracks
 // composed onto each ready pose. Even-length clips use the earlier middle key.
-static constexpr Vec actionSocket[2][10] = {{{41.24134f, 17.11533f, 142.67370f},
+static constexpr Vec actionSocket[2][14] = {{{41.24134f, 17.11533f, 142.67370f},
                                              {43.54735f, 7.94488f, 104.42722f},
                                              {57.26636f, 12.08454f, 119.34620f},
                                              {64.38834f, 26.87665f, 83.53946f},
@@ -34,7 +34,11 @@ static constexpr Vec actionSocket[2][10] = {{{41.24134f, 17.11533f, 142.67370f},
                                              {41.40515f, 14.50271f, 132.53987f},
                                              {43.53304f, 12.05167f, 98.07972f},
                                              {47.66823f, 10.98541f, 136.57973f},
-                                             {57.09740f, 14.91146f, 101.43373f}},
+                                             {57.09740f, 14.91146f, 101.43373f},
+                                             {31.11673f, 12.68545f, 145.24193f},
+                                             {33.74182f, 5.26936f, 105.62086f},
+                                             {49.45340f, 11.18203f, 113.94287f},
+                                             {54.17849f, 19.30126f, 79.89683f}},
                                             {{48.86631f, 15.93783f, 150.16748f},
                                              {42.92860f, 14.29607f, 90.99126f},
                                              {57.45252f, 22.68571f, 104.92104f},
@@ -44,7 +48,11 @@ static constexpr Vec actionSocket[2][10] = {{{41.24134f, 17.11533f, 142.67370f},
                                              {40.90618f, 15.12717f, 131.31585f},
                                              {43.37747f, 14.05679f, 87.44808f},
                                              {53.29443f, 9.54159f, 132.18427f},
-                                             {70.23527f, 5.21345f, 78.68337f}}};
+                                             {70.23527f, 5.21345f, 78.68337f},
+                                             {38.53398f, 9.12619f, 140.91295f},
+                                             {38.62629f, 9.97799f, 95.81005f},
+                                             {56.42087f, 14.65170f, 111.37866f},
+                                             {70.96959f, -4.60168f, 73.68553f}}};
 
 int main() {
     Pawn p;
@@ -180,16 +188,18 @@ int main() {
         apply(13.05f);
         assert(m.current == original);
 
-        for (int key = 0; key < 10; ++key) {
+        for (int key = 0; key < 14; ++key) {
             p = {};
-            p.weapon = key / 2 % 3;
+            p.ak47 = key / 2 == 5;
+            p.magnum = key / 2 == 6;
+            p.weapon = p.ak47 ? int(M4A1) : p.magnum ? int(USP45) : key / 2 % 3;
             p.duck = key % 2;
-            constexpr int frames[] = {15, 15, 15, 15, 12, 12, 50, 50, 32, 32};
+            constexpr int frames[] = {15, 15, 15, 15, 12, 12, 50, 50, 32, 32, 45, 45, 32, 32};
             float elapsed = (frames[key] + (key == 1 && family.key.front() == 'f' ? 4 : 0)) / 30.f;
             if (key < 6)
                 p.draw = loadout[p.weapon].swap - elapsed;
             else
-                p.reload = loadout[p.weapon].reload - elapsed;
+                p.reload = p.item().reload - elapsed;
             apply(14 + key);
             Vec socket = m.position(n, {});
             assert((socket - actionSocket[family.key.front() == 'f'][key]).len() < .001f);
