@@ -19,6 +19,7 @@ on:
       - 'tools/package_server.py'
       - 'tests/hosting.py'
       - 'tests/bomb_network.py'
+      - 'tests/bomb_match.cpp'
       - 'tests/live_master.py'
       - 'tests/check_release.sh'
       - '.github/workflows/deploy-fly.yml'

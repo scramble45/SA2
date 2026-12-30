@@ -166,7 +166,7 @@ def inventory(root=ROOT):
         add(f"audio/{name}.surfaces")
         for row in add(f"audio/{name}.txt").read_text().splitlines():
             add("audio/" + row.split()[8] + ".wav")
-    for bank in ("clips", "loadout", "surfaces", "legacy", "callouts"):
+    for bank in ("clips", "loadout", "surfaces", "legacy", "callouts", "bomb"):
         for row in add(f"audio/{bank}.txt").read_text().splitlines():
             add("audio/" + row.split()[0] + ".wav")
     return sorted(files)

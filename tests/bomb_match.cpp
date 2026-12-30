@@ -44,7 +44,16 @@ int main() {
     assert(!red.hp && !room.scores[1] && !room.roundPause);
     blue.pos = {2600, 1100, 29};
     blue.action = {1, Duck | Match::objectiveUse, 0, -1.52f};
+    room.notifications.clear();
+    step(30);
+    assert(room.notifications == "SN_DefuseStart 2\n");
+    blue.action.keys = Duck;
+    step(2);
+    assert(room.notifications == "SN_DefuseStart 2\nSN_DefuseStop 2\n");
+    room.notifications.clear();
+    blue.action.keys |= Match::objectiveUse;
     step(405);
+    assert(room.notifications == "SN_DefuseStart 2\nSN_DefuseStop 2\n");
     assert(room.objective.defuser == 2 && room.roundPause && room.scores[1] == 1);
     step(180);
     assert(room.roundNumber() == 2 && red.hp && red.deaths == 1 && blue.kills == 1);

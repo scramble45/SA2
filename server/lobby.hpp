@@ -9,6 +9,7 @@ struct Room : Match {
     int roomID, captain = 0, battle = 0;
     std::set<int> ready, loaded;
     std::string notifications;
+    std::set<int> defusing;
     Room(const World &world, const Navigation &nav, int goal, int fill, int number, int map = 1)
         : Match(world, nav, goal, fill), mapID(map), roomID(number) {}
     void notice(std::string key, int id) { notifications += key + " " + std::to_string(id) + "\n"; }
@@ -149,6 +150,19 @@ struct Room : Match {
         }
         int before = intermission;
         tick();
+        if (sites) {
+            std::set<int> active;
+            if (objective.planted && !objective.result)
+                for (auto &[id, action] : objective.actions) {
+                    active.insert(id);
+                    if (!defusing.count(id))
+                        notice("SN_DefuseStart", id);
+                }
+            for (int id : defusing)
+                if (!active.count(id))
+                    notice("SN_DefuseStop", id);
+            defusing.swap(active);
+        }
         for (auto &[id, p] : players)
             if (p.landing)
                 notifications += "SN_Landing " + std::to_string(id) + " " + std::to_string(p.landing) + "\n";

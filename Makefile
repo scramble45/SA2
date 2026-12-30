@@ -32,6 +32,7 @@ data:
 	python3 tools/sfx.py
 	python3 tools/legacy_audio.py
 	python3 tools/callouts.py
+	python3 tools/bomb_audio.py
 	python3 tools/settings_evidence.py --environment build/assets/environment.txt
 	python3 tools/light_volume.py
 	python3 tools/weapon_fx.py
@@ -153,6 +154,8 @@ check-hit-nodes: | build
 	$(CXX) $(FLAGS) tests/hit-nodes.cpp -o build/test-hit-nodes
 	build/test-hit-nodes
 check-hosting: package-server check-hit-nodes check-movement
+	$(CXX) $(FLAGS) tests/bomb_match.cpp -o build/test-bomb-match
+	build/test-bomb-match
 	$(CXX) $(FLAGS) tests/grenade.cpp -o build/test-grenade
 	build/test-grenade
 	python3 tests/hosting.py
