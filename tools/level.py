@@ -190,7 +190,7 @@ def hulls(pkg, index, key='AggGeom'):
 
 def read_level(directory):
     """Collect placed geometry, spawn points and bot tracks in UE3 world units."""
-    level = dict(meshes=[], spawns=[], volumes=[], nodes=[])
+    level = dict(meshes=[], spawns=[], volumes=[], ladders=[], nodes=[])
     for f in sorted(Path(directory).glob('*.umap')):
         if f.stem.endswith('_Clan'):
             continue
@@ -216,11 +216,15 @@ def read_level(directory):
                 actor, _ = pkg.properties(index)
                 level['spawns'].append(dict(actor=obj.name, team=actor.get('TeamNumber', 0),
                                             location=actor['Location'], rotation=actor.get('Rotation', (0, 0, 0))))
-            elif obj.kind == 'BlockingVolume':
+            elif obj.kind in ('BlockingVolume', 'LadderVolume'):
                 actor, _ = pkg.properties(index)
                 volume = _placement(obj, actor)
                 volume['hulls'] = hulls(pkg, actor['BrushComponent'], 'BrushAggGeom')
-                level['volumes'].append(volume)
+                if obj.kind == 'LadderVolume':
+                    volume['yaw'] = actor.get('WallDir', (0, 0, 0))[1] * tau / 65536
+                    level['ladders'].append(volume)
+                else:
+                    level['volumes'].append(volume)
             elif obj.kind == 'SA2TrackBotMoveNode':
                 actor, _ = pkg.properties(index)
                 level['nodes'].append(dict(id=index, location=actor.get('Location', (0, 0, 0)),

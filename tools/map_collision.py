@@ -3,7 +3,7 @@ import argparse
 from collections import defaultdict, deque
 from itertools import combinations
 import json
-from math import ceil, floor, tau
+from math import ceil, floor, tau, cos, sin
 from pathlib import Path
 from struct import unpack_from
 
@@ -101,24 +101,40 @@ def sample_triangles(triangles, size):
 
 
 def ground_meshes(placements, content):
-    # Several Salvatore ground meshes lack simple convex bodies. Use the
-    # highest visible walkable triangle from each selected ground group.
-    from warehouse import Library, geometry
-    library = Library(content)
-    cells = {}
+    # The church balcony, ground floor and bridge planks overlap in XY.
+    # Preserve each walkable elevation, including sections without simple collision.
+    from warehouse import geometry
+    from surfaces import Materials, CHANNELS
+    library = Materials(content)
+    cells = defaultdict(set)
     groups = ('Architec_GroundA_', 'SalvaStep', 'ChurchIn03_', 'ChurchIn04_SM02')
     for m in placements:
         key = m['mesh'].split('.')[-1]
-        if not m['collision'] or not any(k in key for k in groups):
-            continue
-        if any(k in key for k in ('Wall', 'Cliiff', 'TireMark', 'LOD')):
+        ground = m['collision'] and any(k in key for k in groups)
+        structure = 'Church' in key or 'BridgeA_WoodBr' in key
+        if not (ground or structure) or any(k in key for k in ('Wall', 'Cliiff', 'TireMark', 'LOD')):
             continue
         transform = np.asarray(level.matrix(m))
-        for _, _, vertices in geometry(*library.lookup(m['mesh'])):
+        for material, slot, vertices in geometry(*library.lookup(m['mesh'])):
+            if slot < len(m['materials']) and m['materials'][slot]:
+                material = m['materials'][slot]
+            wood = structure and (library.material(material) == CHANNELS['Wood']
+                                  or 'WoodBr' in material)
+            if not (ground or wood):
+                continue
             pts = vertices[:, :3] @ transform[:, :3].T + transform[:, 3]
-            for ij, z in sample_triangles(pts.reshape(-1, 3, 3).tolist(), 40):
-                cells[ij] = max(cells.get(ij, z), z)
-    yield from surface_boxes(cells, 40)
+            triangles = pts.reshape(-1, 3, 3)
+            normals = vertices[:, 3:6] @ np.linalg.pinv(transform[:, :3])
+            upward = normals[:, 2].reshape(-1, 3).mean(axis=1) > 0
+            for ij, z in sample_triangles(triangles[upward].tolist(), 20):
+                cells[ij].add(z)
+    layers = defaultdict(dict)
+    for ij, heights in cells.items():
+        for z in sorted(heights, reverse=True):
+            if not any(z < other <= z+16 for other in heights):
+                layers[z][ij] = z
+    for cells in layers.values():
+        yield from surface_boxes(cells, 20)
 
 
 def collision(directory, data, hulls, report):
@@ -175,6 +191,36 @@ class Grid:
                 else:
                     # Allow the edge to graze a stair riser up to the step height.
                     edge.append((c, f))
+
+
+def ladder_ends(grid, brush):
+    """Find the walkable lip and unobstructed climbing line alongside a LadderVolume."""
+    a, b, low, x, y, high = level._bounds([level.transform(brush, v)
+                                           for hull in brush['hulls'] for v in hull])
+    dx, dy = cos(brush['yaw']), sin(brush['yaw'])
+    def xy(t):
+        return (round((a+x)/2+t*dx, 3), round((b+y)/2+t*dy, 3))
+
+    ledges = [(t, z) for t in range(-40, 31) for z in grid.floors(*xy(t))
+              if high-115 <= z <= high+15 and z > low+120]
+    for lip, height in ledges:
+        # Stay a few units clear of the lip during ascent. Check the whole
+        # capsule path, since some of the brushes also intersect ceilings.
+        for t in range(lip-4, -45, -1):
+            u, v = xy(t)
+            for bottom in grid.floors(u, v):
+                if not low-65 <= bottom < min(low+235, height-120):
+                    continue
+                if any(u+24 > x0 and v+24 > y0 and u-24 < x1 and v-24 < y1
+                       and z1 > bottom+.001 and z0 < height+128-.001
+                       for x0,y0,z0,x1,y1,z1 in grid.bins[u//128,v//128]):
+                    continue
+                end, top = lip, height
+                for offset, z in ledges:
+                    if offset == end+1 and offset-t <= 24 and abs(z-height) <= 16:
+                        end, top = offset, z
+                return (u, v, bottom, *xy(end), top)
+    raise ValueError(f"No safe ladder path for {brush['actor']} at {xy(0)}")
 
 
 def starts(grid, actors):
@@ -272,7 +318,10 @@ def export(directory, data, hulls, destination):
     nodes, edges = navigation(grid, spawns, margin=report['nav_margin'])
     output = destination / directory.name
     output.mkdir(parents=True, exist_ok=True)
-    write_rows(output / 'warehouse.txt', [('box', *b) for b in boxes] + [('spawn', *s) for s in spawns])
+    ladders = [ladder_ends(grid, brush) for brush in data['ladders']]
+    write_rows(output / 'warehouse.txt', [('box', *b) for b in boxes] +
+               [('spawn', *s) for s in spawns] + [('ladder', *ends) for ends in ladders])
+    report['ladders'] = ladders
     write_rows(output / 'navigation.txt', ((*p, *links) for p, links in zip(nodes, edges)))
     report.update(nodes=len(nodes), connected=len(spawns), starts=[
         dict(actor=a['actor'], team=s[0], original=a['location'], feet=s[1:4], yaw=s[4])

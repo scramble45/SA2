@@ -138,6 +138,10 @@ struct Spawn {
 };
 struct World {
     float minHeight = 1e7f, maxHeight = -1e7f;
+    struct Ladder {
+        Vec foot, top;
+    };
+    std::vector<Ladder> ladders;
     std::vector<Box> boxes;
     std::vector<Spawn> starts[2];
     explicit World(const std::string &path) {
@@ -148,6 +152,12 @@ struct World {
                 Box b;
                 in >> b.lo >> b.hi;
                 boxes.push_back(b);
+            } else if (kind == "ladder") {
+                Ladder l;
+                if (!(in >> l.foot >> l.top) || l.top.z <= l.foot.z ||
+                    std::hypot(l.top.x - l.foot.x, l.top.y - l.foot.y) > 25)
+                    throw std::runtime_error("Bad ladder");
+                ladders.push_back(l);
             } else if (kind == "spawn") {
                 int team;
                 Spawn s;
@@ -173,6 +183,45 @@ struct World {
                 return false;
         return true;
     }
+    bool climb(Pawn &p, Vec wish, bool jump) const {
+        for (const auto &ladder : ladders) {
+            Vec from = p.pos - ladder.foot;
+            if (std::abs(from.x) > 60 || std::abs(from.y) > 60 || from.z < -3 ||
+                p.pos.z > ladder.top.z + 12)
+                continue;
+            Vec axis = ladder.top - ladder.foot;
+            axis.z = 0;
+            Vec inward = axis.unit();
+            float depth = from.dot(inward), side = from.dot({-inward.y, inward.x, 0});
+            float drive = wish.dot(inward);
+            bool attached = !p.ground && std::abs(depth) < .02f && std::abs(side) < .02f &&
+                            std::abs(p.vel.z) <= 211 && std::hypot(p.vel.x, p.vel.y) < .1f;
+            bool enter = p.ground && std::abs(side) < 28 &&
+                         ((from.z < 20 && drive > .65f && depth >= -12 && depth <= 6) ||
+                          (std::abs(p.pos.z - ladder.top.z) < 18 && drive < -.65f && depth >= 0 &&
+                           depth <= axis.len() + 4));
+            if (!attached && !enter)
+                continue;
+            if (jump || (attached && wish.len() > .1f && std::abs(drive) < .4f)) {
+                if (attached)
+                    p.vel = wish * 160 - inward * 200 + Vec{0, 0, jump ? 300.f : 0.f};
+                return false;
+            }
+            Vec target = ladder.foot;
+            target.z = std::clamp(p.pos.z + drive * 210.f * dt, ladder.foot.z, ladder.top.z);
+            // Clear the lip before stepping in. On descent first move out of it.
+            bool top = drive > 0 && target.z >= ladder.top.z;
+            if (top)
+                target = ladder.top;
+            if (!clear(target, p.height()))
+                continue;
+            p.ground = top || target.z <= ladder.foot.z;
+            p.pos = target;
+            p.vel = {0, 0, p.ground ? 0 : drive * 210};
+            return true;
+        }
+        return false;
+    }
     void move(Pawn &p, Input input) const {
         p.yaw = input.yaw;
         p.pitch = input.pitch;
@@ -184,6 +233,8 @@ struct World {
         Vec wish = (forward * float(!!(k & Forward) - !!(k & Back)) +
                     right * float(!!(k & Right) - !!(k & Left)))
                        .unit();
+        if (climb(p, wish, k & Jump))
+            return;
         if (p.ground) {
             Vec dv = wish * (p.duck ? 142.f : (k & Walk) ? 180.f : 330.f) - p.vel;
             Vec change = dv.unit() * std::min(3000 * dt, dv.len());

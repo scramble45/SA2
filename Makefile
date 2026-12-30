@@ -58,6 +58,8 @@ check: native fly.toml
 	python3 tools/map_art.py --check
 	$(CXX) $(FLAGS) tests/map_routes.cpp -o build/map-routes
 	build/map-routes > build/map-coverage.json
+	$(CXX) $(FLAGS) tests/ladders.cpp -o build/ladders
+	build/ladders
 	$(CXX) $(FLAGS) tests/lobby.cpp -o build/test-lobby
 	build/test-lobby
 	$(CXX) $(FLAGS) tests/loadout.cpp -o build/test-loadout
