@@ -26,3 +26,9 @@ SA2GFxHUD_TopScoreBar.UpdateAutoVoice checks the local team's score against Goal
 SA2WeaponAttachment.ThirdPersonFireBulletWhip and CheckBulletWhip exclude first-person fire and teammates. The M4A1, M16, AK47 and USP45 attachments reference SA2_Weapon_Flyby_Random_Cue. Gurkha does not. SA2PlayerController.CheckBulletWhip projects the view target's center plus the default 44-unit eye height onto a forward ray from the shooter's center. The server checks level geometry up to that projection and uses the actual shot direction after spread. This approximates UE3 FastTrace using the replacement collision boxes.
 
 The cue uses 19 equally weighted waves with attenuation radii 150 and 300. The modulator inherits pitch 0.95 to 1.05 and minimum volume 0.95 from Engine.u and overrides maximum volume to 1.2. The client interpolates the stereo samples for pitch changes. The overall mix gain and stereo panning are estimates.
+
+### Kill announcements
+
+The mixer test checks all 15 HUD award choices for both English voice groups and both sound styles. In `SA2PawnKillVoice.upk` exports 1 and 3, the two styles share First Blood, Revenge, Come Back and Flash Zoom. Multi Kill uses the three-kill cue. SA2GFxHUD_KillEvent lines 70–108 combine nearby events and give a combo priority over revenge. SA2Game lines 376–381 consume revenge against the specific player who killed you. A new bot taking a vacated slot cannot inherit that identity.
+
+SA2TeamGame lines 380–397 also schedule a team event two seconds later. The supplied SA2AutoVoiceSystem lines 571–618 have no cue for `AVT_DoMultiKill` and return None for it. We leave this event silent. The individual HUD announcement still plays.

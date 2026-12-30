@@ -1,6 +1,30 @@
 #include "match.hpp"
 #include <cassert>
 using namespace sa;
+static void replacementChecks(World &world) {
+    Navigation nav("build/assets/navigation.txt");
+    Match match(world, nav, 100, 2);
+    assert(match.join(1, "First"));
+    auto &player = match.players.at(1);
+    auto &bot = match.players.at(1000);
+    match.creditKill(bot, player);
+    assert(player.awards.revenge == bot.id);
+    match.grenades.emplace_back(bot, 0);
+    match.grenades.emplace_back(player, 0);
+    assert(match.join(2, "Second"));
+    assert(player.awards.revenge == -1);
+    assert(match.grenades.size() == 1 && match.grenades.front().owner == 1);
+    match.remove(2);
+    auto &replacement = match.players.at(1000);
+    match.creditKill(player, replacement);
+    assert(!(player.killFlags & KillAwards::bit(KillAwards::Revenge)));
+    match.creditKill(replacement, player);
+    assert(replacement.killFlags & KillAwards::bit(KillAwards::Revenge));
+    match.grenades.emplace_back(replacement, 0);
+    match.remove(1);
+    assert(match.players.empty() && match.grenades.empty());
+}
+
 static void goalChecks(World &world) {
     // SA2TeamGame SA-14281. One explosion at 99 must never display 102.
     Navigation nav("build/assets/navigation.txt");
@@ -201,5 +225,6 @@ int main() {
     assert(g.damage(world, p) == 0);
     matchChecks(world);
     goalChecks(world);
+    replacementChecks(world);
     std::cout << "G400 pin, hold, throw, enemy contact, flight, fuse, bounce, cover and falloff passed\n";
 }

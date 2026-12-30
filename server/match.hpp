@@ -210,6 +210,7 @@ struct Match {
                 humans++;
         if (!humans) {
             players.clear();
+            grenades.clear();
             return;
         }
         const int desired = std::max(humans, fill);
@@ -218,7 +219,7 @@ struct Match {
                 std::find_if(players.begin(), players.end(), [](auto &x) { return x.second.bot; });
             if (it == players.end())
                 break;
-            players.erase(it);
+            eraseFighter(it->first);
         }
         for (int n = 0; int(players.size()) < desired; n++)
             if (!players.count(1000 + n))
@@ -244,7 +245,7 @@ struct Match {
         // Humans take the next bot's team, keeping the teams balanced.
         for (auto it = players.begin(); it != players.end(); ++it)
             if (it->second.bot) {
-                players.erase(it);
+                eraseFighter(it->first);
                 break;
             }
         if (players.size() >= maxPlayers)
@@ -261,10 +262,17 @@ struct Match {
         adjustBots();
         return true;
     }
-    void remove(int id) {
+    void eraseFighter(int id) {
+        // RevengeTargetPRI identifies a player, not a reusable bot slot.
+        for (auto &[pid, p] : players)
+            if (p.awards.revenge == id)
+                p.awards.revenge = -1;
         grenades.erase(std::remove_if(grenades.begin(), grenades.end(),
                                       [id](const G400 &g) { return g.owner == id; }), grenades.end());
         players.erase(id);
+    }
+    void remove(int id) {
+        eraseFighter(id);
         adjustBots();
     }
     void think(Fighter &p) {

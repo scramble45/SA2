@@ -78,19 +78,32 @@ int main() {
                 sound.killAward(announcer, event);
                 assert(sound.voices[slot].sample == &sound.clips.at(name));
             };
-            prefs.killStyle = 0;
+            using A = KillAwards;
             std::string bank = "call-" + Sound::voice(announcer);
-            checkAward(KillAwards::Unbelievable, bank + "6Kill-1");
-            checkAward(KillAwards::Fantastic, bank + "6Kill-2");
-            checkAward(KillAwards::GodSend, bank + "7Kill-1");
-            checkAward(KillAwards::Crazy, bank + "7Kill-2");
-            checkAward(KillAwards::Laugh, bank + "8Kill-1");
-            prefs.killStyle = 1;
             std::string classic = family ? "sa1-female-" : "sa1-";
-            checkAward(KillAwards::Fantastic, classic + "6Kill-alt");
-            checkAward(KillAwards::Crazy, classic + "7Kill-alt");
-            checkAward(KillAwards::Revenge, bank + "Revenge-1");
-            checkAward(KillAwards::ComeBack, bank + "ComeBack-1");
+            // SA2PawnKillVoice English groups 1 and 3 share four cues across styles.
+            for (int style : {0, 1}) {
+                prefs.killStyle = style;
+                auto combo = [&](A::Index event, std::string cue, bool alternate = false) {
+                    checkAward(event, style ? classic + cue + (alternate ? "-alt" : "")
+                                            : bank + cue + (alternate ? "-2" : "-1"));
+                };
+                combo(A::Head, "Headshot");
+                combo(A::Knife, "Knifeshot");
+                combo(A::Double, "2Kill");
+                combo(A::Multi, "3Kill");
+                combo(A::Ultra, "4Kill");
+                combo(A::Great, "5Kill");
+                combo(A::Unbelievable, "6Kill");
+                combo(A::Fantastic, "6Kill", true);
+                combo(A::GodSend, "7Kill");
+                combo(A::Crazy, "7Kill", true);
+                combo(A::Laugh, "8Kill");
+                checkAward(A::First, bank + "FirstBlood-1");
+                checkAward(A::Revenge, bank + "Revenge-1");
+                checkAward(A::ComeBack, bank + "ComeBack-1");
+                checkAward(A::FlashZoom, bank + "FlashZoom-1");
+            }
             prefs.killStyle = 0;
         }
         for (std::string voice : {"M-", "F-"}) {
