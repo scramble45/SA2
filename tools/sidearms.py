@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export original SA2 USP45 and Gurkha meshes with first- and third-person motion."""
+"""Export original SA2 USP45, Magnum and Gurkha meshes with first- and third-person motion."""
 
 import argparse
 from io import StringIO
@@ -21,6 +21,13 @@ FAMILIES = ('m_blue01', 'm_red01', *characters.PLAYERS)
 MIRROR = np.diag([1., -1., 1.])
 # Action, source sequence, weapon export, hands export, sample stride.
 CLIPS = {
+    'Magnum': [
+        ('idle', 'FP_Idle_Magnum', 27, 38, 10),
+        ('fire', 'FP_PreFire_Magnum', 36, 46, 1),
+        ('fire', 'FP_PostFire_Magnum', 35, 45, 1),
+        ('reload', 'FP_Reload1_Magnum', 37, 47, 1),
+        ('select', 'FP_Select_Magnum', 29, 48, 1),
+    ],
     'USP45': [
         ('idle', 'FP_Idle_USP45', 41, 54, 10),
         ('fire', 'FP_Prefire_USP45', 44, 58, 1),
@@ -41,6 +48,9 @@ BODY_CLIPS = {
     'USP45': ('PT', {'Male': (2409, 2446, 2410, 2438), 'Female': (2098, 2144, 2099, 2136)}),
     'Gurkha': ('KN', {'Male': (2314, 2337, 2315, 2328), 'Female': (2006, 2033, 2005, 2025)}),
 }
+
+
+BODY_CLIPS["Magnum"] = BODY_CLIPS["USP45"]
 
 
 def sample_tracks(pkg, index, sequence, bones, stride, *, sockets=False):
@@ -126,7 +136,7 @@ def weapon_model(archive, pkg, category, name, out):
     path = f'- weapons and components/{base}/{base}_000_L0.psk'
     table = models.chunks(archive.read(path))
     bones = models.skeleton(table)
-    helper = list(bones['f0']).index(b'Bone001')
+    helper = list(bones['f0']).index(b'Bone_Magnum' if name == 'Magnum' else b'Bone001')
     bind = models.bind_pose(bones)
     points = models.records(table, 'PNTS0000', '(3,)<f4').astype(float)
     motion, transform, frames = StringIO(), [], []
@@ -136,7 +146,7 @@ def weapon_model(archive, pkg, category, name, out):
         location = t[helper] - rotation @ MIRROR @ bind[1][helper]
         fp_animation.output_row(motion, action, time, location, rotation)
         transform.append((action, time, rotation, location))
-        if len(transform) == 1 or name == 'USP45':
+        if len(transform) == 1 or category == 'Pistol':
             moved = pose(table, points, bind, r, t, rotation, location)
             if len(transform) == 1:
                 selection = {}
@@ -144,7 +154,16 @@ def weapon_model(archive, pkg, category, name, out):
                 models.write(archive, out / 'weapon.bin', [mesh])
                 indices = vertex_order(selection)
                 rigid = moved[indices]
-            if name == 'USP45':
+                if name == 'Magnum':
+                    # The FP reload prop parks behind the camera. Collapse only its
+                    # triangles in the rigid TP grip, preserving the shared vertex order.
+                    weights = models.records(table, 'RAWWEIGHTS', '<f4,<u4,<u4')
+                    props = np.isin(bones['f0'][weights['f2']], [b'Bone_Magazine', b'Bone_BulletSet'])
+                    hidden = np.isin(indices, weights['f1'][props])
+                    if not hidden.any() or np.any(hidden.reshape(-1, 3) != hidden[::3, None]):
+                        raise ValueError('Expected separate Magnum reload geometry')
+                    rigid[hidden] = 0
+            if category == 'Pistol':
                 frames.append(moved[indices].astype('<f4'))
     if frames:
         np.stack(frames).tofile(out / 'weapon.frames')
@@ -255,7 +274,7 @@ def build(path, content, out, weapons=None, families=None):
         rifle = models.skeleton(models.chunks(archive.read(models.RIFLE.format('Upper'))))
         sources = {}
         for name in dict.fromkeys(weapons or CLIPS):
-            category = 'Pistol' if name == 'USP45' else 'Knife'
+            category = 'Pistol' if BODY_CLIPS[name][0] == 'PT' else 'Knife'
             parent = animation.parent.parent / ('Anim_PC_FP_' + category)
             pkg = models.Package(parent / f'Anim_PC_FP_{name}.upk')
             folder = Path(tmp) / name

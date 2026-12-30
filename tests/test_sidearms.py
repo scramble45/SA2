@@ -11,6 +11,7 @@ else:
 
 
 CLIPS = {
+    'Magnum': [('idle', 31, 10), ('fire', 26, 25/30), ('reload', 66, 65/30), ('select', 23, 22/30)],
     'USP45': [('idle', 33, 320/30), ('fire', 24, 23/30), ('reload', 38, 74/30),
               ('reload1', 46, 3), ('select', 34, 35/30)],
     'Gurkha': [('idle', 71, 28), ('fire', 40, 1.3), ('fire2', 31, 1), ('select', 22, .7)],
@@ -38,10 +39,19 @@ class SidearmTests(unittest.TestCase):
             start = 0
             for action, n, _ in clips:
                 if action != 'select':
-                    np.testing.assert_allclose(values[start, 1:], values[0, 1:], atol=.001)
+                    np.testing.assert_allclose(values[start, 1:4], values[0, 1:4], atol=.001)
+                    # Magnum reload starts level, with a slight pitch change from idle.
+                    tolerance = .17 if (weapon, action) == ('Magnum', 'reload') else .001
+                    np.testing.assert_allclose(values[start, 4:], values[0, 4:], atol=tolerance)
                 start += n
 
     def test_weapon_motion(self):
+        magnum, = batches('Magnum/weapon')
+        revolver = stream('Magnum/weapon', 146, len(magnum))
+        np.testing.assert_array_equal(magnum[:, :3], revolver[0])
+        prop = magnum[:, 0] < -40
+        self.assertTrue(prop.any())
+        self.assertGreater(revolver[57:123, prop, 0].max(), -10)
         pistol, = batches('USP45/weapon')
         knife, = batches('Gurkha/weapon')
         self.assertEqual((len(pistol), len(knife)), (16482, 5922))
@@ -63,7 +73,8 @@ class SidearmTests(unittest.TestCase):
                     rows = sum(count for _, count, _ in clips)
                     xyz = stream(f'{weapon}/{prefix}arms', rows, n)
                     self.assertTrue(np.isfinite(xyz).all())
-                    np.testing.assert_allclose(xyz[0], xyz[clips[0][1]-1], atol=.001)
+                    np.testing.assert_allclose(xyz[0], xyz[clips[0][1]-1],
+                                               atol=.0022 if weapon == 'Magnum' else .001)
                     self.assertGreater(np.abs(xyz[::8] - xyz[0]).max(), 20)
 
     def test_body_and_attachment(self):
@@ -78,6 +89,9 @@ class SidearmTests(unittest.TestCase):
                     self.assertLess(xyz[21, :n, 2].max(), 135)
                     self.assertGreater(np.abs(xyz[6, :n, 0] - xyz[16, :n, 0]).max(), 60)
                     self.assertGreater(np.abs(xyz[27, :n, 0] - xyz[43, :n, 0]).max(), 60)
+                    if weapon == 'Magnum':
+                        mesh = mesh.copy()
+                        mesh[mesh[:, 0] < -40, :3] = 0
                     for i in (0, 6, 20, 21, 27, 51):
                         np.testing.assert_allclose(radii(xyz[i, n:]), radii(mesh), atol=.0001)
 
