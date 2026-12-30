@@ -205,7 +205,25 @@ struct Sound {
             s.next = clock + clips.at(clip).size() / 88200.f + s.delay;
         }
     }
-    std::string variant(const std::string &key) { return key + std::to_string(1 + rng() % 3); }
+    // The common voice banks use equal weights and inherit Engine.SoundNodeRandom's
+    // bRandomizeWithoutReplacement. Keep a separate pool per cue across speakers.
+    std::map<std::string, std::vector<unsigned>> voicePools;
+    std::string voiceVariant(const std::string &prefix) {
+        auto &pool = voicePools[prefix];
+        if (pool.empty()) {
+            for (unsigned i = 1; clips.count(prefix + std::to_string(i)); ++i)
+                pool.push_back(i);
+            if (pool.empty())
+                return {};
+            std::shuffle(pool.begin(), pool.end(), rng);
+        }
+        auto i = pool.back();
+        pool.pop_back();
+        return prefix + std::to_string(i);
+    }
+    std::string variant(const std::string &key) {
+        return key + std::to_string(1 + rng() % 3);
+    }
     std::string surface(Vec point) const {
         std::string type = "Stone";
         float closest = 24.001f;
@@ -247,6 +265,15 @@ struct Sound {
     }
     bool call(const std::string &event, float gain = .65f, float pan = 0, float delay = 0) {
         std::string prefix = "call-" + event + "-";
+        // Six and seven kills each have two independent cues, not a random node.
+        if ((event.rfind("M-", 0) == 0 || event.rfind("F-", 0) == 0) &&
+            event.substr(2) != "6Kill" && event.substr(2) != "7Kill") {
+            auto name = voiceVariant(prefix);
+            if (name.empty())
+                return false;
+            play(name, gain, pan, delay);
+            return true;
+        }
         unsigned n = 0;
         while (clips.count(prefix + std::to_string(n + 1)))
             ++n;

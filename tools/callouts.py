@@ -4,9 +4,9 @@ from pathlib import Path
 import re
 
 if __package__:
-    from . import level, models, sfx
+    from . import level, loadout_audio, models, sfx
 else:
-    import level, models, sfx
+    import level, loadout_audio, models, sfx
 
 
 def sources(content):
@@ -15,13 +15,14 @@ def sources(content):
         for prefix in ('Radio', 'Char', 'KillCombo'):
             bank = level.Package(next(root.rglob(f'{prefix}_Common_{sex}.upk')))
             for e in bank.exports.values():
-                if e.kind != 'SoundNodeWave':
+                if e.kind != 'SoundCue':
                     continue
-                key = e.name.split(sex+'_')[-1]
-                key = re.sub(r'(_0\d)?_wav$', '', key, flags=re.I)
-                if prefix == 'Char' and key not in ('Grenade', 'Smoke', 'Flash', 'Dead', 'FallDamage'):
+                key = re.sub(r'(_\d{2})?_cue$', '', e.name.split(sex+'_')[-1], flags=re.I)
+                if prefix == 'Char' and key not in ('Grenade', 'Smoke', 'Flash', 'Dead',
+                                                    'FallDamage', 'Jump', 'Damage'):
                     continue
-                yield sex[0] + '-' + key, bank, e.name
+                for wave in loadout_audio.cue_waves(bank, bank.stem + '.' + e.name):
+                    yield sex[0] + '-' + key, bank, wave
     for bank_name in ('G400', 'S402', 'F401'):
         bank = level.Package(next(root.rglob('SA2_Weapon_'+bank_name+'.upk')))
         for e in bank.exports.values():
@@ -33,9 +34,18 @@ def sources(content):
 def build(content, out):
     counts = Counter()
     lines = []
+    # Base packs already contain the first three jump and damage variants.
+    base = {row.split()[2]: row.split()[0] for row in (out/'clips.txt').read_text().splitlines()}
+    shared = {'M-Jump': 'jump', 'F-Jump': 'femaleJump', 'M-Damage': 'pain', 'F-Damage': 'femalePain'}
     for key, package, wave in sources(content):
         counts[key] += 1
         name = f'call-{key}-{counts[key]}'
+        if key in shared:
+            name = shared[key] + str(counts[key])
+            if counts[key] <= 3:
+                if base.get(wave) != name:
+                    raise ValueError(f'Base voice mismatch for {wave}')
+                continue
         sfx.save(out / (name+'.wav'), sfx.sound(package, wave))
         lines.append(f'{name} {package.stem} {wave}')
     for sex in 'MF':

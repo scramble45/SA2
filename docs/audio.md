@@ -8,3 +8,9 @@
 * [Surface-specific footsteps](surfaces.md) alternate feet and combine movement and equipment sounds, based on ground distance. Unclassified surfaces and bullet impacts default to stone. [Sidearms](loadout.md) have separate equip, fire, impact and reload samples. Announcer, damage and combination callouts use the supplied English, female and male sets. Playback levels and trigger choices are estimates. The original game remains unavailable for an audible A/B test.
 
 The playback test runs the actual mixer into memory on SDL's dummy device. It checks signal energy, left and right placement, distance cutoff, loading all 16 Warehouse emitters and muting. It cannot verify the user's sound device or prove perceptual equivalence.
+
+### Common character and radio variants
+
+The supplied Engine.u sets `Default__SoundNodeRandom.bRandomizeWithoutReplacement` to true. The English male and female Char and Radio packages use equal weights with no override on all 62 random nodes. The client shuffles each voice cue independently, sharing its remaining choices across speakers. The exact pool lifetime across map changes is unverified. The six- and seven-kill announcer variants are separate cues and retain their previous selection logic.
+
+Run `python3 tools/callouts.py` after the base sound export. The cue graph supplies 12 male and eight female death sounds, five male and nine female damage sounds, and three male and four female jump sounds. The first three jump and damage clips for each voice remain in the base bank. The client discovers the available variants at runtime so existing installations can still use their shorter sets.

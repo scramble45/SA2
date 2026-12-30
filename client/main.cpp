@@ -547,7 +547,7 @@ struct Game {
                 }
                 if (p.hp && old.hp) {
                     if (old.ground && !p.ground && p.vel.z > 150)
-                        sound.play(sound.variant(p.character >= 6 ? "femaleJump" : "jump"), .42f * gain,
+                        sound.play(sound.voiceVariant(p.character >= 6 ? "femaleJump" : "jump"), .42f * gain,
                                    pan);
                     if (!old.ground && p.ground && old.vel.z < -140)
                         sound.foot(p.pos, feet[p.id]++, gain, pan);
@@ -571,7 +571,7 @@ struct Game {
                         if (!landingLevel && !prefs.hitStyle)
                             sound.play(sound.variant("hurt"), .52f);
                         if (p.hp && landingLevel < 2)
-                            sound.play(sound.variant(p.character >= 6 ? "femalePain" : "pain"), .4f);
+                            sound.play(sound.voiceVariant(p.character >= 6 ? "femalePain" : "pain"), .4f);
                     }
                     if (p.hits > old.hits) {
                         hit = clock;

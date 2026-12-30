@@ -1,5 +1,6 @@
 #include "sound.hpp"
 #include <cassert>
+#include <set>
 #include <iostream>
 using namespace sa;
 int main() {
@@ -9,6 +10,18 @@ int main() {
         Sound sound;
         assert(sound.device);
         SDL_PauseAudioDevice(sound.device, 1);
+        for (auto [prefix, count] : std::map<std::string, int>{
+                 {"pain", 5}, {"femalePain", 9}, {"jump", 3}, {"femaleJump", 4},
+                 {"call-M-Dead-", 12}, {"call-F-Dead-", 8}, {"call-M-Z_1-", 5}}) {
+            for (int cycle = 0; cycle < 3; ++cycle) {
+                std::set<std::string> heard;
+                for (int i = 0; i < count; ++i)
+                    heard.insert(sound.voiceVariant(prefix));
+                for (int i = 1; i <= count; ++i)
+                    assert(heard.count(prefix + std::to_string(i)));
+            }
+        }
+        assert(!sound.call("M-Unknown"));
         for (std::string voice : {"M-", "F-"}) {
             for (char group : std::string("ZXCV"))
                 for (int i = 1; i <= 6; i++)
