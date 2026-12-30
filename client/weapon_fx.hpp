@@ -1,6 +1,7 @@
 #pragma once
 #include "sprite.hpp"
 #include "fractures.hpp"
+#include "water_mesh.hpp"
 #include <map>
 
 namespace sa {
@@ -31,6 +32,7 @@ class WeaponFX {
     std::map<int, Sprite> sheets;
     std::array<std::array<std::vector<Layer>, 8>, 12> systems;
     Fractures fractures;
+    WaterMesh water;
     struct Blast {
         Vec pos;
         float start;
@@ -141,6 +143,14 @@ uniform int kind;
 uniform vec3 frameBlend;
 void main() {
     vec4 sampleColor = texture2D(image, gl_TexCoord[0].xy);
+    if (kind == 7 || kind == 8) {
+        // Water ring uses separate color and opacity textures. Spray uses its red channel.
+        float mask = kind == 7 ? texture2D(scene, gl_TexCoord[0].xy).r : sampleColor.r;
+        float opacity = clamp(pow(mask, 2.2) * alpha, 0.0, 1.0);
+        vec3 rgb = sampleColor.rgb * pow(max(tint, vec3(0)), vec3(1.0 / 2.2));
+        gl_FragColor = vec4(rgb * opacity, opacity);
+        return;
+    }
     if (kind == 5 || kind == 6) {
         vec3 base = pow(sampleColor.rgb, vec3(2.2));
         vec3 rgb = (kind == 5 ? base * base : base * illumination) * tint;
@@ -332,9 +342,11 @@ void main() {
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
+        for (const auto &blast : active)
+            water.draw(blast.surface, blast.variant, now - blast.start, blast.pos, blast.normal,
+                       blast.right, blast.up, program, kind, tint, alpha);
         glPushMatrix();
         glLoadIdentity();
-        program.UseProgram(program.program);
         for (const auto &blast : active)
             for (const auto &layer : blasts.at(blast.surface)[blast.variant]) {
                 float age = now - blast.start - layer.delay;

@@ -49,6 +49,14 @@ int main() {
     assert(context);
     {
         {
+            WaterMesh splash;
+            assert(splash.systems.size() == 2 && splash.meshes.size() == 2);
+            auto &clean = splash.systems.at("Water");
+            auto &stagnant = splash.systems.at("StagnantWater");
+            assert(clean[2].delay == 0 && stagnant[2].delay == .1f);
+            assert(clean[0].variants[0].acceleration.z == -400);
+            assert(stagnant[0].variants[0].acceleration.z == -500);
+            assert(clean[1].variants[0].sample(.2f).scale.len() > 0);
             Fractures fragments;
             assert(fragments.sets.size() == 4 && fragments.geometry.size() == 2);
             Receiver floor;
@@ -492,6 +500,26 @@ int main() {
             saveScreen("g400-material-" + surface);
             fx.drawExplosions(9);
         }
+        for (std::string surface : {"Water", "StagnantWater"}) {
+            fx.explode({-1000, 200, 1177}, 0, 1, surface);
+            int detail = prefs.effect;
+            for (int quality : {2, 0}) {
+                prefs.effect = quality;
+                view.scene(camera, referenceAspect, 0);
+                fx.drawExplosions(.15f);
+                glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, blastPixels.data());
+                if (quality == 2)
+                    beforeBlast = blastPixels;
+                else {
+                    assert(blastPixels != beforeBlast);
+                    saveScreen("g400-splash-" + surface);
+                }
+            }
+            prefs.effect = detail;
+            fx.drawExplosions(9);
+        }
+        view.scene(camera, referenceAspect, 0);
+        glReadPixels(0, 0, 960, 540, GL_RGB, GL_UNSIGNED_BYTE, beforeBlast.data());
         fx.explode({-1000, 200, 1177}, 0, 1);
         for (float age : {.075f, .19f, .45f, 1.2f, 3.f, 7.f}) {
             view.scene(camera, referenceAspect, 0);

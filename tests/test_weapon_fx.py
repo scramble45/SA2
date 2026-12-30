@@ -89,6 +89,13 @@ class WeaponFXTest(unittest.TestCase):
         channels = fx.structs(pkg, 325, defaults['LightingChannels'])
         self.assertTrue(channels['Weapon1'] and channels['Character3'])
 
+    def test_water_materials(self):
+        env = fx.Package(fx.SOURCE/'FX/Env_FX/Env_FX_01.upk')
+        for i, sheet in [(2459, 2919), (2460, 2918), (2462, 2922)]:
+            self.assertEqual(env.properties(i)[0]['Texture'], sheet)
+        for i, k, mask in [(1662, 'A', 'MaskA'), (1666, 'A', 'MaskR'), (1666, 'B', 'MaskA')]:
+            self.assertTrue(fx.structs(env, i, env.properties(i)[0][k])[mask])
+
     def test_grenade_materials(self):
         pkg = fx.Package(fx.SOURCE/'Archetypes/AT_Original/ImpactInfos/ImpactInfos.upk')
         wp = fx.Package(fx.SOURCE/'FX/Weapon_FX/Weapon_FX_01.upk')
@@ -122,7 +129,32 @@ class WeaponFXTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             out = Path(d)
             wf.build(out=out)
-            self.assertEqual(len(list(out.glob('*.rgba'))), 31)
+            self.assertEqual(len(list(out.glob('*.rgba'))), 34)
+            with (out/'water-mesh.txt').open() as stream:
+                self.assertEqual(stream.readline().strip(), 'WM01 8')
+                for mesh, count in [(22398, 432), (22399, 12)]:
+                    self.assertEqual(stream.readline().split(), [str(mesh), str(count)])
+                    vertices = np.asarray([stream.readline().split() for _ in range(count)], float)
+                    self.assertEqual(vertices.shape, (count, 5))
+                    self.assertTrue(np.isfinite(vertices).all())
+                for surface in ('Water', 'StagnantWater'):
+                    stagnant = surface == 'StagnantWater'
+                    for layer, life in enumerate((1.2, 1.3, .4 if stagnant else .2)):
+                        name, mesh, delay = stream.readline().split()
+                        self.assertEqual((name, int(mesh)), (surface, 22398 if layer == 2 else 22399))
+                        self.assertAlmostEqual(float(delay), .1 if stagnant and layer == 2 else 0)
+                        rows = np.asarray([stream.readline().split() for _ in range(8)], float)
+                        self.assertEqual(rows.shape, (8, 104))
+                        self.assertTrue(np.isfinite(rows).all())
+                        np.testing.assert_allclose(rows[:, 0], life)
+                        if layer == 0:
+                            np.testing.assert_allclose(rows[:, 9], -500 if stagnant else -400)
+                        else:
+                            np.testing.assert_allclose(rows[:, 4:10], 0)
+                        keys = rows[:, 13:].reshape(8, 13, 7)
+                        self.assertTrue((np.max(keys[:, :, :3], axis=1) > 0).all())
+                        self.assertTrue((np.max(keys[:, :, 6], axis=1) > 0).all())
+                self.assertFalse(stream.read())
             with (out/'fractures.txt').open() as stream:
                 self.assertEqual(stream.readline().strip(), 'FR01 8')
                 for mesh, count in [(22397, 114), (22400, 72)]:

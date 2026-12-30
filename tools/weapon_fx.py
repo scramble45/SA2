@@ -192,7 +192,64 @@ def fractures(wp, out):
                     print(*(f'{v:.8g}' for v in row), file=table)
 
 
+WATER_MESHES = {'Water': (21223, 21215, 21225), 'StagnantWater': (21208, 21209, 21198)}
+
+
+def water_meshes(wp, env, out):
+    props = lambda i: wp.properties(i)[0]
+    for sheet in (2918, 2919, 2922):
+        fx.save(out, str(sheet), fx.texture(env, env.exports[sheet].name))
+    with (out/'water-mesh.txt').open('w', encoding='ascii', newline='\n') as table:
+        print('WM01', VARIANTS, file=table)
+        for mesh in (22398, 22399):
+            (_, _, vertices), = geometry(wp, mesh)
+            print(mesh, len(vertices), file=table)
+            np.savetxt(table, vertices[:, [0, 1, 2, 6, 7]], fmt='%.8g')
+        for surface, emitters in WATER_MESHES.items():
+            for emitter in emitters:
+                if (emitter,) not in fx._array(props(BLAST_SYSTEMS[surface])['Emitters'], 'i'):
+                    raise ValueError('Unexpected water system')
+                lod = props(fx._array(props(emitter)['LODLevels'], 'i')[0][0])
+                req = props(lod['RequiredModule'])
+                mesh = props(lod['TypeDataModule'])['Mesh']
+                burst, = loadout_audio.tagged(wp, lod['SpawnModule'], 'BurstList', array=True)
+                if not req['bUseLocalSpace'] or burst['Count'] != 1 or burst['Time'] != 0:
+                    raise ValueError('Unexpected water emitter')
+                fields = {}
+                material = None
+                for module, in fx._array(lod['Modules'], 'i'):
+                    d = props(module)
+                    if not d.get('bEnabled', True):
+                        continue
+                    if 'MeshMaterials' in d:
+                        (material,), = fx._array(d['MeshMaterials'], 'i')
+                    for k in fx.FIELDS.intersection(d):
+                        fields[k] = fx.distribution(wp, module, d[k])
+                if wp.path(material) != env.path(141 if mesh == 22398 else 143):
+                    raise ValueError('Unexpected splash material')
+                # Engine.u export 18959, DistributionStartSize on Default__ParticleModuleSize.
+                if fields['StartSize'].keys() == {'bIsDirty'}:
+                    fields['StartSize'] = {'Constant': (1., 1., 1.)}
+                rng = np.random.default_rng(emitter)
+                def get(k):
+                    return fx.draw(fields.get(k, {}), rng, {})
+                print(surface, mesh, req.get('EmitterDelay', 0.), file=table)
+                for _ in range(VARIANTS):
+                    keys = np.empty((len(fx.SAMPLES), 7))
+                    keys[:, :3] = get('StartSize') * get('LifeMultiplier')
+                    keys[:, 3:6] = get('ColorOverLife')
+                    keys[:, 6:7] = get('AlphaOverLife')
+                    row = [float(get('Lifetime')), *get('StartLocation'),
+                           *np.broadcast_to(get('StartVelocity'), (3,)),
+                           *np.broadcast_to(get('Acceleration'), (3,)),
+                           *get('StartRotation'), *keys.ravel()]
+                    if len(row) != 104 or not np.isfinite(row).all() or not np.any(keys[:, :3]):
+                        raise ValueError('Invalid splash mesh')
+                    print(*(f'{v:.8g}' for v in row), file=table)
+
+
 def explosion(wp, env, out):
+    water_meshes(wp, env, out)
     fractures(wp, out)
     for i in sorted(set(BLAST_TEXTURES.values()) - set(TEXTURES.values())):
         fx.save(out, str(i), fx.texture(env, env.exports[i].name))
